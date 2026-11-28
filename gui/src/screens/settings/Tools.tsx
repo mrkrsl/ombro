@@ -162,7 +162,7 @@ function SearchForm({ now, picker, browserFound, onDone, onCancel }: {
                     ? "Brave Search sometimes turns away a browser that's automated, and it gives each result's site rather than the page."
                     : browserFound
                   ? "Crews search on the engine's own page, in the browser, as you would."
-                  : "No browser is set up yet, so this won't work until one is: choose one in Settings › General."
+                  : "No browser is set up yet, so this won't work until one is: choose one in Settings › Setup."
             }
           >
             <span className="form-row tight">

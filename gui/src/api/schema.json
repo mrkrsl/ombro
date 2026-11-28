@@ -68,11 +68,17 @@
         "keys": {
           "$ref": "#/$defs/KeyList"
         },
+        "memory": {
+          "$ref": "#/$defs/MemoryView"
+        },
         "models": {
           "$ref": "#/$defs/ModelList"
         },
         "preferences": {
           "$ref": "#/$defs/Preferences"
+        },
+        "projects": {
+          "$ref": "#/$defs/ProjectList"
         },
         "report": {
           "$ref": "#/$defs/Report"
@@ -157,6 +163,8 @@
         "spec",
         "folders",
         "preferences",
+        "projects",
+        "memory",
         "tools",
         "browser",
         "models",
@@ -503,7 +511,7 @@
       "type": "object"
     },
     "BrowserView": {
-      "description": "Settings \u203a General \u203a Browser: the choice, and what each would be.",
+      "description": "Settings \u203a Setup \u203a Browser: the choice, and what each would be.",
       "properties": {
         "choice": {
           "type": "string"
@@ -1034,6 +1042,37 @@
         "crews_ready"
       ],
       "title": "CountsMessage",
+      "type": "object"
+    },
+    "CrewMemory": {
+      "properties": {
+        "cap": {
+          "type": "integer"
+        },
+        "crew": {
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/MemoryLine"
+          },
+          "type": "array"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "crew",
+        "title",
+        "lines",
+        "size",
+        "cap"
+      ],
+      "title": "CrewMemory",
       "type": "object"
     },
     "CrewRow": {
@@ -2187,6 +2226,50 @@
       "title": "LeadView",
       "type": "object"
     },
+    "MemoryLine": {
+      "properties": {
+        "date": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "you",
+            "jobs"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "source",
+        "text",
+        "date"
+      ],
+      "title": "MemoryLine",
+      "type": "object"
+    },
+    "MemoryView": {
+      "description": "Settings \u203a You \u203a What Ombro remembers: each crew's notes, line by line.",
+      "properties": {
+        "crews": {
+          "items": {
+            "$ref": "#/$defs/CrewMemory"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "crews"
+      ],
+      "title": "MemoryView",
+      "type": "object"
+    },
     "ModeChanged": {
       "description": "Chat moved into Brief, or back.",
       "properties": {
@@ -2550,6 +2633,50 @@
         "text"
       ],
       "title": "Progress",
+      "type": "object"
+    },
+    "ProjectList": {
+      "description": "Settings \u203a You \u203a What's on your plate: the projects the user has on, in order.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/ProjectRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects",
+        "file"
+      ],
+      "title": "ProjectList",
+      "type": "object"
+    },
+    "ProjectRow": {
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "about",
+        "paused"
+      ],
+      "title": "ProjectRow",
       "type": "object"
     },
     "ProposalShown": {

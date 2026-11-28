@@ -1,5 +1,5 @@
 // Where Ombro runs: the first question on a fresh install, the way back when a server can't be
-// reached, and the form behind Settings › General › Where Ombro runs. On this computer, Ombro is as
+// reached, and the form behind Settings › Setup › Where Ombro runs. On this computer, Ombro is as
 // it always was. On a server, the app connects over SSH (no code: your SSH key signs in; with a code
 // for Ombro in Docker there) or by address (Tailscale, or Docker on this computer), with the
 // pairing code the server showed.

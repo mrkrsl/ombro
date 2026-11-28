@@ -185,3 +185,15 @@ export function Item({ name, title, details, actions }: {
     </div>
   );
 }
+
+/** "Saved", shown for two seconds after `when` changes. */
+export function Saved({ when }: { when: number }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!when) return;
+    setShown(true);
+    const t = setTimeout(() => setShown(false), 2000);
+    return () => clearTimeout(t);
+  }, [when]);
+  return shown ? <span className="saved">Saved</span> : null;
+}

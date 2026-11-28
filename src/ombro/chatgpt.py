@@ -51,7 +51,7 @@ CALLBACK_PATH = "/auth/callback"
 USAGE_URL = "https://chatgpt.com/settings/usage"
 LABEL = "ChatGPT plan"
 
-AGAIN = "Sign in with ChatGPT again: Settings › General, or `ombro chatgpt sign-in`."
+AGAIN = "Sign in with ChatGPT again: Settings › Setup, or `ombro chatgpt sign-in`."
 UNUSABLE_REFRESH = {
     "invalid_grant",
     "invalid_refresh_token",

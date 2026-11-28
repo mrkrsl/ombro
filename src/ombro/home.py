@@ -381,7 +381,7 @@ Tools:
   a service that needs a key (each call is billed), 40 in the browser, or 60
   with duckduckgo or searxng; web.fetch 30 through a service or 100 with
   the browser.
-- providers: browser: which browser (see Settings › General): `path:` for one
+- providers: browser: which browser (see Settings › Setup): `path:` for one
   on this machine, `endpoint:` for one elsewhere, or `off: true` for none.
   `search_engine:` is duckduckgo (the default), bing, ecosia, startpage, kagi
   (needs your session link, KAGI_SESSION_TOKEN), brave, qwant, google (often
