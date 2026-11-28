@@ -263,6 +263,7 @@ def test_a_live_job_from_a_document_write_writes_only_to_its_target_folder(chat,
     smeta, body = mdfile.read(job_dir / "spec.md")
     assert smeta["folders"] == {"niches": "write", "brand": "read"}
     assert "shared/niches/summary.md" in body and "Invented paragraph 3" in body  # target and the draft
+    assert "\n## Part 3\nInvented paragraph 3 " in body  # the draft keeps its lines, so its headings stay headings
     meta, _ = jobs.read_job(job_dir)
     assert {f["name"]: f["access"] for f in meta["folders"]} == {"niches": "write", "brand": "read"}
 
