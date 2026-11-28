@@ -138,8 +138,9 @@ def team_chart(lead: str, crews: list[tuple[str, list[str]]], max_lines: int = C
 
 
 def lead_label(title: str) -> str:
-    """The chart's first line: "Ombro" for the stock title (older homes' "Lead" too), any other as typed."""
-    return "Ombro" if title.strip() in ("", "Lead", "Ombro Lead") else title
+    """The chart's first line: "Ombro, the lead" for the stock title (older homes' "Lead" too), any other
+    as typed."""
+    return "Ombro, the lead" if title.strip() in ("", "Lead", "Ombro Lead", "Ombro") else title
 
 
 def chart_from_summary(s: dict[str, Any]) -> list[str]:
