@@ -635,8 +635,8 @@ a:visited {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 17px;
-  line-height: 1.45;
+  font-size: 15px; /* the size of your own lines in the chat */
+  line-height: 1.5;
   max-height: 160px;
   padding: 4px 0;
 }
