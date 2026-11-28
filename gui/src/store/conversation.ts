@@ -18,10 +18,14 @@ export type Line =
   | { key: string; kind: "progress"; text: string }
   | { key: string; kind: "error"; text: string }
   | { key: string; kind: "proposal"; files: FileView[]; warnings: string[] }
-  | { key: string; kind: "job"; text: string; jobId: string; live: boolean }
-  | { key: string; kind: "livereport"; jobId: string; live: boolean }
+  | { key: string; kind: "job"; text: string; jobId: string }
+  | { key: string; kind: "livereport"; jobId: string }
   | { key: string; kind: "page"; screen: string; args: string; text: string }
-  | { key: string; kind: "again"; text: string; offers: JobOffer[] };
+  | { key: string; kind: "again"; text: string; offers: JobOffer[] }
+  // A crew member the Lead asked, mid-chat: working (with its stop), then what came of it.
+  | { key: string; kind: "consult"; id: string; who: string; why: string; status: string }
+  // Its answer, credited to it.
+  | { key: string; kind: "crew"; who: string; text: string; files: string[] };
 
 export type Mode = "Chat" | "Brief";
 export type SessionState = "working" | "waiting" | "idle" | "ended";
@@ -97,7 +101,7 @@ function eventLines(e: CoreEvent, key: string): Line[] {
     case "job_started":
       return [{ key, kind: "note", text: e.text, items: [], level: "done" }];
     case "job_progress":
-      return [{ key, kind: "job", text: e.text, jobId: e.job_id, live: !!e.live }];
+      return [{ key, kind: "job", text: e.text, jobId: e.job_id }];
     case "job_ended": {
       // Every job ends the same way: the way to its handover, here in the chat; before it, how it
       // went, unless it was simply delivered.
@@ -112,12 +116,14 @@ function eventLines(e: CoreEvent, key: string): Line[] {
           : [{ key, kind: "note", text: e.text + waiting, items: [], level: e.status === "completed" ? "done" : "info" }];
       return [
         ...said,
-        { key: `${key}-report`, kind: "livereport", jobId: e.job_id, live: !!e.live },
+        { key: `${key}-report`, kind: "livereport", jobId: e.job_id },
         ...again,
       ];
     }
     case "open_page":
       return [{ key, kind: "page", screen: e.screen, args: e.args, text: e.text }];
+    case "consult_started":
+      return [{ key, kind: "consult", id: e.id, who: e.who, why: e.why, status: "running" }];
     default:
       return []; // usage and cleared change the state, not the lines
   }
@@ -136,6 +142,15 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
       if (e.type === "cleared") return { ...next, lines: [] };
       if (e.type === "usage") return { ...next, usage: { total: e.total_tokens, max: e.max_tokens ?? null } };
       if (e.type === "mode") next.mode = e.mode === "Brief" ? "Brief" : "Chat";
+      if (e.type === "consult_ended") {
+        // The working line says what came of it; the answer joins the conversation where it is now.
+        const lines = c.lines.map((l) => (l.kind === "consult" && l.id === e.id ? { ...l, status: e.status } : l));
+        const said: Line =
+          e.status === "done"
+            ? { key, kind: "crew", who: e.who, text: e.text, files: e.files ?? [] }
+            : { key, kind: "note", text: e.text, items: [], level: "info" };
+        return { ...next, lines: [...lines, said] };
+      }
       return { ...next, lines: [...c.lines, ...eventLines(e, key)] };
     }
     case "question": {

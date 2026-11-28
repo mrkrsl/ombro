@@ -659,7 +659,7 @@ def test_a_new_message_sets_the_open_question_aside(serve):
     )
     chat = serve.get(f"/sessions/{sid}")["chat"]
     text = (serve.app.state.serve.home.chats_dir / f"{chat}.md").read_text()
-    assert "You set the question aside (Shall I brief this for the crew" in text
+    assert "You set the question aside (Shall I brief it as a background job" in text
     assert text.index("set the question aside") < text.index("What's the weather like?")
     ws.close()
 

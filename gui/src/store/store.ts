@@ -133,6 +133,8 @@ type Actions = {
   send: (text: string) => Promise<void>;
   answer: (value: string | boolean, shown?: string) => Promise<void>;
   interrupt: () => Promise<void>;
+  /** Stop a crew member the Lead asked mid-chat; the chat carries on. */
+  stopConsult: (id: string) => Promise<void>;
   doneEditing: () => Promise<void>;
   openChat: (name: string) => Promise<void>;
   /** Delete a chat from the list: the server moves it to the chats folder's Archive/, unchanged. */
@@ -430,7 +432,7 @@ export const useStore = create<State & Actions>((set, get) => {
       if (m.type === "counts") {
         const before = get().counts;
         // The jobs running now come with the counts, so a chat's ring shows from the moment its job
-        // starts (not at its first step), and for a live job too, whose chat stays busy until it ends.
+        // starts (not at its first step).
         const running = Array.isArray(m.running) ? m.running : get().running;
         set({ counts: m, running });
         const known = new Set(get().chats.flatMap((c) => c.jobs));
@@ -514,7 +516,7 @@ export const useStore = create<State & Actions>((set, get) => {
       // Set-up changes what the home screen and footer show (the home, then the model): keep up.
       if (m.type === "question" && (get().welcome || c.kind === "setup")) void get().refresh();
       if (m.type === "event" && m.event.type === "open_page") {
-        // Ombro suggests a page (Schedule it, after a live job): go there, with the brief picked.
+        // Ombro suggests a page (Schedule it): go there, with the brief picked.
         get().show(m.event.screen as Screen, m.event.args);
       }
       // A session waiting on you (an interview's question) has been saved by then: the chat list
@@ -906,6 +908,11 @@ export const useStore = create<State & Actions>((set, get) => {
     async interrupt() {
       const { api, current } = get();
       if (api && current) await api.post(`/sessions/${current}/interrupt`).catch(() => undefined);
+    },
+
+    async stopConsult(id) {
+      const { api, current } = get();
+      if (api && current) await api.post(`/sessions/${current}/consults/${encodeURIComponent(id)}/stop`).catch(() => undefined);
     },
 
     async openChat(name) {

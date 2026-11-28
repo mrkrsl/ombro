@@ -147,7 +147,6 @@ class JobProgress(Event):
     action: str  # the journal's action: briefed, returned, staged, finish, failed...
     note: str
     text: str  # the line as an interface shows it
-    live: bool = False  # a step of a live job, followed in the chat that started it
 
 
 @dataclass
@@ -179,11 +178,35 @@ class JobEnded(Event):
     limit_hit: str | None = None
     files: list[JobFile] = field(default_factory=list)
     waiting: int = 0
-    live: bool = False  # a live job: its report opens in the chat
     summary: str = ""  # the Lead's short paragraph from the report (its Summary)
     again: str = ""  # restart or resume, for a job that didn't finish; "" otherwise
     again_text: str = ""  # the Lead's offer to restart or resume it
     offers: list[JobOffer] = field(default_factory=list)
+
+
+@dataclass
+class ConsultStarted(Event):
+    """The Lead asked a crew member something, mid-chat: it works while the chat carries on.
+    `who` names it as the chat does ("the researcher"); `text` is the line to show."""
+
+    kind: ClassVar[str] = "consult_started"
+    id: str
+    who: str
+    why: str
+    text: str
+
+
+@dataclass
+class ConsultEnded(Event):
+    """A crew member's answer to the Lead's consult, credited to it. `status` is done, stopped or
+    failed; `text` is the answer (or why there is none); `files` any it saved in the chat's folder."""
+
+    kind: ClassVar[str] = "consult_ended"
+    id: str
+    who: str
+    status: str
+    text: str
+    files: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -303,6 +326,11 @@ class UI:
 
     def show(self, event: Event) -> None:
         raise NotImplementedError
+
+    def post(self, event: Event) -> None:
+        """Show an event from another thread than the one holding the conversation (a consult's
+        answer landing). Unlike show, it never stops the conversation or takes a stop meant for it."""
+        self.show(event)
 
     def ask(self, f: Field) -> Any:
         """The answer to one field: text, the chosen option's key (or the free
@@ -571,6 +599,10 @@ def render(event: Event) -> list[str]:
         return [f"\n{event.text}"]
     if isinstance(event, ChatCleared):
         return []
+    if isinstance(event, ConsultStarted):
+        return [f"\n[{event.text}]"]
+    if isinstance(event, ConsultEnded):
+        return [f"\nFrom {event.who}: {event.text}\n"] if event.status == "done" else [f"\n{event.text}"]
     if isinstance(event, PastTurn):
         return [f"{'You' if event.who == 'you' else 'Lead'}: {event.text}"]
     if isinstance(event, ModeChanged):

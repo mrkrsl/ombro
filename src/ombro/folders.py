@@ -348,7 +348,7 @@ def for_job(home: Home, spec_meta: dict[str, Any] | None) -> tuple[list[dict[str
 
     A spec that names folders (`folders: [brand]`, or `{brand: read}`) gets only those, at the
     access it asks for and never more than the grant. A spec that names none, however the job
-    started (a live job, a follow-up, a hand-written spec), may read every shared folder and
+    started (a follow-up, a hand-written spec), may read every shared folder and
     write to none: reading is what "pick up yesterday's work" needs, and writing is given only
     where a spec asks for it."""
     wanted = parse_spec((spec_meta or {}).get("folders"))
@@ -393,51 +393,6 @@ def for_chat(home: Home) -> tuple[list[dict[str, str]], list[str]]:
     except SetupError as e:
         return [], [f"folders.md could not be read: {e}"]
     return for_job(home, {"folders": {name: g.access for name, g in grants.items()}})
-
-
-SAVE_WORDS = re.compile(r"\b(save|saved|saving|write|writing|put|create|store|into|keep a copy)\b", re.I)
-
-
-def save_target(home: Home, text: str) -> str | None:
-    """The shared folder a task saves into, by name, or None. Folders are found by shared/<name>/ or by
-    a path under one (~/..., or in full; the innermost when one is inside another), in the clauses, or
-    failing that the sentences, that speak of saving or writing. A folder only read from is never the target; with more than one
-    named for saving, there is no telling which, so None."""
-    try:
-        grants, _ = load(home)
-    except SetupError:
-        return None
-    if not grants or not text:
-        return None
-    places = []  # (path parts, name, as written)
-    for name, g in grants.items():
-        try:
-            real = expand(g.path).resolve()
-        except OSError:
-            continue
-        for written in {str(real), display_path(real), str(g.path)}:
-            places.append((len(real.parts), name, written.rstrip("/")))
-    places.sort(reverse=True)
-
-    def named_in(chunk: str) -> set[str]:
-        found = set(re.findall(r"shared/([A-Za-z0-9](?:[\w.-]*[\w-])?)", chunk)) & set(grants)
-        rest = chunk
-        for _, name, written in places:  # innermost first, so ~/A/B is not also counted as ~/A
-            if written and written in rest:
-                found.add(name)
-                rest = rest.replace(written, " ")
-        return found
-
-    def one(chunks: list[str]) -> str | None:
-        saving = set()
-        for chunk in chunks:
-            if SAVE_WORDS.search(chunk):
-                saving |= named_in(chunk)
-        return next(iter(saving)) if len(saving) == 1 else None
-
-    sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
-    # The clause that speaks of saving first ("Read A and B, then save it in C"), then the whole sentence.
-    return one([c for s in sentences for c in re.split(r"[,;:]\s+", s)]) or one(sentences)
 
 
 def granted_names(home: Home) -> list[str]:

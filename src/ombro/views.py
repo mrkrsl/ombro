@@ -119,7 +119,6 @@ def job_row(job_dir: Path) -> vt.JobRow:
         "path": str(job_dir),
         "name": jobs.job_name(job_dir.name),
         "chat": meta.get("chat"),
-        "live": bool(meta.get("live")),
         "cleared_at": meta.get("cleared_at"),
     }
 

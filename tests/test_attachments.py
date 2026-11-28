@@ -97,10 +97,8 @@ def test_a_job_is_given_its_briefs_files(tmp_path):
 
 # -- in a chat, a brief and a job --------------------------------------------------
 
-from conftest import LEAD_REPORT  # noqa: E402
 from ombro import fake, jobs, mdfile  # noqa: E402
 from test_chat import SPEC_ARGS, ChatSession  # noqa: E402
-from test_live_jobs import TASK, in_thread, offer  # noqa: E402,F401 - in_thread is a fixture
 
 
 def attached(s: ChatSession, path: Path, text: str):
@@ -160,22 +158,6 @@ def test_a_brief_made_in_the_chat_is_given_its_files_and_so_is_its_job(home):
         home, ["default"], *mdfile.read(job / "spec.md"), load_limits(home), source="test"
     )  # a restart from the job's own copy lists them once
     assert (again / "spec.md").read_text().count("## Files given with this brief") == 1
-
-
-def test_a_live_job_is_given_the_chats_files(home, in_thread):
-    in_thread[:] = [fake.finish("Listed three."), LEAD_REPORT]
-    kept = attachments.save(home, "bakeries.md", b"# Invented bakeries\n")
-    s = ChatSession(home)
-    s([], [attached(s, kept, f"/live {TASK}"), "save", "/quit"])
-    (job_dir,) = list(home.jobs_dir.iterdir())
-    assert (job_dir / "workspace" / "inputs" / "bakeries.md").is_file()
-    assert (
-        "workspace/inputs/bakeries.md" in (job_dir / "spec.md").read_text()
-        and TASK in (job_dir / "spec.md").read_text()
-    )
-    (kept_brief,) = list(home.specs_dir.glob("*.md"))  # kept as a brief: the files stay with it, listed once
-    meta, body = mdfile.read(kept_brief)
-    assert meta["inputs"] == [str(kept)] and "## Files given with this brief" not in body
 
 
 def test_a_file_dragged_into_the_terminal_is_attached(home, tmp_path):

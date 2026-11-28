@@ -1508,16 +1508,6 @@ body.resizing * {
   vertical-align: middle;
 }
 
-/* A live job: outlined, so it reads apart from "new". */
-.badge.live {
-  background: none;
-  border: 1px solid var(--accent);
-}
-
-.line.job.live b {
-  color: var(--accent);
-}
-
 .text-button {
   border: 0;
   background: none;
@@ -2326,4 +2316,54 @@ input[type="checkbox"]:not([role="switch"]) {
 .deliverable-head a.text-button:visited {
   color: inherit;
   text-decoration: none;
+}
+
+/* -- a crew member the Lead asked, mid-chat: its pill while it works, then its answer --------- */
+
+.consult-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.consult-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: consult-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes consult-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consult-dot {
+    animation: none;
+  }
+}
+
+.crew-answer {
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: var(--deliver-bg);
+}
+
+.crew-who {
+  margin-bottom: 6px;
+  color: var(--dim);
+  font-family: var(--voice);
+  font-size: 14px;
 }

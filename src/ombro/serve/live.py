@@ -107,6 +107,10 @@ class ServeUI(UI):
         self._check()
         self.live.emit({"type": "event", "event": for_window(event).to_dict()})
 
+    def post(self, event: Event) -> None:
+        if not self.live.closed:
+            self.live.emit({"type": "event", "event": for_window(event).to_dict()})
+
     def _wait(self, kind: str, payload: dict[str, Any]) -> Any:
         self._check()
         q = Question(secrets.token_hex(6), kind, payload)
@@ -178,6 +182,7 @@ class LiveSession:
         # The chat is on disk (its first message, or a new name with its title): windows list it now,
         # while the Lead is still answering.
         self.session.on_chat_saved = lambda path: self.emit({"type": "chat_saved", "chat": path.stem})
+        self.session.on_consult_question = self.consult_question
 
     # -- the log ------------------------------------------------------------------
 
@@ -284,9 +289,23 @@ class LiveSession:
                 elif not self.closed:
                     self.set_state("idle")
                 self.sessions.changed()
+                chat = self.session.chat
+                if not ended and not self.closed and chat is not None and chat.has_consult_questions():
+                    # One came in as this work ended: ask it now, from a thread of its own.
+                    threading.Thread(target=self.consult_question, daemon=True).start()
 
         self.worker = threading.Thread(target=work, name=f"session-{self.id}", daemon=True)
         self.worker.start()
+
+    def consult_question(self) -> None:
+        """A crew member the Lead asked has a question: ask it now if nothing else is running; otherwise
+        the work under way asks it as it ends."""
+        if self.closed:
+            return
+        try:
+            self.start(self.session.consult_questions)
+        except (Busy, LookupError):
+            pass
 
     def input(self, text: str, attached: list[Path] | None = None) -> dict[str, Any]:
         """A message or slash command, as typed, with any files attached. A command that belongs to a

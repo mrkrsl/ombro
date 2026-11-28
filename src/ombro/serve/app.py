@@ -451,6 +451,12 @@ def _session_routes(s: Serve) -> list[Route]:
         s.sessions.get(r.path_params["sid"]).interrupt()
         return {"ok": True}
 
+    def stop_consult(r: Request) -> Any:
+        """The stop on a consult's pill: that crew member stops; the chat carries on."""
+        live = s.sessions.get(r.path_params["sid"])
+        chat = live.session.chat
+        return {"ok": bool(chat is not None and chat.stop_consult(r.path_params["cid"]))}
+
     def delete(r: Request) -> Any:
         s.sessions.get(r.path_params["sid"])
         s.sessions.remove(r.path_params["sid"])
@@ -461,6 +467,7 @@ def _session_routes(s: Serve) -> list[Route]:
         Route("/sessions/{sid}/input", _handler(text_input, with_body=True), methods=["POST"]),
         Route("/sessions/{sid}/answer", _handler(answer, with_body=True), methods=["POST"]),
         Route("/sessions/{sid}/interrupt", _handler(interrupt), methods=["POST"]),
+        Route("/sessions/{sid}/consults/{cid}/stop", _handler(stop_consult), methods=["POST"]),
         Route("/sessions/{sid}", _handler(delete), methods=["DELETE"]),
     ]
 

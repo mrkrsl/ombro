@@ -495,6 +495,9 @@ class Session:
         self._start_job = start_job or self.start_job
         self.on_started = on_started or (lambda job_id: None)
         self.on_chat_saved: Callable[[Path], None] = lambda path: None  # the chat's file was written or renamed
+        # A crew member the Lead asked has a question (from its own thread): the interface runs
+        # consult_questions on the conversation's thread when that is free.
+        self.on_consult_question: Callable[[], None] = lambda: None
         # Messages sent while a question was open, which set it aside: the chat takes them next.
         self.queued: list[tuple[str, list[Path] | None]] = []
 
@@ -510,6 +513,7 @@ class Session:
             kw = {"client_factory": self.client_factory} if self.client_factory else {}
             self.chat = Chat(self.home, ui=self.ui, titles=self.titles, **kw)
             self.chat.on_saved = self.on_chat_saved
+            self.chat.on_consult_question = lambda: self.on_consult_question()
         return self.chat
 
     def job_ended(self, e: JobEnded) -> bool:
@@ -538,6 +542,17 @@ class Session:
             else:
                 name, roles = offer
                 self.offer_start(name, roles=roles, ask=False)
+        if self.queued:
+            text, attached = self.queued.pop(0)
+            return self.chat_turn(text, attached)
+        return True
+
+    def consult_questions(self) -> bool:
+        """Ask the crew members' waiting questions, then any message typed instead of an answer."""
+        if self.chat is None:
+            return True
+        self.chat.ask_consult_questions()
+        self.chat._save()
         if self.queued:
             text, attached = self.queued.pop(0)
             return self.chat_turn(text, attached)

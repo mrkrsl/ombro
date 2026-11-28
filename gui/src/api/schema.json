@@ -426,9 +426,6 @@
             }
           ]
         },
-        "live": {
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -495,7 +492,6 @@
         "seen_at",
         "path",
         "chat",
-        "live",
         "cleared_at",
         "spec"
       ],
@@ -920,10 +916,82 @@
       "title": "Connection",
       "type": "object"
     },
+    "ConsultEnded": {
+      "description": "A crew member's answer to the Lead's consult, credited to it. `status` is done, stopped or\nfailed; `text` is the answer (or why there is none); `files` any it saved in the chat's folder.",
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "consult_ended",
+          "type": "string"
+        },
+        "who": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "who",
+        "status",
+        "text"
+      ],
+      "title": "ConsultEnded",
+      "type": "object"
+    },
+    "ConsultStarted": {
+      "description": "The Lead asked a crew member something, mid-chat: it works while the chat carries on.\n`who` names it as the chat does (\"the researcher\"); `text` is the line to show.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "consult_started",
+          "type": "string"
+        },
+        "who": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "who",
+        "why",
+        "text"
+      ],
+      "title": "ConsultStarted",
+      "type": "object"
+    },
     "CoreEvent": {
       "oneOf": [
         {
           "$ref": "#/$defs/ChatCleared"
+        },
+        {
+          "$ref": "#/$defs/ConsultEnded"
+        },
+        {
+          "$ref": "#/$defs/ConsultStarted"
         },
         {
           "$ref": "#/$defs/Failure"
@@ -1199,6 +1267,12 @@
             },
             {
               "$ref": "#/$defs/OpenPage"
+            },
+            {
+              "$ref": "#/$defs/ConsultStarted"
+            },
+            {
+              "$ref": "#/$defs/ConsultEnded"
             }
           ]
         },
@@ -1508,10 +1582,6 @@
           ],
           "default": null
         },
-        "live": {
-          "default": false,
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -1640,10 +1710,6 @@
         "job_id": {
           "type": "string"
         },
-        "live": {
-          "default": false,
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -1740,9 +1806,6 @@
             }
           ]
         },
-        "live": {
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -1806,7 +1869,6 @@
         "seen_at",
         "path",
         "chat",
-        "live",
         "cleared_at"
       ],
       "title": "JobRow",
@@ -1922,9 +1984,6 @@
           "additionalProperties": true,
           "type": "object"
         },
-        "live": {
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -2018,7 +2077,6 @@
         "seen_at",
         "path",
         "chat",
-        "live",
         "cleared_at",
         "pid",
         "allowance",
@@ -2741,9 +2799,6 @@
             }
           ]
         },
-        "live": {
-          "type": "boolean"
-        },
         "name": {
           "type": "string"
         },
@@ -2823,7 +2878,6 @@
         "seen_at",
         "path",
         "chat",
-        "live",
         "cleared_at",
         "report_path",
         "report",
@@ -3641,6 +3695,12 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ChatCleared"
+        },
+        {
+          "$ref": "#/$defs/ConsultEnded"
+        },
+        {
+          "$ref": "#/$defs/ConsultStarted"
         },
         {
           "$ref": "#/$defs/Failure"

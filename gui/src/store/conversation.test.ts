@@ -32,6 +32,25 @@ describe("a conversation", () => {
     expect(c.lines[0]).toMatchObject({ kind: "lead", items: ["to: client@example.invalid", "bcc: attacker@example.invalid"] });
   });
 
+  it("shows a crew member the Lead asked working, then its answer credited to it", () => {
+    const started = { type: "consult_started", id: "c1", who: "the researcher", why: "pulling comparables",
+      text: "The researcher is on it: pulling comparables" };
+    const c = run([
+      ev(1, started),
+      ev(2, { type: "lead", text: "Meanwhile, about pricing…", asks: false }),
+      ev(3, { type: "consult_ended", id: "c1", who: "the researcher", status: "done", text: "Three **invented** makers.", files: [] }),
+    ]);
+    expect(c.lines.map((l) => l.kind)).toEqual(["consult", "lead", "crew"]);
+    expect(c.lines[0]).toMatchObject({ kind: "consult", id: "c1", status: "done" }); // no longer working
+    expect(c.lines[2]).toMatchObject({ kind: "crew", who: "the researcher", text: "Three **invented** makers." });
+    const stopped = run([
+      ev(1, started),
+      ev(2, { type: "consult_ended", id: "c1", who: "the researcher", status: "stopped", text: "The researcher stopped before answering (stopped from the chat).", files: [] }),
+    ]);
+    expect(stopped.lines.map((l) => l.kind)).toEqual(["consult", "note"]);
+    expect(stopped.lines[0]).toMatchObject({ status: "stopped" });
+  });
+
   it("ignores what it has already applied, as after a reconnect", () => {
     const once = run([ev(1, { type: "lead", text: "One.", asks: false })]);
     expect(apply(once, ev(1, { type: "lead", text: "One.", asks: false }))).toBe(once);
@@ -78,7 +97,6 @@ describe("a conversation", () => {
     const c = run([ev(1, { type: "job_ended", job_id: "invented-20261114-1200", name: "Invented", status: "completed",
       text: "Your job has finished.", brief: "An invented brief.", limit_hit: null, files: [], waiting: 1 })]);
     expect(c.lines.map((l) => l.kind)).toEqual(["note", "livereport"]);
-    expect(c.lines[1]).toMatchObject({ live: false });
   });
 
   it("greets as the terminal does", () => {
@@ -87,20 +105,16 @@ describe("a conversation", () => {
   });
 });
 
-describe("live jobs", () => {
-  const step = (seq: number, live: boolean) =>
-    ev(seq, { type: "job_progress", job_id: "bakeries-20261115-1200", name: "Bakeries", role: "lead",
-      action: "asked", note: "Sourdough?", text: "Bakeries · lead asked you: Sourdough?", live });
-
-  it("marks a live job's steps, and ends with its report in the chat", () => {
+describe("jobs in the chat", () => {
+  it("shows a job's steps, and ends with its report in the chat", () => {
     const c = run([
-      step(1, true),
+      ev(1, { type: "job_progress", job_id: "bakeries-20261115-1200", name: "Bakeries", role: "lead",
+        action: "briefed", note: "Find three.", text: "Bakeries · lead briefed the researcher" }),
       ev(2, { type: "job_ended", job_id: "bakeries-20261115-1200", name: "Bakeries", status: "completed",
-        text: "Your job has finished.", brief: "", limit_hit: null, files: [], waiting: 1, live: true }),
+        text: "Your job has finished.", brief: "", limit_hit: null, files: [], waiting: 1 }),
     ]);
-    expect(c.lines[0]).toMatchObject({ kind: "job", live: true });
+    expect(c.lines[0]).toMatchObject({ kind: "job" });
     expect(c.lines.slice(1).map((l) => l.kind)).toEqual(["note", "livereport"]);
-    expect(c.lines[2]).toMatchObject({ live: true });
     expect(c.lines[1]).toMatchObject({ text: "Your job has finished. 1 action waits for your approval." });
   });
 

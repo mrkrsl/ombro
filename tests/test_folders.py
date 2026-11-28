@@ -181,36 +181,19 @@ def test_a_spec_that_names_folders_gets_only_those(home, user):
 
 
 def test_a_spec_that_names_none_reads_every_folder_and_writes_none(home, user, monkeypatch):
-    """A live job from a chat once said "no folders are shared with this job" because its spec
-    named none. Such a job may read every shared folder, but change none of them."""
-    from ombro import livejob
-
+    """A job once said "no folders are shared with this job" because its spec named none. Such a
+    job may read every shared folder, but change none of them."""
     folders.add(home, user / "Documents" / "Brand", "brand", "write")
     folders.add(home, user / "Pictures" / "Trip", "photos", "read")
     want = [("brand", "read", str(user / "Documents" / "Brand")), ("photos", "read", str(user / "Pictures" / "Trip"))]
     assert folders.for_job(home, {}) == folders.for_job(home, None)
     assert sorted((f["name"], f["access"], f["path"]) for f in folders.for_job(home, {})[0]) == want
 
-    monkeypatch.setattr(jobs, "start_detached", lambda h, d: None)
-    live = livejob.start(home, ["default"], "Round two", "Read shared/brand/guide.md.", chat="c1")
     plain = jobs.create_job(home, ["default"], {}, "# A follow-up", load_limits(home), source="test")
-    for job_dir in (live, plain):
+    for job_dir in (plain,):
         meta, _ = jobs.read_job(job_dir)
         assert sorted((f["name"], f["access"], f["path"]) for f in meta["folders"]) == want
         assert "folders_left_out" not in meta
-
-
-def test_a_live_job_that_names_a_folder_may_write_there_and_reads_only_what_it_names(home, user, monkeypatch):
-    from ombro import livejob
-
-    folders.add(home, user / "Documents" / "Brand", "brand", "write")
-    folders.add(home, user / "Pictures" / "Trip", "photos", "write")
-    monkeypatch.setattr(jobs, "start_detached", lambda h, d: None)
-    job_dir = livejob.start(home, ["default"], "Round two", "Write shared/brand/copy.md.", folders={"brand": "write"})
-    smeta, _ = mdfile.read(job_dir / "spec.md")
-    assert smeta["folders"] == {"brand": "write"}
-    meta, _ = jobs.read_job(job_dir)
-    assert [(f["name"], f["access"]) for f in meta["folders"]] == [("brand", "write")]
 
 
 def test_only_folders_a_job_can_write_to_are_backed_up(job, home, user):

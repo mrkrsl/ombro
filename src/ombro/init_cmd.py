@@ -20,10 +20,9 @@ from ombro.ui import UI, ConsoleUI, Failure, Field, Form, Option, Progress
 ENDPOINTS = [*PRESETS, {"label": "Another OpenAI-compatible endpoint", "endpoint": None, "model": None, "key": None}]
 # How Ombro works, in the Lead's words: said at the end of set-up, and in the first chat.
 WELCOME_WORK = (
-    "Okay. One thing worth knowing: most of what I do happens while you're away. You brief me, "
-    "the crew works in the background, and I report back. When you'd rather watch, we can do it "
-    "live instead: the crew works here in the chat, and I'll check with you as we go. Just tell me "
-    "what you want done, and I'll ask which you'd like."
+    "Okay. One thing worth knowing: bigger pieces of work happen while you're away. You brief me, "
+    "the crew works in the background, and I report back. Quicker things I do here, as we talk, "
+    "and I can ask someone on the crew to help while we carry on. Just tell me what you want done."
 )
 TEST_PROMPT = [{"role": "user", "content": "Reply with the single word OK."}]
 

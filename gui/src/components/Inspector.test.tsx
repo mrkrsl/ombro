@@ -9,7 +9,7 @@ import { endedAt, Inspector, panelJob } from "./Inspector";
 import { fileKind, handoverSections } from "./Handover";
 
 const job: JobRow = { active: true, brief: "Invented", chat: null, created_at: null, crews: ["default"], finished_at: null,
-  job_id: "invented-teapots-20261117-1200", limit_hit: null, live: false, name: "Invented teapots",
+  job_id: "invented-teapots-20261117-1200", limit_hit: null, name: "Invented teapots",
   path: "/invented/jobs/invented-teapots-20261117-1200", seen_at: null, source: "spec", started_at: null,
   status: "running", total_tokens: 10, waiting: 0, cleared_at: null };
 
