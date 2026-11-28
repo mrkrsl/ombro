@@ -5,8 +5,8 @@ the gate is built and nothing in a job can change them.
 
 Three outcomes when a check fails:
 - LimitReached: the job stops and goes to its report (tokens, rounds, time,
-  a stop request, and the Lead's own step and loop limits).
-- BriefLimit: only the current brief ends, and the Lead is told (a role's
+  a stop request, and Ombro's own step and loop limits).
+- BriefLimit: only the current brief ends, and Ombro is told (a role's
   max_steps or loop detection).
 - ToolRefused: only this call is refused, and the caller is told (a tool that
   has used its max_calls for the job).
@@ -34,7 +34,7 @@ class LimitReached(Exception):
 
 
 class BriefLimit(LimitReached):
-    """A limit ended one brief. The job goes on and the Lead is told.
+    """A limit ended one brief. The job goes on and Ombro is told.
 
     A subclass of LimitReached, so if one is ever not caught it still stops the job."""
 
@@ -127,7 +127,7 @@ class Gate:
         self.scope_brief = brief
 
     def enter_report_phase(self, phase: str = "report") -> None:
-        """Leave the work for good. `phase` is "notes" for the Lead's rewrite of
+        """Leave the work for good. `phase` is "notes" for Ombro's rewrite of
         notes.md, then "report"; each starts its own report_timeout."""
         self.phase = phase
         self.report_deadline = self.clock() + self.limits.report_timeout
@@ -218,7 +218,7 @@ class Gate:
     def check_round(self) -> None:
         self._work_checks()
         if self.usage.rounds >= self.limits.max_rounds:
-            raise LimitReached("max_rounds", f"the Lead has used all {self.limits.max_rounds} delegation rounds")
+            raise LimitReached("max_rounds", f"Ombro has used all {self.limits.max_rounds} delegation rounds")
 
     def record_round(self) -> int:
         self.usage.rounds += 1

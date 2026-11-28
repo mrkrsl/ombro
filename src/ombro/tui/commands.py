@@ -216,7 +216,7 @@ def render_notice(e: JobEnded, app: "OmbroApp") -> Text:
         return Text(e.text, style=p.text)
     out.append(e.text, style=f"bold {p.text}")
     out.append(f"\n{e.brief}\n", style=p.muted)
-    if e.summary:  # the Lead's short paragraph
+    if e.summary:  # Ombro's short paragraph
         out.append(" ".join(e.summary.split()) + "\n", style=p.text)
     if e.files:
         out.append("Here's what it made:\n", style=p.text)
@@ -234,7 +234,7 @@ def render_notice(e: JobEnded, app: "OmbroApp") -> Text:
         ),
     )
     out.append(f"  (or type /handover {e.job_id})", style=p.muted)
-    if e.offers:  # one that didn't finish: the Lead's offer, and a click for each way to carry on
+    if e.offers:  # one that didn't finish: Ombro's offer, and a click for each way to carry on
         out.append(f"\n{e.again_text}\n", style=p.text)
         for i, o in enumerate(e.offers):
             out.append("  " if i else "", style=p.muted)

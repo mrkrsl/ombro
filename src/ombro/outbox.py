@@ -436,7 +436,7 @@ def stage_skill(
     adds: str = "",
     jobs: list[str] | None = None,
 ) -> tuple[Action, bool]:
-    """Stage a skill the Lead proposes, keeping its SKILL.md beside the action. `reason` says why it
+    """Stage a skill Ombro proposes, keeping its SKILL.md beside the action. `reason` says why it
     is suggested (what in the job showed it); `adds`, what it gives later jobs that a brief would not;
     `jobs`, the earlier jobs of the same kind it rests on."""
     job_dir = Path(job_dir)
@@ -840,7 +840,7 @@ def decline(home: Home, a: Action) -> Action:
 
 
 def _remember_declined_skill(home: Home, a: Action) -> None:
-    """So the Lead never proposes it again (skills.declined)."""
+    """So Ombro never proposes it again (skills.declined)."""
     from datetime import date
 
     from ombro import skills

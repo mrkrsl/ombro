@@ -1230,7 +1230,7 @@
       "type": "object"
     },
     "Failure": {
-      "description": "Something went wrong. Shown on its own, never mistaken for the Lead.",
+      "description": "Something went wrong. Shown on its own, never mistaken for Ombro.",
       "properties": {
         "text": {
           "type": "string"
@@ -2132,7 +2132,7 @@
       "type": "object"
     },
     "LeadSaid": {
-      "description": "The Lead's own words. `asks` is true when it is waiting for an answer.",
+      "description": "Ombro's own words. `asks` is true when it is waiting for an answer.",
       "properties": {
         "asks": {
           "default": false,

@@ -74,7 +74,7 @@ def load_role(folder: Path, limits: Limits, lead: bool = False) -> Role:
         raise RoleError(f"{cfg}: kind must be one of {', '.join(KINDS)}, not {kind!r}")
     description = str(meta.get("description") or "").strip()
     if not description and kind != "lead":
-        raise RoleError(f"{cfg}: a description is required; it is what the Lead sees when choosing whom to brief")
+        raise RoleError(f"{cfg}: a description is required; it is what Ombro sees when choosing whom to brief")
     steps = meta.get("max_steps", limits.max_steps.get(kind, FALLBACK_STEPS[kind]))
     from ombro.settings import upgraded_steps
 
@@ -106,12 +106,15 @@ def load_role(folder: Path, limits: Limits, lead: bool = False) -> Role:
 
 
 def load_lead(home: Home, limits: Limits) -> Role:
-    """The one Lead, in lead/ at the top of the home."""
+    """Ombro, the one lead, in lead/ at the top of the home. Homes made before the lead was called
+    Ombro have the title "Lead": it reads as Ombro."""
     if not home.lead_dir.is_dir():
-        raise RoleError(f"{home.lead_dir} is missing: there is no Lead")
+        raise RoleError(f"{home.lead_dir} is missing: there is no lead (Ombro)")
     lead = load_role(home.lead_dir, limits, lead=True)
     if lead.kind != "lead":
-        raise RoleError(f"{home.lead_dir / 'config.md'}: the Lead must have kind: lead")
+        raise RoleError(f"{home.lead_dir / 'config.md'}: the lead must have kind: lead")
+    if lead.title == "Lead":
+        lead = replace(lead, title="Ombro")
     return lead
 
 
@@ -126,7 +129,7 @@ def crew_roles(home: Home, crew: str, limits: Limits) -> dict[str, Role]:
     for folder in sorted(p for p in rdir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         role = load_role(folder, limits)
         if role.kind == "lead":
-            raise RoleError(f"{folder}: a crew has no Lead of its own; the one Lead is in {home.lead_dir}")
+            raise RoleError(f"{folder}: a crew has no lead of its own; the one lead, Ombro, is in {home.lead_dir}")
         roles[role.name] = replace(role, crew=crew)
     return roles
 

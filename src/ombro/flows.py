@@ -513,7 +513,7 @@ class Flows:
             self.usage("/models, /models default [name], /models refresh, /models add")
 
     def cmd_model(self, words: list[str], rest: str) -> None:
-        """Who uses which model: the Lead or a role, then the model."""
+        """Who uses which model: Ombro or a role, then the model."""
         from ombro import models
 
         models.model_flow(self.home, self.ui, words[0] if words else None, words[1] if len(words) > 1 else None)

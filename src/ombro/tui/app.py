@@ -314,7 +314,7 @@ class Fold(Line):
 
 
 class MdLine(Horizontal):
-    """A line written in Markdown (the Lead's words, a report): headings, bold, lists,
+    """A line written in Markdown (Ombro's words, a report): headings, bold, lists,
     quotes, code and links, in the theme's colours. `source` keeps the text."""
 
     DEFAULT_CSS = """
@@ -725,7 +725,7 @@ class OmbroApp(App):
             type(event), "note"
         )
         if isinstance(event, Note) and event.level == "lead":
-            # Set-up's own lines, in the Lead's voice; what it lists beneath (what an action will send) kept.
+            # Set-up's own lines, in Ombro's voice; what it lists beneath (what an action will send) kept.
             self.add_line(LeadSaid(event.text), "lead")
             self.add_items(event.items)
             return
@@ -756,7 +756,7 @@ class OmbroApp(App):
         f = pending.field
         self.pending = pending
         if f.kind in ("choice", "yesno") or (f.label and f.label not in ("You", "answer")):
-            # The question in the Lead's voice, as the app shows it; the choices and hints under it.
+            # The question in Ombro's voice, as the app shows it; the choices and hints under it.
             whole = field_prompt(f)
             if f.label and whole.startswith(f.label):
                 self.add_line(LeadSaid(f.label), "lead")

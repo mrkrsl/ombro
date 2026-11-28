@@ -75,7 +75,7 @@ def test_the_summary_counts_what_is_going_on(home):
 
     keys.set_key(home, "TEST_MODEL_KEY", "sk-test-INVENTED")
     s = views.summary(home)
-    assert s["name"] == "Ada" and s["lead"]["title"] == "Lead"
+    assert s["name"] == "Ada" and s["lead"]["title"] == "Ombro"
     assert [c["title"] for c in s["crews"]] == ["Default Crew"]
     assert [r["title"] for r in s["crews"][0]["roles"]] == ["Researcher"]  # the test home's role
     assert s["counts"] == {
@@ -140,7 +140,7 @@ def test_summary_and_preferences_as_text(home, capsys):
     keys.set_key(home, "TEST_MODEL_KEY", "sk-test-INVENTED")  # set up, so the crew is ready
     assert cli.main(["summary"]) == 0
     out = capsys.readouterr().out
-    assert "Lead\n└ Default Crew  (default)\n   └ Researcher" in out and "1 crew ready to work" in out
+    assert "Ombro\n└ Default Crew  (default)\n   └ Researcher" in out and "1 crew ready to work" in out
     assert cli.main(["preferences"]) == 0
     assert "Theme         auto" in capsys.readouterr().out
 

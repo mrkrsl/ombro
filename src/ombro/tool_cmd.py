@@ -433,7 +433,7 @@ def api_flow(home: Home, ui: UI, action: str, name: str | None, given: dict, yes
     if asking:
         form["about"] = ui.text(
             "about",
-            "What it's for, in a line: the Lead decides from this when it helps",
+            "What it's for, in a line: Ombro decides from this when it helps",
             default=form.get("about") or None,
         )
         form["access"] = _choice(ui, "access", "What can it do?", API_CLASSES, form.get("access", "external"))

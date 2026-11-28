@@ -291,7 +291,7 @@ function Crew({ crew, models, onEdit, onChange }: {
         <button className="secondary small" onClick={() => void newMember(crew.name)}>
           New crew member
         </button>
-        <span className="muted small">Opens a chat with the Lead</span>
+        <span className="muted small">Opens a chat with Ombro</span>
       </div>
       <Problem text={problem} />
     </section>
@@ -325,8 +325,8 @@ export function Crews() {
     <>
       <h1 className="page-title">Your crews</h1>
       <p className="lede">
-        Crews are groups of specialists and helpers. Group them by team, or however makes sense to you. The Lead
-        briefs them and they work on the job together.
+        Crews are groups of specialists and helpers. Group them by team, or however makes sense to you. Ombro,
+        the lead, briefs them and they work on the job together.
       </p>
       {!adding ? (
         <div className="form-actions top">

@@ -114,7 +114,7 @@ type State = {
   detailsFrom: Screen; // the screen the job details page goes back to
   attached: Attachment[]; // files waiting to go with the next message or answer
   attaching: number; // uploads under way
-  opener: string | null; // after New from a chat you'd used: the Lead's line that it was saved, in place of the home screen
+  opener: string | null; // after New from a chat you'd used: Ombro's line that it was saved, in place of the home screen
   welcome: boolean; // a fresh install: set-up's first question waits under the home screen
   running: string[]; // the jobs running now, by id: a chat that started one shows the ring in the sidebar
   remote: boolean; // serve is on another machine: its files come here as copies ("Save to this computer")

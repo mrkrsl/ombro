@@ -66,7 +66,7 @@ function About() {
       <Field label="What should Ombro call you?">
         <input className="text-input short" value={nameNow} onChange={(e) => setName(e.target.value)} maxLength={60} />
       </Field>
-      <Field label="Your profile" hint="Who you are and how you like to work. The Lead reads this before every chat.">
+      <Field label="Your profile" hint="Who you are and how you like to work. Ombro reads this before every chat.">
         <textarea className="text-area" rows={8} value={profileNow} onChange={(e) => setProfile(e.target.value)} />
       </Field>
       <div className="form-actions">
@@ -455,7 +455,7 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
   return (
     <>
     <section className="settings-section">
-      <Field label="Default model" hint="The Lead and every crew member without a model of its own use it.">
+      <Field label="Default model" hint="Ombro and every crew member without a model of its own use it.">
         <span className="form-row tight">
           <select
             aria-label="Default model"

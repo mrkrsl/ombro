@@ -381,7 +381,7 @@ HISTORY_BRIEF_CHARS = 240
 
 
 def earlier_jobs(home: Home, current: str) -> list[dict[str, Any]]:
-    """The completed jobs before `current`, newest first, at most HISTORY_JOBS: what the Lead
+    """The completed jobs before `current`, newest first, at most HISTORY_JOBS: what Ombro
     may name as jobs of the same kind."""
     from ombro import jobs, journal
 

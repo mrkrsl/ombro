@@ -297,7 +297,7 @@ EDIT_MAX_CHANGES = 30
 def edit(args: dict, ctx: ToolContext, *, max_chars: int | None = None) -> dict[str, Any]:
     """Replace exact passages in a text file: `old`/`new`, or `edits` (a list of them), applied in order,
     all or none. Each `old` must occur exactly once at the moment it is applied. max_chars caps each
-    passage (the Lead's corrections); None leaves only the write limit."""
+    passage (Ombro's corrections); None leaves only the write limit."""
     shown = str(args.get("path") or "")
     target = resolve_path(ctx, args.get("path"), write=True)
     changes = args.get("edits")

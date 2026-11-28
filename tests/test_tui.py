@@ -166,7 +166,7 @@ def test_the_shadow_is_hatched_in_ghostty_and_shaded_elsewhere():
 
 
 def test_the_chart_says_ombro_lead():
-    assert look.lead_label("Lead") == "Ombro Lead"
+    assert look.lead_label("Lead") == "Ombro" and look.lead_label("Ombro") == "Ombro"
     assert look.lead_label("Chief of Staff") == "Chief of Staff"
 
 
@@ -229,7 +229,7 @@ def test_opens_with_the_header_and_the_greeting(home):
             assert any("What would you like to get done today?" in t for t in texts)
             shot = _screen(app)
             assert "Hey Ada, welcome to Ombro" in shot and "Working with Ada" in shot
-            assert "Ombro Lead" in shot and "└ Default Crew" in shot and "└ Researcher" in shot and "Balanced" in shot
+            assert "Ombro" in shot and "└ Default Crew" in shot and "└ Researcher" in shot and "Balanced" in shot
             # No usage line under the input; the hint and the model are on its right.
             assert "Usage:" not in shot
             foot = next(line for line in shot.splitlines() if "/ for commands" in line)
@@ -404,7 +404,7 @@ def test_a_fresh_home_is_set_up_inside_the_interface(home):
                 if not app.busy:
                     break
             texts = _texts(app)
-            assert texts[0].startswith("• Welcome. I'm the Ombro Lead.")  # the first question is the welcome
+            assert texts[0].startswith("• Welcome. I'm Ombro.")  # the first question is the welcome
             assert texts[2].startswith("• Thanks Ada. First I'll create")  # set-up speaks in the Lead's voice
             assert not any("INVENTED-0123456789" in t for t in texts)
             assert any("What would you like to get done today?" in t for t in texts)
@@ -427,7 +427,7 @@ def test_the_logo_shows_only_where_it_fits_whole(home, width, expect):
                 await pilot.pause()
                 shot = _screen(app)
                 assert ("██░░░░██" in shot) is expect, width
-                assert "Ombro Lead" in shot
+                assert "Ombro" in shot
 
     drive(go())
 

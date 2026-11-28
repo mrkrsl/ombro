@@ -87,7 +87,7 @@ def edit_role(
     lead = role == "lead"
     if lead:
         if title is not None or kind is not None:
-            raise EditError("The Lead keeps its name and kind; only its model and soul change.")
+            raise EditError("Ombro keeps its name and kind; only its model and soul change.")
         folder = home.lead_dir
     else:
         folder = role_folder(home, crew, role)

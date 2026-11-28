@@ -139,7 +139,7 @@ def start(
     inputs: list[str] | None = None,
     folders: dict[str, str] | None = None,
 ) -> Path:
-    """Create a live job from what the Lead wrote in the chat, and start it in the background.
+    """Create a live job from what Ombro wrote in the chat, and start it in the background.
     `folders` are the shared folders the Lead named, as {name: read or write}: the job then gets
     only those. With none it may read every shared folder and change none."""
     from ombro.settings import load_limits, load_tool_settings

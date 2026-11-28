@@ -6,7 +6,7 @@ An API lives in tools.md under `apis:`:
       url: https://api.podcastlist.example/v2
       key: PODCASTS_API_KEY        # its name in keys.env; never the value
       send_key: bearer             # bearer, header:<Name> or query:<param>
-      about: Our podcast list.     # what it's for: the Lead decides from this when it helps
+      about: Our podcast list.     # what it's for: Ombro decides from this when it helps
       how_to: GET /episodes?q=…    # optional: its paths, from its docs
       class: external              # read-only, internal or external: what its changes are
       get_looks_up: true           # do its GET requests only look things up? (true when not said)
