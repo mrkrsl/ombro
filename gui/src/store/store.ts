@@ -97,8 +97,10 @@ type State = {
   chatOn: string | null; // the saved chat on screen, by name
   inspector: boolean;
   /** The job whose handover the side panel shows, picked from its message in the chat; null: the
-   * chat's latest job. A job of the chat's that is running always shows first. */
+   * chat's latest job. A job the chat starts after the pick shows in its place. */
   panelJob: string | null;
+  /** When panelJob was picked (ms). */
+  panelPickedAt: number;
   /** The side panel stays out of the way on the new chat screen, even when it is open (`inspector`)
    * for chats; this is true while you've asked for it there. Leaving the screen sets it back. */
   homePanel: boolean;
@@ -310,6 +312,7 @@ export const useStore = create<State & Actions>((set, get) => {
     chatOn: null,
     inspector: false,
     panelJob: null,
+    panelPickedAt: 0,
     homePanel: false,
     sizes: keptSizes(),
     prefs: null,
@@ -481,7 +484,7 @@ export const useStore = create<State & Actions>((set, get) => {
           // A job of the chat on screen is delivered: the side panel opens on its handover, unless
           // you'd rather open it yourself (Settings › Setup).
           if (get().prefs?.open_handover !== false && get().screen === "chat" && chatHasJob(get(), m.job_id)) {
-            set({ inspector: true, panelJob: m.job_id });
+            set({ inspector: true, panelJob: m.job_id, panelPickedAt: Date.now() });
           }
           // A minute on, the panel lets go of the finished job: its lines up to the ending, unless
           // it is going again by then (carried on under the same id).
@@ -988,7 +991,7 @@ export const useStore = create<State & Actions>((set, get) => {
     },
 
     openHandover(jobId) {
-      set({ inspector: true, panelJob: jobId });
+      set({ inspector: true, panelJob: jobId, panelPickedAt: Date.now() });
       void get().load();
     },
 

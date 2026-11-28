@@ -48,19 +48,25 @@ export function ending(status: string | null): { title: string; status: string }
   }
 }
 
-/** The job the panel shows: the chat's running one, else the one picked from the chat, else the latest. */
-export function panelJob(jobs: JobRow[], ids: string[], picked: string | null): JobRow | undefined {
+/** The job the panel shows: the one picked from the chat (a job delivered, or its message
+ * clicked), unless the chat started a job since; else the chat's running job, else its latest.
+ * A handover outranks the background work of a job still going: with two jobs out, the first
+ * delivered shows its handover while the other runs on. */
+export function panelJob(jobs: JobRow[], ids: string[], picked: string | null, pickedAt = 0): JobRow | undefined {
   const mine = jobs.filter((j) => ids.includes(j.job_id));
   const latest = (xs: JobRow[]) =>
     xs.slice().sort((a, b) => (a.created_at ?? a.job_id).localeCompare(b.created_at ?? b.job_id)).at(-1);
-  return latest(mine.filter((j) => j.active)) ?? mine.find((j) => j.job_id === picked) ?? latest(mine);
+  const started = (j: JobRow) => Date.parse(j.created_at ?? "") || 0;
+  const pick = mine.find((j) => j.job_id === picked);
+  const newer = latest(mine.filter((j) => j.active && j.job_id !== picked && started(j) > pickedAt));
+  return (pick && !newer ? pick : undefined) ?? newer ?? latest(mine.filter((j) => j.active)) ?? pick ?? latest(mine);
 }
 
 export function Inspector() {
   const s = useStore();
   const conversation = s.current ? s.conversations[s.current] : null;
   const chatTitle = (s.current && s.titles[s.current]) || (s.screen === "chat" ? "New chat" : "");
-  const job = s.screen === "chat" ? panelJob(s.jobs, chatJobIds(s), s.panelJob) : undefined;
+  const job = s.screen === "chat" ? panelJob(s.jobs, chatJobIds(s), s.panelJob, s.panelPickedAt) : undefined;
   const running = !!job && (job.active || job.status === "running");
   const status = useJobStatus(job);
   const report = useReport(job && !running ? job : undefined);
