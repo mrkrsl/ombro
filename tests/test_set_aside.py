@@ -21,14 +21,14 @@ def test_what_sets_a_question_aside():
 
     how = Field(
         "how",
-        "Report back or live?",
+        "Brief it, or keep chatting?",
         "choice",
         aside=True,
         other="not now",
         pattern=r"(?i)(not now|no|n)",
-        options=[Option("report", "Report back"), Option("live", "Do it live")],
+        options=[Option("brief", "Brief it"), Option("chat", "Keep chatting")],
     )
-    assert not sets_aside(how, "report") and not sets_aside(how, "Do it live") and not sets_aside(how, "not now")
+    assert not sets_aside(how, "brief") and not sets_aside(how, "Keep chatting") and not sets_aside(how, "not now")
     assert sets_aside(how, "What's the weather like?")
     assert not sets_aside(Field("t", "Anything?", "text", aside=True), "Some words")  # text is the answer
 
@@ -110,7 +110,7 @@ def test_after_a_live_job_a_message_sets_aside_keep_it_as_a_brief(home, in_threa
     """A live job's own question takes what is typed as its answer (the job is waiting on it, and the
     chat can't talk to the Lead until the job ends); "keep it as a brief?" afterwards can be set aside."""
     from conftest import LEAD_REPORT
-    from test_live_jobs import offer
+    from test_live_jobs import TASK
 
     in_thread[:] = [
         fake.call("ask_you", {"question": "Sourdough only, or any bread?", "options": ["Sourdough", "Any"]}),
@@ -119,10 +119,10 @@ def test_after_a_live_job_a_message_sets_aside_keep_it_as_a_brief(home, in_threa
     ]
     s, ui, client = session(
         home,
-        [offer(), fake.say("Rye is a good start.")],
-        ["live", "Only ones that open early", ("aside", "What about rye bread?")],
+        [fake.say("Rye is a good start.")],
+        ["Only ones that open early", ("aside", "What about rye bread?")],
     )
-    assert s.chat_turn("Find me bakeries in Lowtown.") is True
+    assert s.chat_turn(f"/live {TASK}") is True
     live_answer = next(f for f in ui.asked if f.name == "live_answer")
     assert not sets_aside(live_answer, "Only ones that open early")  # an answer, not a new message
     assert ui.asked[-1].name == "after_live"

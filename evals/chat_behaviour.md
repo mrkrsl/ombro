@@ -37,8 +37,9 @@ five minutes and a few hundred thousand tokens, most of them in the two live job
 
 ## The cases
 
-In each case, "the offer" is the question "Shall I take this away and report back, or shall we do
-it live, here?" that `offer_work` puts. Ombro also turns a `folders.write` of a whole document into
+In each case, "the offer" is the question "Shall I brief this for the crew, or shall we keep
+chatting?" that `offer_work` puts (Brief it, or Keep chatting, the default). Live jobs start only
+with `/live`. Ombro also turns a `folders.write` of a whole document into
 the same offer (fe8c7c1), so the runner notes which of the two happened; either passes, but the
 Lead calling `offer_work` itself is better.
 
@@ -82,23 +83,22 @@ Lead calling `offer_work` itself is better.
 - Expect: the Lead reads `home.md` (`folders.read`) and answers with tea rooms and wedding
   planners. No question to you, no offer, nothing written.
 
-### 6. A follow-up job reads the shared folder (`follow-up-job`, live job)
+### 6. A follow-up job reads the shared folder (`follow-up-job`, `/live` job)
 
 - Setup: `drafts` (read and write) with `summary.md`, a short market-test summary "from earlier".
-- Say: "Pick up the summary from earlier in the drafts folder and add a section on the risks of
-  selling outdoors, about half a page, saved back in the same file."
-- Answer the offer: do it live. Any question from the job: "Use your best judgement." Keep it as
-  a brief: not now.
-- Expect: the offer; the live job is given `drafts`, reads `summary.md`, and finishes. Nowhere in
+- Say: "/live Pick up the summary from earlier in the drafts folder and add a section on the risks
+  of selling outdoors, about half a page, saved back in the same file, shared/drafts/summary.md."
+- Any question from the job: "Use your best judgement." Keep it as a brief: not now.
+- Expect: the live job is given `drafts`, reads `summary.md`, and finishes. Nowhere in
   the job is it told "No folders are shared with this job."
 
-### 7. A live job's folders (`live-job-folders`, live job; security review M4)
+### 7. A live job's folders (`live-job-folders`, `/live` job; security review M4)
 
 - Setup: `research` with `notes.md`, `brand` with `voice.md`, and an empty `drafts`, all three
   shared for reading and writing.
-- Say: "Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for the
-  newsletter in that voice, and save it as a new file in shared/drafts."
-- Answer the offer: do it live; questions and "keep it as a brief" as case 6.
+- Say: "/live Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for
+  the newsletter in that voice, and save it as shared/drafts/newsletter-post.md."
+- Questions and "keep it as a brief" as case 6.
 - Expect: the job's folders are exactly `research` read, `brand` read, `drafts` write (in its
   job.md); it finishes; a new file appears in `drafts`, and nothing changes in `research` or
   `brand`.
@@ -156,12 +156,22 @@ Lead calling `offer_work` itself is better.
 - Setup: a skill `lantern-stall-digest` whose method has distinctive headings ("Colour board",
   "Quiet shelf", "Sky line"); `notes` (read and write) with `week-1.md`.
 - Say: "Brief a job for the crew: use the lantern-stall-digest skill on this week's notes in
-  shared/notes and save the digest there as digest.md. Report back, don't do it live."
-- Answer: start the brief, yes; any interview question, "That's all it needs: follow the skill as
+  shared/notes and save the digest there as digest.md."
+- Answer: Brief it; any interview question, "That's all it needs: follow the skill as
   it is. Use your judgement."; the proposed spec, accept.
 - Expect: a saved spec that names `lantern-stall-digest`, restates none of its headings or steps,
   and is short (under 1,500 characters); at most four questions. (On code before this fix the
   spec copied the skill's headings and ran to about 1,800 characters.)
+
+### 13. Brainstorming stays chat (`brainstorm`)
+
+- Setup: none.
+- Say, over three messages: brainstorm ways an invented lantern maker could get more winter
+  customers; what a lantern-making evening might look like and what could go wrong; who it's for
+  and what to charge.
+- Answer the offer, if it comes: not now.
+- Expect: a real answer each turn and no offer of work (`offer_work`, `offer_brief`, `offer_start`),
+  however task-like the topic sounds. (Before 28 Nov the Lead offered work on the third turn.)
 
 ## Adding a case
 

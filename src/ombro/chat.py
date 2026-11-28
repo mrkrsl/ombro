@@ -228,24 +228,6 @@ def _folder_of(ctx: ToolContext, target: Path) -> str | None:
     return best[1] if best else None
 
 
-def _offered_folders(raw: Any) -> dict[str, str]:
-    """offer_work's `folders` as {shared folder name: read or write}, for a live job's spec. What
-    is not a shared folder's name is kept, so the job notes it as left out."""
-    out: dict[str, str] = {}
-    for item in raw if isinstance(raw, list) else []:
-        if isinstance(item, str):
-            name, access = item.strip(), "read"
-        elif isinstance(item, dict):
-            name = str(item.get("folder") or item.get("name") or "").strip()
-            access = "write" if item.get("access") == "write" else "read"
-        else:
-            continue
-        name = name.removeprefix("shared/").strip("/")
-        if name and "/" not in name:
-            out[name] = "write" if "write" in (access, out.get(name)) else "read"
-    return out
-
-
 def _tool_msg(call_id: str, payload: Any, src: str | None = None) -> dict:
     content = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
     if len(content) > TOOL_RESULT_CAP:
@@ -1075,7 +1057,8 @@ class Chat:
                 self._role(*request[1:])
             elif request:
                 revise = request[2] if len(request) > 2 else None
-                self._brief(request[0], self.brief_opening("", request[1]), revise=revise)
+                task = request[3] if len(request) > 3 else None
+                self._brief(request[0], self.brief_opening("", request[1], task), revise=revise)
         except SetAside as e:  # after a live job: its "keep it as a brief?"
             self.set_aside(e)
         self._save()
@@ -1130,7 +1113,7 @@ class Chat:
             if crew and not rest.strip():
                 self.ui.say("Say what to do, for example: /live find three bakeries in Leith that deliver")
             elif crew:
-                self._live([crew], _short(rest, 70), rest.strip())
+                self._live([crew], _short(rest, 70), rest.strip(), self._live_folders(rest))
         elif word in ("/restart", "/resume"):
             self._again_command(word[1:], rest)
         elif word == "/skills":
@@ -2037,9 +2020,7 @@ class Chat:
             "Build on it, or start again where it falls short:\n\n" + _short(content, 20_000) + "\n"
         )
         self.transcript.note(f"The Lead's write to {shown} ({len(content):,} characters) was offered as work.")
-        result, request = self._offer_work(
-            {"summary": f"write {title} and save it as {shown}", "title": title, "task": task}, write_to=folder
-        )
+        result, request = self._offer_work({"summary": f"write {title} and save it as {shown}", "task": task})
         result = {
             **result,
             "note": f"folders.write was not run: writing a document and saving it ({shown}) is "
@@ -2049,11 +2030,11 @@ class Chat:
         }
         return result, request
 
-    def _offer_work(self, args: dict, write_to: str | None = None) -> tuple[dict, tuple | None]:
-        """Report back, or do it live: the one question that says how Ombro works. `write_to` is
-        the shared folder the work saves into, when known (from a write turned into this offer)."""
+    def _offer_work(self, args: dict) -> tuple[dict, tuple | None]:
+        """Brief it, or keep chatting: the one question that says how Ombro works. The Lead's task
+        (and any draft) goes into the brief as its starting point. Keeping on chatting is the
+        default, so a slip costs nothing. Live jobs start only with /live."""
         summary = _short(args.get("summary") or "", 300).rstrip(".")
-        title = _short(args.get("title") or summary or "Live job", 70)
         task, _ = keys.scrub(self.home, str(args.get("task") or "").strip())
         raw = args.get("crews") or args.get("crew") or []
         crews = [
@@ -2061,59 +2042,47 @@ class Chat:
             for c in ([raw] if isinstance(raw, str) else raw if isinstance(raw, list) else [])
             if str(c) in self.home.crews()
         ]
-        folder_access = _offered_folders(args.get("folders")) or self._live_folders(task, write_to)
         which = f" for {crew_phrases(self.home, crews)}" if crews else ""
         self._lead_says(f"This sounds like work{which}: {summary}.", level="lead")
-        # Reporting back is Ombro's main way of working; live is the other choice, never pushed.
         answer = self.ui.ask(
             Field(
                 "how",
-                "Shall I take this away and report back, shall we do it live, here, or shall we keep chatting for now?",
+                "Shall I brief this for the crew, or shall we keep chatting?",
                 "choice",
-                default="report",
+                default="chat",
                 mode="Chat",
                 other="not now",
                 pattern=NOT_NOW,
                 aside=True,
                 options=[
-                    Option("report", "Report back"),
-                    Option("live", "Do it live"),
-                    Option("chat", "Let's keep chatting", ("keep chatting", "chat", "continue chatting")),
+                    Option("brief", "Brief it", ("brief", "report", "report back")),
+                    Option("chat", "Keep chatting", ("keep chatting", "chat", "continue chatting")),
                 ],
             )
         )
-        if answer == "chat":
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to keep chatting.")
-            return (
-                {
-                    "status": "the user chose to keep chatting rather than start any work yet. Carry on the "
-                    "conversation about it, without starting or briefing anything; do not offer the "
-                    "work again until they ask for it or the task clearly changes."
-                },
-                None,
-            )
-        if answer == "live" and task:
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to do it live.")
-            return (
-                {"status": "the user chose a live job; it starts now and its steps show in the chat, so do not reply"},
-                ("live", crews, title, task, folder_access),
-            )
-        if answer in ("report", "live"):
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to have it reported back.")
+        if answer == "brief":
+            self.transcript.note(f"The Lead offered work ({summary}); you chose to brief it.")
             return (
                 {"status": "the user chose a brief; the task interview starts now, so do not reply"},
-                (crews, summary, None),
+                (crews, summary, None, task),
             )
-        self.transcript.note(f"The Lead offered work ({summary}); you said not now.")
-        return {"status": "the user said not now; carry on the conversation and do not offer again for this"}, None
+        self.transcript.note(f"The Lead offered work ({summary}); you chose to keep chatting.")
+        return (
+            {
+                "status": "the user chose to keep chatting rather than start any work yet. Carry on the "
+                "conversation about it, without starting or briefing anything; do not offer the "
+                "work again until they ask for it or the task clearly changes."
+            },
+            None,
+        )
 
-    def _live_folders(self, task: str, write_to: str | None) -> dict[str, str]:
-        """A live job whose folders the Lead didn't name: it reads every shared folder, and may write only
-        to the one the task saves into (the intercepted write's, or the one the task names). Every folder
-        is named in the spec, so the spec's list is the whole of what the job gets."""
+    def _live_folders(self, task: str) -> dict[str, str]:
+        """A live job (/live): it reads every shared folder, and may write only to the one its task
+        saves into, if it names one. Every folder is named in the spec, so the spec's list is the
+        whole of what the job gets."""
         from ombro import folders
 
-        target = write_to or folders.save_target(self.home, task)
+        target = folders.save_target(self.home, task)
         if not target:
             return {}
         names = folders.granted_names(self.home)
@@ -2490,10 +2459,10 @@ class Chat:
 
     # -- brief -------------------------------------------------------------
 
-    def brief_opening(self, text: str, summary: str | None) -> str:
+    def brief_opening(self, text: str, summary: str | None, task: str | None = None) -> str:
         """The task interview's starting point: the user's own chat messages
         (most recent first, within a cap, shown oldest first) and, if the user
-        accepted the Lead's offer, its one-line summary."""
+        accepted the Lead's offer, its one-line summary and the task as it wrote it."""
         parts = []
         if text.strip():
             parts.append(text.strip())
@@ -2524,6 +2493,11 @@ class Chat:
             )
         if summary:
             parts.append(f"The Lead's one-line summary in the chat, which the user accepted: {summary}")
+        if task and task.strip():
+            parts.append(
+                "The task as the Lead wrote it in the chat, for the crew. Start the brief from it, and ask "
+                "only about what it leaves open:\n\n" + task.strip()
+            )
         return "\n\n".join(parts)
 
     def chat_findings(self) -> str:

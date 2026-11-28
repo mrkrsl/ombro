@@ -1,5 +1,5 @@
-"""Live jobs: work you stay for. The Lead offers to report back or do it live; a live job starts at
-once, its steps show in the chat, its Lead can ask you, and its report ends the chat's part.
+"""Live jobs: work you stay for. The Lead offers only to brief work or keep chatting; a live job starts
+with /live, at once, its steps show in the chat, its Lead can ask you, and its report ends the chat's part.
 Invented work, scripted models, no network: the job runs in a thread instead of its own process."""
 
 from __future__ import annotations
@@ -52,16 +52,28 @@ def in_thread(monkeypatch, home):
         t.join(timeout=20)
 
 
-def test_the_lead_asks_report_back_or_live_and_report_back_starts_a_brief(home):
+def test_the_lead_offers_brief_it_or_keep_chatting_and_brief_it_starts_from_the_task(home):
     chat = ChatSession(home)
-    chat([offer(), fake.say("Fine.")], ["Find me bakeries in Lowtown.", "report", "/quit"])
+    chat([offer(), fake.say("Fine.")], ["Find me bakeries in Lowtown.", "brief it", "/quit"])
     asked = chat.answers.asked
-    how = next(
-        a for a in asked if "take this away and report back, shall we do it live, here, or shall we keep chatting" in a
-    )
-    assert "I'd" not in how  # the Lead doesn't push either way; report back is the default
+    how = next(a for a in asked if "Shall I brief this for the crew, or shall we keep chatting?" in a)
+    assert "live" not in how.lower() and "I'd" not in how  # no live choice, and no push either way
     assert any(a.startswith("[Brief]") for a in asked)  # the brief interview began
+    interview = chat.client.calls[-1]["messages"]
+    assert any(
+        "The task as the Lead wrote it in the chat" in str(m.get("content")) and TASK in str(m.get("content"))
+        for m in interview
+    )  # the brief starts from the Lead's task, not only its summary
     assert not list(home.jobs_dir.iterdir())  # nothing started yet
+
+
+def test_keeping_on_chatting_is_the_default(home):
+    """A slip (Enter, or a click meant for the other button's place) costs nothing."""
+    chat = ChatSession(home)
+    chat([offer(), fake.say("Go on.")], ["Find me bakeries in Lowtown.", "", "/quit"])
+    assert not list(home.jobs_dir.iterdir())
+    assert not any(a.startswith("[Brief]") for a in chat.answers.asked)
+    assert any("keep chatting" in r.get("status", "") for r in chat.tool_replies())
 
 
 def test_keep_chatting_starts_nothing_and_the_chat_carries_on(home):
@@ -79,7 +91,7 @@ def test_not_now_starts_nothing(home):
     chat = ChatSession(home)
     chat([offer(), fake.say("Fine.")], ["Find me bakeries in Lowtown.", "not now", "/quit"])
     assert not list(home.jobs_dir.iterdir())
-    assert any("not now" in r.get("status", "") for r in chat.tool_replies())
+    assert any("keep chatting" in r.get("status", "") for r in chat.tool_replies())
 
 
 def test_a_live_job_runs_in_the_chat_asks_you_and_can_be_kept_as_a_brief(home, in_thread):
@@ -89,7 +101,7 @@ def test_a_live_job_runs_in_the_chat_asks_you_and_can_be_kept_as_a_brief(home, i
         LEAD_REPORT,
     ]
     chat = ChatSession(home)
-    chat([offer(), fake.say("Anything else?")], ["Find me bakeries in Lowtown.", "live", "Sourdough", "save", "/quit"])
+    chat([], [f"/live {TASK}", "Sourdough", "save", "/quit"])
     (job_dir,) = list(home.jobs_dir.iterdir())
     meta, _ = jobs.read_job(job_dir)
     assert meta["live"] is True and meta["chat"] == chat.chat.id and meta["status"] == "completed"
@@ -99,46 +111,15 @@ def test_a_live_job_runs_in_the_chat_asks_you_and_can_be_kept_as_a_brief(home, i
     answered = next(e for e in events if e["action"] == "answered")
     assert answered["answer"] == "Sourdough"
     out = chat.output
-    assert "Here's what the crew will do" in out and "Bakeries in Lowtown" in out
+    assert "Here's what the crew will do" in out and "three invented bakeries in Lowtown" in out
     assert "lead asked you: Sourdough only" in out  # the step shows in the chat
     asked = chat.answers.asked
     assert any("Sourdough only, or any bread?" in a for a in asked)
     assert any("Want to run this again later?" in a for a in asked)
-    (saved,) = list(home.specs_dir.glob("bakeries-in-lowtown*.md"))
+    (saved,) = list(home.specs_dir.glob("*bakeries-in-lowtown*.md"))
     smeta, body = mdfile.read(saved)
     assert "live" not in smeta and TASK in body and smeta["crews"] == ["default"]
     assert chat.chat.saved_briefs == [saved.stem] and chat.chat.specs == []  # not offered to start again
-
-
-def test_the_lead_names_the_folders_a_live_job_writes_to(home, in_thread, tmp_path, monkeypatch):
-    """The Lead names a shared folder in a live job's spec when the work writes there."""
-    from ombro import folders
-    from ombro.chat import _offered_folders
-
-    me = tmp_path / "user"
-    (me / "Documents" / "Brand").mkdir(parents=True)
-    (me / "Documents" / "Notes").mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(me))
-    folders.add(home, me / "Documents" / "Brand", "brand", "write")
-    folders.add(home, me / "Documents" / "Notes", "notes", "write")
-    in_thread[:] = [fake.finish("Wrote it."), LEAD_REPORT]
-    chat = ChatSession(home)
-    named = fake.call(
-        "offer_work",
-        {
-            "summary": "New copy",
-            "title": "New copy",
-            "task": "Write shared/brand/x.md.",
-            "folders": [{"folder": "brand", "access": "write"}, {"folder": "shared/notes", "access": "read"}],
-        },
-    )
-    chat([named, fake.say("Done.")], ["Write the new copy into the brand folder.", "live", "no", "/quit"])
-    (job_dir,) = list(home.jobs_dir.iterdir())
-    smeta, _ = mdfile.read(job_dir / "spec.md")
-    assert smeta["folders"] == {"brand": "write", "notes": "read"}
-    meta, _ = jobs.read_job(job_dir)
-    assert {f["name"]: f["access"] for f in meta["folders"]} == {"brand": "write", "notes": "read"}
-    assert _offered_folders("not a list") == {} and _offered_folders(["brand", {"folder": "a/b"}]) == {"brand": "read"}
 
 
 def test_slash_live_starts_one_with_your_words(home, in_thread):

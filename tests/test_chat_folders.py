@@ -240,31 +240,23 @@ def test_writing_a_document_is_offered_as_work_not_written(chat, user):
     )
     assert not (user / "Documents" / "Niches" / "summary.md").exists()
     asked = chat.answers.asked
-    assert any(
-        "take this away and report back, shall we do it live, here, or shall we keep chatting" in a for a in asked
-    )
+    assert any("Shall I brief this for the crew, or shall we keep chatting?" in a for a in asked)
     assert not any("Go ahead?" in a for a in asked)
     (reply,) = chat.tool_replies()
     assert "folders.write was not run" in reply["note"] and "Do not call folders.write" in reply["note"]
 
 
-def test_a_live_job_from_a_document_write_writes_only_to_its_target_folder(chat, user, in_thread):
-    from ombro import jobs, mdfile
-
-    in_thread[:] = [fake.finish("Wrote it."), LEAD_REPORT]
+def test_a_brief_from_a_document_write_starts_from_its_target_and_draft(chat, user):
     chat(
         [
             fake.call("folders__write", {"path": "shared/niches/summary.md", "content": DOC}),
-            fake.say("Done."),
+            fake.say("Fine."),
         ],
-        ["Write a one-page summary of the niches and save it in the niches folder.", "live", "no", "/quit"],
+        ["Write a one-page summary of the niches and save it in the niches folder.", "brief it", "/quit"],
     )
-    (job_dir,) = list(chat.chat.home.jobs_dir.iterdir())
-    smeta, body = mdfile.read(job_dir / "spec.md")
-    assert smeta["folders"] == {"niches": "write", "brand": "read"}
-    assert "shared/niches/summary.md" in body and "Invented paragraph 3" in body  # target and the draft
-    meta, _ = jobs.read_job(job_dir)
-    assert {f["name"]: f["access"] for f in meta["folders"]} == {"niches": "write", "brand": "read"}
+    assert not (user / "Documents" / "Niches" / "summary.md").exists()
+    opening = str(chat.client.calls[-1]["messages"])  # the brief interview's first call
+    assert "shared/niches/summary.md" in opening and "Invented paragraph 3" in opening  # target and the draft
 
 
 def test_a_small_change_to_a_long_file_stays_a_chat_write(chat, user):
@@ -302,25 +294,23 @@ def test_the_folder_a_task_saves_into(home, user):
         folders.save_target(home, "Read ~/Documents/Brand/guide.md. Save the result in ~/Documents/Niches/new.md.")
         == "niches"
     )
+    assert (
+        folders.save_target(
+            home, "Read shared/brand/guide.md and shared/old/a.md, write a note, and save it as shared/niches/n.md."
+        )
+        == "niches"
+    )  # one sentence, three folders: the clause that saves says which
     assert folders.save_target(home, "Read shared/brand and shared/niches.") is None
     assert folders.save_target(home, "Read shared/brand/guide.md and sum it up.") is None  # only read from
     assert folders.save_target(home, "Save one in shared/brand and one in shared/niches.") is None
     assert folders.save_target(home, "Nothing named here.") is None
 
 
-def test_a_live_job_offered_with_no_folders_writes_where_its_task_saves(chat, user, in_thread):
+def test_slash_live_writes_where_its_task_saves(chat, user, in_thread):
     from ombro import jobs
 
     in_thread[:] = [fake.finish("Wrote it."), LEAD_REPORT]
-    offer = fake.call(
-        "offer_work",
-        {
-            "summary": "A sizing note",
-            "title": "Sizing",
-            "task": "Read shared/brand/guide.md. Save a sizing note as shared/niches/sizing.md.",
-        },
-    )
-    chat([offer, fake.say("Done.")], ["Write a sizing note in the niches folder.", "live", "no", "/quit"])
+    chat([], ["/live Read shared/brand/guide.md. Save a sizing note as shared/niches/sizing.md.", "no", "/quit"])
     (job_dir,) = list(chat.chat.home.jobs_dir.iterdir())
     meta, _ = jobs.read_job(job_dir)
     assert {f["name"]: f["access"] for f in meta["folders"]} == {"niches": "write", "brand": "read"}

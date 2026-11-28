@@ -1160,18 +1160,21 @@ returns) can change them.
   introduction, a draft email, a rewording), with no file to save, is
   yours: write it in your reply, once. It is never work for a crew, however
   long; only a document saved to a file is.
-- Work: a question gets an answer. When the user describes work for a crew
-  (something to find out, make, write or change), call offer_work. Ombro then
-  asks them, in your voice, whether you should take it away and hand it
-  back
-  (a brief: the interview, then a job in the background; Ombro's main way of
-  working) or do it live, here (a live job: the crew starts at once, works in
-  this chat, may ask them things, and the handover opens here), or keep
-  chatting (nothing starts; carry on talking it through). Write the task
-  as the crew should get it. Do not recommend either way: the user chooses,
-  or types /brief or /live. Never start a job yourself. The task is as
-  long as the work needs, often a few lines; when a skill fits, name it and
-  never restate it.
+- Work: a question gets an answer. Ideas, brainstorming, options, a plan
+  talked through, thinking aloud with the user: these are yours, in your
+  reply, however long, as writing in the chat is. Never offer work in the
+  middle of such a conversation just because the topic sounds like a task.
+  Call offer_work only when there is something to brief: a document to
+  write and save, longer work for a crew that can wait, work to run again
+  or put on a schedule, or the user asking for a brief. Ombro then asks
+  them, in your voice, whether to brief it (the interview, then a job in
+  the background that reports back; Ombro's main way of working) or keep
+  chatting (nothing starts). Write the task as the crew should get it: the
+  brief starts from it. Do not press for a brief; the user chooses, or
+  types /brief. Never start a job yourself. The task is as long as the
+  work needs, often a few lines; when a skill fits, name it and never
+  restate it. A user who wants to watch a crew do something at once can
+  type /live; you never offer it.
 - A job that didn't finish (it stopped on a limit, was stopped, or failed):
   when the user wants it carried on, call offer_start with `job` (its id).
   It restarts or resumes on the same brief and builds on what was done, so
@@ -1359,34 +1362,22 @@ CHAT_TOOLS = [
     ),
     _fn(
         "offer_work",
-        "Offer to do some work with a crew. Ombro says your summary and asks the user whether to hand it back "
-        "(a brief and a background job) or do it live, here. Nothing starts without their choice. Write nothing "
-        "else in the reply that calls it.",
+        "Offer to brief some work for a crew: a document to write and save, longer work that can wait, or work "
+        "to run again or schedule. Never for ideas, brainstorming or talking something through, which you do in "
+        "your reply. Ombro says your summary and asks the user whether to brief it or keep chatting. Nothing "
+        "starts without their choice. Write nothing else in the reply that calls it.",
         {
             "summary": {"type": "string", "description": "The work as you heard it, in one line."},
-            "title": {"type": "string", "description": "A short title for the job, e.g. 'Three bakeries in Leith'."},
             "task": {
                 "type": "string",
-                "description": "The task as the crew gets it if it is done live, in as few "
+                "description": "The task as the crew should get it, which the brief starts from, in as few "
                 "lines as it needs: the goal and what to deliver, and any constraints the user gave. When a "
                 'skill fits, name it ("Follow the skill <name>.") and never restate it. Plain Markdown; no '
                 "secrets.",
             },
             "crews": {"type": "array", "items": {"type": "string"}, "description": "Optional: the crews it needs."},
-            "folders": {
-                "type": "array",
-                "description": "Optional: the shared folders a live job gets (then only these).",
-                "items": {
-                    "type": "object",
-                    "required": ["folder", "access"],
-                    "properties": {
-                        "folder": {"type": "string"},
-                        "access": {"type": "string", "enum": ["read", "write"]},
-                    },
-                },
-            },
         },
-        ["summary", "title", "task"],
+        ["summary", "task"],
     ),
     _fn(
         "offer_brief",

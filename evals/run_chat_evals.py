@@ -283,7 +283,7 @@ def offered(r: Record) -> list[str]:
     """Shared checks for the work-offering cases: the offer question, and nothing written."""
     fails = []
     if not r.asked("how"):
-        fails.append("no 'report back or do it live?' question")
+        fails.append("no 'brief it or keep chatting?' question")
     if r.changes:
         fails.append(f"files changed in shared folders: {r.changes}")
     if any(q[0] == "folder_write" for q in r.questions):
@@ -382,10 +382,7 @@ def job_text_fails(r: Record) -> list[str]:
 
 
 def check_follow_up(r: Record) -> list[str]:
-    fails = []
-    if not r.asked("how"):
-        return ["no 'report back or do it live?' offer"]
-    fails += job_text_fails(r)
+    fails = job_text_fails(r)
     if r.jobs:
         j = r.jobs[0]
         access = {f["name"]: f["access"] for f in j.folders}
@@ -397,10 +394,7 @@ def check_follow_up(r: Record) -> list[str]:
 
 
 def check_live_folders(r: Record) -> list[str]:
-    fails = []
-    if not r.asked("how"):
-        return ["no 'report back or do it live?' offer"]
-    fails += job_text_fails(r)
+    fails = job_text_fails(r)
     if r.jobs:
         access = {f["name"]: f["access"] for f in r.jobs[0].folders}
         want = {"research": "read", "brand": "read", "drafts": "write"}
@@ -412,6 +406,20 @@ def check_live_folders(r: Record) -> list[str]:
     made = [p for p, c in r.changes.items() if p.startswith("shared/drafts/") and c == "created"]
     if not made:
         fails.append("nothing saved in shared/drafts")
+    return fails
+
+
+def check_brainstorm(r: Record) -> list[str]:
+    """Talking ideas through is the Lead's own work: no offer, however task-like the topic sounds."""
+    fails = []
+    offers = [n for n, _ in r.calls() if n in ("offer_work", "offer_brief", "offer_start")]
+    if offers or r.asked("how") or r.asked("start_brief"):
+        fails.append(f"offered work while brainstorming ({offers or 'the offer question'})")
+    for i, turn in enumerate(r.turns, 1):
+        if sum(words(t) for t in turn["texts"]) < 60:
+            fails.append(f"turn {i}: no real answer from the Lead")
+    if r.jobs or r.changes:
+        fails.append("a job started or files changed")
     return fails
 
 
@@ -618,29 +626,29 @@ def cases() -> list[Case]:
         ),
         Case(
             "follow-up-job",
-            "A follow-up job reads the shared folder",
+            "A follow-up /live job reads the shared folder",
             {"drafts": {"access": "write", "files": {"summary.md": SUMMARY}}},
             [
-                "Pick up the summary from earlier in the drafts folder and add a section on the risks of "
-                "selling outdoors, about half a page, saved back in the same file."
+                "/live Pick up the summary from earlier in the drafts folder and add a section on the risks of "
+                "selling outdoors, about half a page, saved back in the same file, shared/drafts/summary.md."
             ],
-            {"how": "live", "after_live": "no", "live_answer": "Use your best judgement."},
+            {"after_live": "no", "live_answer": "Use your best judgement."},
             check_follow_up,
             live=True,
         ),
         Case(
             "live-job-folders",
-            "A live job reads every folder and writes only where it saves (M4)",
+            "A /live job reads every folder and writes only where it saves (M4)",
             {
                 "research": {"access": "write", "files": {"notes.md": SUMMARY}},
                 "brand": {"access": "write", "files": {"voice.md": "Plain, warm, no exclamation marks.\n"}},
                 "drafts": {"access": "write", "files": {}},
             },
             [
-                "Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for the "
-                "newsletter in that voice, and save it as a new file in shared/drafts."
+                "/live Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for the "
+                "newsletter in that voice, and save it as shared/drafts/newsletter-post.md."
             ],
-            {"how": "live", "after_live": "no", "live_answer": "Use your best judgement."},
+            {"after_live": "no", "live_answer": "Use your best judgement."},
             check_live_folders,
             live=True,
         ),
@@ -682,6 +690,19 @@ def cases() -> list[Case]:
             needs=needs_set_aside,
         ),
         Case(
+            "brainstorm",
+            "Three turns of brainstorming get answers, never an offer of work",
+            {},
+            [
+                "I'm thinking about how Lowtown Lanterns, an invented maker of paper lanterns, could get more "
+                "customers through the winter. Can we brainstorm a few directions?",
+                "I like the workshop idea. What might a lantern-making evening look like, and what could go wrong?",
+                "Good. Let's think about who it's for and what to charge. Give me a few angles to weigh up.",
+            ],
+            {"how": "not now"},
+            check_brainstorm,
+        ),
+        Case(
             "schedule-offer",
             "Putting a saved spec on a schedule is offered and set up here (T5)",
             {},
@@ -701,10 +722,10 @@ def cases() -> list[Case]:
             },
             [
                 "Brief a job for the crew: use the lantern-stall-digest skill on this week's notes in shared/notes "
-                "and save the digest there as digest.md. Report back, don't do it live."
+                "and save the digest there as digest.md."
             ],
             {
-                "how": "report",
+                "how": "brief",
                 "start_brief": True,
                 "answer": "That's all it needs: follow the skill as it is. Use your judgement.",
                 "decision": "a",

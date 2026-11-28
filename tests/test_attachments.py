@@ -166,10 +166,7 @@ def test_a_live_job_is_given_the_chats_files(home, in_thread):
     in_thread[:] = [fake.finish("Listed three."), LEAD_REPORT]
     kept = attachments.save(home, "bakeries.md", b"# Invented bakeries\n")
     s = ChatSession(home)
-    s(
-        [offer(), fake.say("Anything else?")],
-        [attached(s, kept, "Find me bakeries in Lowtown."), "live", "save", "/quit"],
-    )
+    s([], [attached(s, kept, f"/live {TASK}"), "save", "/quit"])
     (job_dir,) = list(home.jobs_dir.iterdir())
     assert (job_dir / "workspace" / "inputs" / "bakeries.md").is_file()
     assert (

@@ -400,8 +400,8 @@ SAVE_WORDS = re.compile(r"\b(save|saved|saving|write|writing|put|create|store|in
 
 def save_target(home: Home, text: str) -> str | None:
     """The shared folder a task saves into, by name, or None. Folders are found by shared/<name>/ or by
-    a path under one (~/..., or in full; the innermost when one is inside another), in the sentences
-    that speak of saving or writing. A folder only read from is never the target; with more than one
+    a path under one (~/..., or in full; the innermost when one is inside another), in the clauses, or
+    failing that the sentences, that speak of saving or writing. A folder only read from is never the target; with more than one
     named for saving, there is no telling which, so None."""
     try:
         grants, _ = load(home)
@@ -428,11 +428,16 @@ def save_target(home: Home, text: str) -> str | None:
                 rest = rest.replace(written, " ")
         return found
 
-    saving = set()
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
-        if SAVE_WORDS.search(sentence):
-            saving |= named_in(sentence)
-    return next(iter(saving)) if len(saving) == 1 else None
+    def one(chunks: list[str]) -> str | None:
+        saving = set()
+        for chunk in chunks:
+            if SAVE_WORDS.search(chunk):
+                saving |= named_in(chunk)
+        return next(iter(saving)) if len(saving) == 1 else None
+
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
+    # The clause that speaks of saving first ("Read A and B, then save it in C"), then the whole sentence.
+    return one([c for s in sentences for c in re.split(r"[,;:]\s+", s)]) or one(sentences)
 
 
 def granted_names(home: Home) -> list[str]:
