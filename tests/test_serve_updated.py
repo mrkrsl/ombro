@@ -68,10 +68,33 @@ def test_program_file_unfrozen_is_the_package(monkeypatch):
 
 
 def test_supervised():
-    assert supervised({"XPC_SERVICE_NAME": "local.ombro.serve"})
-    assert supervised({"INVOCATION_ID": "abc123"})
-    assert not supervised({"XPC_SERVICE_NAME": "0"})
-    assert not supervised({})
+    by_hand = lambda: [4242, 4000]  # noqa: E731 - a shell, then a terminal
+    assert supervised({"XPC_SERVICE_NAME": "local.ombro.serve"}, by_hand)
+    assert supervised({"INVOCATION_ID": "abc123"}, by_hand)
+    assert supervised({"OMBRO_SERVICE": "1"}, by_hand)  # what `ombro serve install` writes
+    assert not supervised({"XPC_SERVICE_NAME": "0"}, by_hand)
+    assert not supervised({}, by_hand)
+
+
+def test_a_frozen_server_under_launchd_counts_as_supervised(monkeypatch):
+    """The Mini's 0.5.2 server, 29 Nov: launchd started the frozen app's launcher (XPC_SERVICE_NAME
+    set), but the server it ran as a child saw XPC_SERVICE_NAME=0, so it only said it was updated
+    and went on running from the deleted copy."""
+    child = {"XPC_SERVICE_NAME": "0", "OMBRO_HOME": "/Users/x/.config/ombro"}
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    assert supervised(child, lambda: [77739, 1])  # its launcher's parent is launchd
+    assert not supervised(child, lambda: [77739, 512])  # its launcher was run from a terminal
+    monkeypatch.delattr("sys.frozen")
+    assert supervised(child, lambda: [1, 0])  # launchd ran it directly
+    assert not supervised(child, lambda: [77739, 1])  # not frozen: a parent that isn't launchd
+    assert not supervised(child, lambda: [])  # nothing could be read
+
+
+def test_parent_pids_reads_this_process():
+    import os
+
+    chain = updated.parent_pids()
+    assert chain[0] == os.getppid() and len(chain) in (1, 2)
 
 
 def test_watch_calls_back_once(tmp_path, monkeypatch):

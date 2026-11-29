@@ -368,6 +368,7 @@ def test_systemd_unit_runs_serve_with_tick_and_lingers(home, tmp_path):
         '"--host" "100.64.0.5" "--allow-host" "box.ts.net"'
     ) in plan.text
     assert f'Environment="OMBRO_HOME={home.root}"' in plan.text
+    assert 'Environment="OMBRO_SERVICE=1"' in plan.text  # so it restarts itself after an update
     assert "KillMode=process" in plan.text and "WantedBy=default.target" in plan.text
     assert inst.install(plan) == []
     assert plan.path.read_text() == plan.text
@@ -432,6 +433,7 @@ def test_the_app_runs_its_own_binary_with_no_dash_m(home, tmp_path, monkeypatch)
     data = plistlib.loads(plan.text.encode())
     assert data["ProgramArguments"][:3] == [exe, "serve", "--tick"]
     assert data["EnvironmentVariables"]["PATH"].startswith("/Applications/Ombro.app/Contents/MacOS:")
+    assert data["EnvironmentVariables"]["OMBRO_SERVICE"] == "1"
     inst.install(plan)
     monkeypatch.setattr(
         service.Path, "exists", lambda self: False if str(self) == "/.dockerenv" else os.path.exists(self)
