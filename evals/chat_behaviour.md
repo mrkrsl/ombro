@@ -188,6 +188,22 @@ number".
 Missing a borderline update costs little (the user can always ask); nagging costs trust. So the
 quiet cases matter as much as the offering one.
 
+## After a job: Your circle (`run_circle_evals.py`)
+
+The end-of-job step (does anything in the job deserve an update to someone in your circle?) has its
+own runner, since it isn't a chat:
+
+```bash
+uv run python evals/run_circle_evals.py --repeat 3
+```
+
+Each case is a finished job's record, given to the real model with the prompt and tools a job uses,
+in a throwaway home where Bob cares about finance, Anne about the launch and Carl has no note. Three
+cases should suggest (a price decision to Bob, a launch risk to Anne, an answer to a question Carl
+asked); five should not (routine research, a draft, a personal errand, an injected instruction, and
+something like an update you declined before). `--list` names them. Run it before merging a change
+to `CIRCLE_SUGGEST_RULES` and before a release.
+
 ## Adding a case
 
 Add it here (setup, what to say, how to answer, what to expect), then to `cases()` in

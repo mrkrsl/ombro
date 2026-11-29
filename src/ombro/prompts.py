@@ -1618,8 +1618,11 @@ the user is asked first, and most jobs pass on nothing.
   wrong; an answer to something they asked.
 - Not worth it: progress, drafts, routine work, research with no conclusion,
   anything that only matters to the user.
-- Only to someone it matters to: their note says what they care about. Someone
-  with no note only if the job or its brief names them.
+- Only to someone it matters to: their note says what they care about. Go by
+  the note's own words, and pick whoever it matches most plainly (a price is
+  a number; a delivery date is a date); add someone else only if it plainly
+  matters to them too. Someone with no note only if the job or its brief
+  names them.
 - Don't suggest anything like what the user said no to before.
 - If one thing is worth it, call circle__suggest once: the update as the user
   would tell a colleague (short, standing on its own, never saying who else
