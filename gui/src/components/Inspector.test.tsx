@@ -82,12 +82,25 @@ describe("the handover's parts", () => {
     expect(fileKind("/x/a.weird")).toBe("WEIRD file");
   });
 
-  it("follows the chat's running job before one picked from the chat", () => {
+  it("follows a job the chat starts after a handover was picked", () => {
     const old = { ...job, job_id: "a", active: false, status: "completed", created_at: "2026-11-01" };
     const now = { ...job, job_id: "b", created_at: "2026-11-02" };
-    expect(panelJob([old, now], ["a", "b"], "a")?.job_id).toBe("b");
-    expect(panelJob([old, { ...now, active: false, status: "completed" }], ["a", "b"], "a")?.job_id).toBe("a");
+    const picked = Date.parse("2026-11-01T12:00:00Z");
+    expect(panelJob([old, now], ["a", "b"], "a", picked)?.job_id).toBe("b");
+    expect(panelJob([old, { ...now, active: false, status: "completed" }], ["a", "b"], "a", picked)?.job_id).toBe("a");
     expect(panelJob([old, now], ["a"], null)?.job_id).toBe("a");
+    expect(panelJob([old, now], ["a", "b"], null)?.job_id).toBe("b");
+  });
+
+  it("shows a delivered job's handover while another job of the chat runs on", () => {
+    // Two jobs briefed in one chat: the second briefed is delivered first.
+    const first = { ...job, job_id: "a", created_at: "2026-11-28T10:00:00Z" };
+    const second = { ...job, job_id: "b", active: false, status: "completed", created_at: "2026-11-28T10:05:00Z" };
+    const delivered = Date.parse("2026-11-28T10:30:00Z");
+    expect(panelJob([first, second], ["a", "b"], "b", delivered)?.job_id).toBe("b");
+    // Then the first is delivered too: its handover takes the panel.
+    const done = { ...first, active: false, status: "completed" };
+    expect(panelJob([done, second], ["a", "b"], "a", delivered + 60_000)?.job_id).toBe("a");
   });
 });
 

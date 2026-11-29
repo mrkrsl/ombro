@@ -207,6 +207,11 @@ def _short(text: str, n: int = 120) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+def _clip(text: str, n: int) -> str:
+    """Caps a length but keeps the lines: for markdown a crew reads (unlike _short, which is for labels)."""
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
 DOCUMENT_LINES = 15  # beyond this (or DOCUMENT_CHARS), a new file or a rewrite is a document: work for a crew
 DOCUMENT_CHARS = 1_000
 
@@ -2058,7 +2063,7 @@ class Chat:
             f"{asked.strip()}\n\n## Where it goes\n\nSave the result as {shown}"
             + (f" (shared/{folder}/{target.relative_to(ctx.shared[folder].path).as_posix()})" if folder else "")
             + ". Overwrite nothing else.\n\n## A draft from the chat\n\nOmbro wrote this draft in the chat. "
-            "Build on it, or start again where it falls short:\n\n" + _short(content, 20_000) + "\n"
+            "Build on it, or start again where it falls short:\n\n" + _clip(content, 20_000).rstrip() + "\n"
         )
         self.transcript.note(f"Ombro's write to {shown} ({len(content):,} characters) was offered as work.")
         result, request = self._offer_work({"summary": f"write {title} and save it as {shown}", "task": task})

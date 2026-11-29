@@ -255,6 +255,7 @@ def test_a_brief_from_a_document_write_starts_from_its_target_and_draft(chat, us
     assert not (user / "Documents" / "Niches" / "summary.md").exists()
     opening = str(chat.client.calls[-1]["messages"])  # the brief interview's first call
     assert "shared/niches/summary.md" in opening and "Invented paragraph 3" in opening  # target and the draft
+    assert "\\n## Part 3\\nInvented paragraph 3 " in opening  # the draft keeps its lines, so its headings stay headings
 
 
 def test_a_small_change_to_a_long_file_stays_a_chat_write(chat, user):
