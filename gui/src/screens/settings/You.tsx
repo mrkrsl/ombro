@@ -59,9 +59,10 @@ function AboutYou() {
 
 const BLANK: ProjectRow = { id: "", name: "", about: "", paused: false };
 
-function Plate() {
+type Loaded<T> = ReturnType<typeof useView<T>>;
+
+function Plate({ list }: { list: Loaded<ProjectList> }) {
   const { run, problem, busy } = useAction();
-  const list = useView<ProjectList>("/projects");
   const [draft, setDraft] = useState<ProjectRow[] | null>(null);
   const [saved, setSaved] = useState(0);
   if (!list.data) return <Problem text={list.problem} />;
@@ -158,9 +159,8 @@ function whose(line: MemoryLine): string {
   return line.date ? `You, ${shortDate(line.date)}` : "You";
 }
 
-function Remembered() {
+function Remembered({ view }: { view: Loaded<MemoryView> }) {
   const { run, problem, busy } = useAction();
-  const view = useView<MemoryView>("/memory");
   const [draft, setDraft] = useState<Record<string, MemoryLine[]>>({});
   const [saved, setSaved] = useState(0);
   if (!view.data) return <Problem text={view.problem} />;
@@ -256,13 +256,23 @@ function Remembered() {
 }
 
 export function You() {
+  const list = useView<ProjectList>("/projects");
+  const memory = useView<MemoryView>("/memory");
+  // A server older than the app has neither: say so once, not under each.
+  const behind = !list.data && !memory.data && list.problem && list.problem === memory.problem;
   return (
     <>
       <h1 className="page-title">You and what you have on</h1>
       <p className="lede">Tell Ombro about yourself and what you're working on, so it can help you as well as it can.</p>
       <AboutYou />
-      <Plate />
-      <Remembered />
+      {behind ? (
+        <Problem text={list.problem} />
+      ) : (
+        <>
+          <Plate list={list} />
+          <Remembered view={memory} />
+        </>
+      )}
     </>
   );
 }

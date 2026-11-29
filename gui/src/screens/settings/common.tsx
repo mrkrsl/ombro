@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Client } from "../../api/serve";
-import { useStore } from "../../store/store";
+import { problemText, useStore } from "../../store/store";
 
 export type Check = { blocked: string | null; warnings: string[] };
 
@@ -21,7 +21,7 @@ export function useAction() {
       try {
         return await fn(api);
       } catch (e) {
-        setProblem(e instanceof Error ? e.message : String(e));
+        setProblem(problemText(e));
         return undefined;
       } finally {
         setBusy(false);
@@ -43,7 +43,7 @@ export function useView<T>(path: string): { data: T | null; reload: () => Promis
       setData(await api.get<T>(path));
       setProblem("");
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      setProblem(problemText(e));
     }
   }, [api, path]);
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useRemoval() {
     try {
       setCheck(await fn());
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      setProblem(problemText(e));
     }
   }
   function cancel() {

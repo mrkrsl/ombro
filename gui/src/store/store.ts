@@ -2,7 +2,7 @@
 // and call its actions; nothing else talks to serve.
 
 import { create } from "zustand";
-import { client, events, handshake, inTauri, type Attachment, type Client, type ServerMessage } from "../api/serve";
+import { ApiError, client, events, handshake, inTauri, type Attachment, type Client, type ServerMessage } from "../api/serve";
 import type {
   ApprovalRow,
   Brief,
@@ -23,7 +23,7 @@ import type {
 } from "../api/types";
 import { isMac, notify, openFile, openLink, revealFile, whenVisible } from "../platform";
 import { readCopy, saveCopy, saveFolder } from "../copies";
-import { PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
+import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
 import { SHORTCUTS, shortcutText } from "../shortcuts";
 import { keepSizes, keptSizes, type Sizes } from "../components/Splitter";
 import { addLocal, apply, splitReport, newConversation, opening, type Conversation } from "./conversation";
@@ -85,6 +85,10 @@ type State = {
   counts: CountsMessage | null;
   /** Your circle: folders, people and what's new; fetched again whenever serve says it changed. */
   circle: CircleView | null;
+  /** Why Your circle couldn't load (a server without it says so), or "". */
+  circleProblem: string;
+  /** The version of Ombro serving this app, from /hello ("" when it didn't say). */
+  serverVersion: string;
   setupNeeded: string | null;
   screen: Screen;
   screenArgs: string;
@@ -304,6 +308,8 @@ export const useStore = create<State & Actions>((set, get) => {
     commands: [],
     counts: null,
     circle: null,
+    circleProblem: "",
+    serverVersion: "",
     setupNeeded: null,
     screen: "home",
     screenArgs: "",
@@ -394,9 +400,9 @@ export const useStore = create<State & Actions>((set, get) => {
           }
           if (hello.protocol !== PROTOCOL) throw new Error(tooOld(hello.version));
         } else {
-          hello = await api.get<{ notes?: string[] }>("/hello").catch(() => ({}));
+          hello = await api.get<{ version?: string; notes?: string[] }>("/hello").catch(() => ({}));
         }
-        set({ api, remote: Boolean(hs.remote) });
+        set({ api, remote: Boolean(hs.remote), serverVersion: hello.version ?? "" });
         // What Ombro did to bring this home up to date as it started (models moved to a provider's own API).
         for (const [i, text] of (hello.notes ?? []).entries()) {
           if (shownNotes.has(text)) continue; // once, not again on each reconnect
@@ -443,8 +449,11 @@ export const useStore = create<State & Actions>((set, get) => {
     async loadCircle() {
       const api = get().api;
       if (!api) return;
-      const circle = await api.get<CircleView>("/circle").catch(() => null);
-      if (circle) set({ circle });
+      try {
+        set({ circle: await api.get<CircleView>("/circle"), circleProblem: "" });
+      } catch (e) {
+        set({ circleProblem: problemText(e) });
+      }
     },
 
     receive(m) {
@@ -1088,4 +1097,11 @@ const shownNotes = new Set<string>();
 const chatNames: Record<string, string> = {};
 function chatOf(id: string): string | undefined {
   return chatNames[id];
+}
+
+/** A failed call in words: serve's own, or, when a server older than this app hasn't the page at all
+ * (404), that it needs updating, with the version it runs. */
+export function problemText(e: unknown): string {
+  if (e instanceof ApiError && e.status === 404 && useStore.getState().remote) return behind(useStore.getState().serverVersion);
+  return e instanceof Error ? e.message : String(e);
 }
