@@ -108,7 +108,9 @@ class ServiceInstaller:
         # The folder of what it runs first (the app's binaries, or a virtualenv's bin). Not an
         # AppImage's mount, which goes when the app quits.
         first = Path(self.appimage or self.python).parent
-        return {**self.home.process_env(), "PATH": f"{first}:/usr/local/bin:/usr/bin:/bin"}
+        # OMBRO_SERVICE tells the server launchd or systemd runs it, so after an update it can stop
+        # and be started again as the new version (serve/updated.py).
+        return {**self.home.process_env(), "PATH": f"{first}:/usr/local/bin:/usr/bin:/bin", "OMBRO_SERVICE": "1"}
 
     def unit(self, argv: list[str]) -> str:
         """The systemd unit. Values are quoted the way systemd reads them."""

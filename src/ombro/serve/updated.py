@@ -51,10 +51,42 @@ def stamp(path: Path) -> Stamp | None:
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-def supervised(env: dict[str, str] | None = None) -> bool:
-    """Whether launchd or systemd runs this process, and so starts it again when it stops."""
+# Set by `ombro serve install` in the service it writes (launchd plist, systemd unit).
+SERVICE_ENV = "OMBRO_SERVICE"
+
+
+def supervised(env: dict[str, str] | None = None, parents: Callable[[], list[int]] | None = None) -> bool:
+    """Whether launchd or systemd runs this process, and so starts it again when it stops.
+
+    systemd's INVOCATION_ID reaches the server. launchd's XPC_SERVICE_NAME doesn't always: the
+    macOS app's server is one frozen file, which launchd starts as a small launcher that runs the
+    real server as its child, and macOS gives that child XPC_SERVICE_NAME=0. So on macOS it also
+    counts as supervised when launchd (pid 1) started it, or started the launcher that started it.
+    A server run by hand whose terminal has gone is adopted by launchd too; stopping it then is no
+    loss, since a server left running from a replaced copy stops answering anyway."""
     env = os.environ if env is None else env
-    return bool(env.get("INVOCATION_ID")) or env.get("XPC_SERVICE_NAME", "0") not in ("", "0")
+    if env.get(SERVICE_ENV) == "1" or env.get("INVOCATION_ID"):
+        return True
+    if env.get("XPC_SERVICE_NAME", "0") not in ("", "0"):
+        return True
+    if sys.platform != "darwin" and parents is None:
+        return False
+    chain = (parents or parent_pids)()
+    frozen = bool(getattr(sys, "frozen", False))
+    return bool(chain) and (chain[0] == 1 or (frozen and len(chain) > 1 and chain[1] == 1))
+
+
+def parent_pids() -> list[int]:
+    """This process's parent, then the parent's parent ([] if they can't be read)."""
+    import subprocess
+
+    first = os.getppid()
+    try:
+        out = subprocess.run(["ps", "-o", "ppid=", "-p", str(first)], capture_output=True, text=True, timeout=5)
+        second = int(out.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return [first]
+    return [first, second]
 
 
 class UpdateWatch:
