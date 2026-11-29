@@ -75,8 +75,8 @@ const CHIP_HELP: Record<Attachment["kind"], string> = {
   text: "Its text goes to Ombro with your message",
   pdf: "Its text goes to Ombro with your message",
   word: "Its text goes to Ombro with your message",
-  image: "Shown to Ombro if its model can see images; a brief or live job from this chat gets the file",
-  other: "Ombro can't read this here; a brief or live job from this chat gets the file",
+  image: "Shown to Ombro if its model can see images; a brief from this chat gets the file",
+  other: "Ombro can't read this here; a brief from this chat gets the file",
 };
 
 /** A file being dragged over the window (not text, or a link). */
@@ -119,7 +119,7 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   const secret = question?.field.kind === "secret";
   const working = conversation?.state === "working" && !question && !editing;
   const thinking = useHeld(working, 400);
-  // Esc stops the Lead's reply in an ordinary chat (and a live job it is following), never an
+  // Esc stops the Lead's reply in an ordinary chat, never an
   // interview: set-up, a new crew member or a brief end only when you say so (/quit, /chat).
   const canStop = working && conversation?.kind === "chat" && (conversation?.mode ?? "Chat") === "Chat";
   // The menu shows while a question is open too: a page or the theme can be opened mid-question.

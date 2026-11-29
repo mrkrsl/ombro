@@ -618,7 +618,7 @@ def test_a_file_attached_in_the_app_goes_to_the_lead_with_the_message(serve, hom
 
 
 def test_a_new_message_sets_the_open_question_aside(serve):
-    """Report back or live is waiting, and Mark writes something else: the question goes unanswered
+    """Brief it or keep chatting is waiting, and Mark writes something else: the question goes unanswered
     ("not now"), the transcript says so, and the message goes to the Lead as an ordinary one."""
     _script(
         serve.client,
@@ -659,13 +659,13 @@ def test_a_new_message_sets_the_open_question_aside(serve):
     )
     chat = serve.get(f"/sessions/{sid}")["chat"]
     text = (serve.app.state.serve.home.chats_dir / f"{chat}.md").read_text()
-    assert "You set the question aside (Shall I take this away" in text
+    assert "You set the question aside (Shall I brief it as a background job" in text
     assert text.index("set the question aside") < text.index("What's the weather like?")
     ws.close()
 
 
 def test_an_answer_to_the_open_question_still_answers_it(serve):
-    """Typed answers are still answers: "not now" declines, and nothing is queued."""
+    """Typed answers are still answers: "not now" keeps on chatting, and nothing is queued."""
     _script(
         serve.client,
         [
@@ -682,7 +682,7 @@ def test_an_answer_to_the_open_question_still_answers_it(serve):
     assert ws.until(event("lead", sid))["event"]["text"] == "Fine, another time."
     ws.until(state("idle", sid))
     tool = next(m for m in serve.client.calls[-1]["messages"] if m["role"] == "tool")
-    assert "said not now" in tool["content"]
+    assert "chose to keep chatting" in tool["content"]
     ws.close()
 
 

@@ -400,8 +400,6 @@ def earlier_jobs(home: Home, current: str) -> list[dict[str, Any]]:
             origin = f"saved spec {Path(source.removeprefix('spec file ')).stem}"
         elif source.startswith("schedule "):
             origin = "schedule " + source.removeprefix("schedule ").split()[0]
-        elif "live job" in source:
-            origin = "a live job from a chat"
         else:
             origin = "a one-off brief"
         used: list[str] = []

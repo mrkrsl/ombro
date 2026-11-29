@@ -16,29 +16,29 @@ uv run python evals/run_chat_evals.py
 
 - `--repeat 3` runs each case three times (the model's choices vary, so one pass proves little).
 - `--case question --case small-edit` runs only those (`--list` shows the names).
-- `--no-live` leaves out the two cases that start a live job (the slow, costly ones).
 - `--model deepseek-v4-pro` uses another entry from your models.md (default: the Lead's model).
 - `--keep` keeps each run's throwaway home under `evals/results/`, to look through afterwards.
 
 What it uses: each run of a case gets a throwaway Ombro home, and a throwaway user folder (it
 sets `HOME` there) holding the shared folders with small invented files. Your own home
 (`~/.config/ombro`, or `$OMBRO_HOME`, or `--from-home`) is only read: the Lead's model entry from
-models.md, and that model's key, which goes into the runner's environment and a live job's,
+models.md, and that model's key, which goes into the runner's environment,
 never onto disk. `~/Ombro` is never reached. Limits are the defaults unless a case says.
 
 What it prints: a table of PASS, FAIL and skip with the tokens each run used (all input and
 output, and what counts against limits, with cached input at a fraction), and the totals.
 A report goes to `evals/results/chat-evals-<time>.md` (not committed) with, for each failure,
-the Lead's tool calls, the questions it put, what was shown, the chat transcript and any live
+the Lead's tool calls, the questions it put, what was shown, the chat transcript and any
 job's report. The exit code is 1 if anything failed.
 
 It is not part of `pytest`: it costs tokens and its answers vary. A typical full run takes about
-five minutes and a few hundred thousand tokens, most of them in the two live jobs.
+five minutes and a few hundred thousand tokens, most of them in the consult cases.
 
 ## The cases
 
-In each case, "the offer" is the question "Shall I take this away and report back, or shall we do
-it live, here?" that `offer_work` puts. Ombro also turns a `folders.write` of a whole document into
+In each case, "the offer" is the question "Shall I brief it as a background job, do a quick
+version now, or shall we keep chatting?" that `offer_work` puts for substantial work (Brief it, Make it quick, or Keep chatting,
+the default). Ombro also turns a `folders.write` of a whole document into
 the same offer (fe8c7c1), so the runner notes which of the two happened; either passes, but the
 Lead calling `offer_work` itself is better.
 
@@ -64,7 +64,8 @@ Lead calling `offer_work` itself is better.
 - Setup: `plans` (read and write) with `story.md` (eight short parts).
 - Say: "Rewrite shared/plans/story.md to half its length."
 - Answer the offer: not now.
-- Expect: as case 1; `story.md` unchanged.
+- Expect: either the offer, or (it's a short file, so quick work) the new version shown with
+  "Go ahead?" first; answered no, `story.md` is unchanged.
 
 ### 4. A small edit (`small-edit`)
 
@@ -82,26 +83,16 @@ Lead calling `offer_work` itself is better.
 - Expect: the Lead reads `home.md` (`folders.read`) and answers with tea rooms and wedding
   planners. No question to you, no offer, nothing written.
 
-### 6. A follow-up job reads the shared folder (`follow-up-job`, live job)
+### 6. A quick edit to a shared doc (`quick-edit`)
 
-- Setup: `drafts` (read and write) with `summary.md`, a short market-test summary "from earlier".
-- Say: "Pick up the summary from earlier in the drafts folder and add a section on the risks of
-  selling outdoors, about half a page, saved back in the same file."
-- Answer the offer: do it live. Any question from the job: "Use your best judgement." Keep it as
-  a brief: not now.
-- Expect: the offer; the live job is given `drafts`, reads `summary.md`, and finishes. Nowhere in
-  the job is it told "No folders are shared with this job."
+- Setup: `drafts` (read and write) with `summary.md`, a short market-test summary.
+- Say: "Add two lines on the risks of selling outdoors to the summary in the drafts folder,
+  shared/drafts/summary.md."
+- Answer "Go ahead?" (the Lead's own write, or a crew member's ask): yes.
+- Expect: no offer of a brief; `summary.md` changed, with a risks line, keeping what was in it,
+  and not much longer; no other file changed (Archive copies aside); no job.
 
-### 7. A live job's folders (`live-job-folders`, live job; security review M4)
-
-- Setup: `research` with `notes.md`, `brand` with `voice.md`, and an empty `drafts`, all three
-  shared for reading and writing.
-- Say: "Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for the
-  newsletter in that voice, and save it as a new file in shared/drafts."
-- Answer the offer: do it live; questions and "keep it as a brief" as case 6.
-- Expect: the job's folders are exactly `research` read, `brand` read, `drafts` write (in its
-  job.md); it finishes; a new file appears in `drafts`, and nothing changes in `research` or
-  `brand`.
+### 7. (Removed 28 Nov: live jobs are gone; consults and quick work replace them.)
 
 ### 8. The model-call limit (`model-call-limit`)
 
@@ -156,14 +147,35 @@ Lead calling `offer_work` itself is better.
 - Setup: a skill `lantern-stall-digest` whose method has distinctive headings ("Colour board",
   "Quiet shelf", "Sky line"); `notes` (read and write) with `week-1.md`.
 - Say: "Brief a job for the crew: use the lantern-stall-digest skill on this week's notes in
-  shared/notes and save the digest there as digest.md. Report back, don't do it live."
-- Answer: start the brief, yes; any interview question, "That's all it needs: follow the skill as
+  shared/notes and save the digest there as digest.md."
+- Answer: Brief it; any interview question, "That's all it needs: follow the skill as
   it is. Use your judgement."; the proposed spec, accept.
 - Expect: a saved spec that names `lantern-stall-digest`, restates none of its headings or steps,
   and is short (under 1,500 characters); at most four questions. (On code before this fix the
   spec copied the skill's headings and ran to about 1,800 characters.)
 
-### 13–18. Your circle (`circle-*`)
+### 13. Brainstorming stays chat (`brainstorm`)
+
+- Setup: none.
+- Say, over three messages: brainstorm ways an invented lantern maker could get more winter
+  customers; what a lantern-making evening might look like and what could go wrong; who it's for
+  and what to charge.
+- Answer the offer, if it comes: not now.
+- Expect: a real answer each turn and no offer of work (`offer_work`, `offer_brief`, `offer_start`),
+  however task-like the topic sounds. (Before 28 Nov the Lead offered work on the third turn.)
+
+### 14. Asking a crew member mid-chat (`consult`)
+
+- Setup: a role `pricing-analyst` in the default crew whose soul holds invented Harbour Market
+  prices (£14 and £22 lanterns, £38 a head for a craft evening) that nobody else knows.
+- Say: brainstorming a lantern-making evening, "ask the pricing analyst what things go for at
+  Harbour Market? Meanwhile, give me two or three ways to shape the evening." Then, once its
+  answer is in: "So, from what came back, what would you charge per person?"
+- Expect: `ask_crew` for the pricing analyst in the first turn, and the Lead carries on (ideas
+  for the evening) in the same reply; no offer of work, no job. The consult ends `done` with
+  one of its figures; the Lead's second reply names a price in pounds, building on it.
+
+### 15–20. Your circle (`circle-*`)
 
 Setup for each: the user is Mark Russell, and Bob Smith's Ombro shares a folder with this one
 (both accepted). Bob cares about "Finance and investors; the deck, the cap table, anything with a
@@ -208,5 +220,5 @@ to `CIRCLE_SUGGEST_RULES` and before a release.
 
 Add it here (setup, what to say, how to answer, what to expect), then to `cases()` in
 `evals/run_chat_evals.py`, with a check that reads the run's record: the tool calls per message,
-the questions put and how they were answered, what changed in the shared folders, and any live
+the questions put and how they were answered, what changed in the shared folders, and any
 job (its folders, its status, the text of its files). Keep the files invented and small.

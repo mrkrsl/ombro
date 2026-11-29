@@ -42,7 +42,6 @@ export function Jobs() {
         name={
           <>
             {j.name}
-            {j.live && <span className="badge live" title="Started from a chat and followed there">live</span>}{" "}
             {!j.seen_at && isFinished(j) && !j.cleared_at && <span className="badge">new</span>}
           </>
         }

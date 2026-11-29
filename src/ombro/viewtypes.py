@@ -85,7 +85,6 @@ class JobRow(TypedDict):
     seen_at: str | None
     path: str
     chat: str | None  # the id of the chat that started it
-    live: bool  # a live job: started from a chat and followed there
     cleared_at: str | None  # cleared from the app's Jobs list (hidden, not deleted)
 
 

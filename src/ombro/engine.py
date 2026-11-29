@@ -144,7 +144,6 @@ class Engine:
         self._skill_earlier: list[dict[str, Any]] = []  # earlier jobs a skill proposal may name
         self.crews = jobs.job_crews(meta)
         self.limits = Limits.from_dict(meta["limits"])  # fixed when the job was created
-        self.live = bool(meta.get("live"))  # a live job: the user is watching, and Ombro may ask them
         self.scope = outward.Scope()  # what the job made and what waits, so related calls are one piece of work
         self.carry = carry_mod.Carry()  # private material read in the job, against what the browser carries out
         self.clock = clock
@@ -176,6 +175,10 @@ class Engine:
         self._clients: dict[str, ChatClient] = {}
         self.models: dict[str, ModelSpec] = {}
         self.gate = Gate(self.limits, clock)
+        # A consult (ombro.consults) sets this: what a job would stage for approval, and anything external,
+        # is asked of the user in the chat instead. It returns True (yes), False (no) or None (no answer came).
+        self.ask_outward: Callable[..., bool | None] | None = None
+        self._asked_yes: set[str] = set()  # things worked on that the user said yes to, in a consult
         self.lead: Role | None = None
         self.roles: dict[str, Role] = {}
         self.instructions = ""
@@ -725,11 +728,6 @@ class Engine:
         if heard:  # the user's circle, only when they have one: what people said, as information
             messages[0]["content"] += prompts._section("Your circle", prompts.LEAD_CIRCLE_RULES + "\n" + heard)
             lead_tools = lead_tools + [prompts.CIRCLE_SEARCH_TOOL]
-        if self.live:
-            from ombro import livejob
-
-            messages[0]["content"] += livejob.LIVE_NOTE
-            lead_tools = lead_tools + [livejob.ASK_TOOL]
         idle = 0
         while not self.finished:
             reply = self._model_call(self.lead, messages, lead_tools)
@@ -787,29 +785,6 @@ class Engine:
             )
         return line
 
-    def _ask_you(self, args: dict) -> dict[str, Any]:
-        """A live job's Lead asks the user, who is watching in the chat, and waits for the answer."""
-        from ombro import livejob
-
-        question = " ".join(str(args.get("question") or "").split())
-        if not question:
-            return {"error": "give the question"}
-        raw = args.get("options") or []
-        options = [" ".join(str(o).split()) for o in (raw if isinstance(raw, list) else [])][:4]
-        self.journal.write("lead", "asked", _short(question, 300), question=question, options=options)
-        got = livejob.ask(
-            self.job_dir,
-            question,
-            options,
-            cancelled=lambda: self.gate.stop_requested or self.gate.timed_out(),
-            clock=self.clock,
-        )
-        if got is None:
-            self.journal.write("harness", "unanswered", "no answer came; Ombro carries on without one")
-            return {"answer": None, "note": livejob.NO_ANSWER}
-        self.journal.write("you", "answered", _short(got, 300), answer=got)
-        return {"answer": got}
-
     def _circle_context(self) -> str:
         """What people in the user's circle said, read once at the job's start (after a scan), or ""."""
         from ombro import circle
@@ -856,8 +831,6 @@ class Engine:
             return self._lead_workspace(tc.name.replace("__", "."), tc.arguments)
         if tc.name == "brief":
             return self._brief(tc.arguments)
-        if tc.name == "ask_you" and self.live:
-            return self._ask_you(tc.arguments)
         if tc.name == "finish":
             outcome = tc.arguments.get("outcome")
             if outcome not in ("done", "cannot_proceed"):
@@ -1344,6 +1317,31 @@ class Engine:
             return {"error": problem}
         args_note = _short(_canonical(args, ""), 120)
         key = outward.Scope.key(name, args)
+        if self.ask_outward is not None and (decision == "stage" or effect == "external"):
+            # A consult: the user is in the chat, so it asks them there, once per thing worked on (but every
+            # time for what reaches people outside).
+            if not (key and key in self._asked_yes and effect != "external"):
+                waited = self.clock()
+                yes = self.ask_outward(role, tool, effect, args, reason)
+                self.gate.started += self.clock() - waited  # waiting on the user is not work
+                if yes is None:
+                    self.journal.write(role.name, "unanswered", f"{name}: nobody answered in the chat", tool=name)
+                    return {
+                        "status": "not_done",
+                        "note": "Nobody answered in the chat (the user may have stepped away), so this was not "
+                        "done. Do not try it again; finish what doesn't need it, and list it in did_not_do.",
+                    }
+                if not yes:
+                    self.journal.write(role.name, "declined", f"{name}: the user said no", tool=name)
+                    return {
+                        "declined": True,
+                        "note": "The user said no in the chat, so this was not done. Do not try it again; "
+                        "list it in did_not_do.",
+                    }
+                self.journal.write(role.name, "approved", f"{name}: the user said yes in the chat", tool=name)
+                if key:
+                    self._asked_yes.add(key)
+            decision = "allow"
         if decision == "stage" and key in self.scope.waiting:
             # One approval per thing worked on: later calls on it are not staged one by one.
             ref = self.scope.waiting[key]

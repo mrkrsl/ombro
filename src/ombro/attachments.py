@@ -8,7 +8,7 @@ chat. What the Lead gets depends on the kind of file:
 - PDF and Word (`.pdf`, `.docx`): the text read out of them, the same way;
 - anything else (images, spreadsheets, archives): a note that it was attached, and where it is.
 
-A brief or a live job made from that chat is given the files: they are copied into its
+A brief made from that chat is given the files: they are copied into its
 `workspace/inputs/`, and the brief lists them, so the crew reads them with its workspace tools
 (which read PDF and Word as text too).
 """

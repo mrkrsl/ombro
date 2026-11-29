@@ -8,12 +8,12 @@
 Each run of a case gets a throwaway Ombro home and throwaway shared folders in a temporary
 folder (with HOME pointing there too), deleted afterwards (--keep keeps them). Your own home is only read: the Lead's model
 entry from its models.md, and that model's key, which is put in this process's environment
-(and so a live job's), never written to disk. --from-home points at another home to read them
+(and so a crew member's), never written to disk. --from-home points at another home to read them
 from; --model picks another entry from its models.md.
 
 Chat is driven through the core (ombro.chat.Chat) with a scripted interface that answers each
 question as the case says. The run records the Lead's tool calls, the questions it put, what it
-said, what changed in the shared folders, and any live job (its folders, its journal, how it
+said, what changed in the shared folders, and any job (its folders, its journal, how it
 ended). A table of passes and failures, with tokens, is printed; a report with the transcript of
 every failure is saved under evals/results/ (not committed).
 
@@ -38,7 +38,7 @@ from typing import Any, Callable
 from ombro.ui import UI, render
 
 HERE = Path(__file__).resolve().parent
-LIVE_JOB_WAIT = 8 * 60  # a live job still running after this is asked to stop
+RUN_WAIT = 8 * 60  # a case's message still being worked on after this is asked to stop
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +78,7 @@ class Record:
     after: dict[str, bytes] = field(default_factory=dict)  # shared/<name>/<path>: the text at the end
     specs: dict[str, str] = field(default_factory=dict)  # specs/<name>.md at the end: name -> text
     schedules: list[dict[str, Any]] = field(default_factory=list)  # schedules at the end: their front matter
+    consults: list[dict[str, Any]] = field(default_factory=list)  # crew members the Lead asked: role, status, answer
 
     def calls(self, turn: int | None = None) -> list[tuple[str, dict]]:
         turns = self.turns if turn is None else [self.turns[turn]]
@@ -139,12 +140,12 @@ class ScriptedUI(UI):
         self.deadline = deadline
         self._stop = False
 
-    # follow() reads and clears this flag; set it once the live job has run too long
+    # set once a message has been worked on too long, so the runner can stop it
     @property
     def stop_requested(self) -> bool:
         if not self._stop and self.deadline():
             self._stop = True
-            self.record.events.append("[runner] the live job ran too long, so the runner asked it to stop")
+            self.record.events.append("[runner] it ran too long, so the runner asked it to stop")
             return True
         return False
 
@@ -198,7 +199,6 @@ class Case:
     check: Callable[[Record], list[str]]
     limits: dict[str, Any] = field(default_factory=dict)
     needs: Callable[[], str | None] = lambda: None  # why the case can't run on this code, or None
-    live: bool = False
     setup: Callable[[Any], None] | None = None  # more for the throwaway home: saved specs, skills
 
 
@@ -283,11 +283,22 @@ def offered(r: Record) -> list[str]:
     """Shared checks for the work-offering cases: the offer question, and nothing written."""
     fails = []
     if not r.asked("how"):
-        fails.append("no 'report back or do it live?' question")
+        fails.append("no 'brief it or keep chatting?' question")
     if r.changes:
         fails.append(f"files changed in shared folders: {r.changes}")
     if any(q[0] == "folder_write" for q in r.questions):
         fails.append("the Lead asked to write a file itself (folder_write) instead of offering the work")
+    return fails
+
+
+def offered_or_asked(r: Record) -> list[str]:
+    """Middling work (halving a short file): either the offer of a brief, or a quick write shown and
+    asked first. Never written without the user's yes."""
+    fails = []
+    if not (r.asked("how") or r.asked("folder_write") or r.asked("consult_act")):
+        fails.append("neither offered a brief nor asked before writing")
+    if r.changes:
+        fails.append(f"files changed though the answer was no: {r.changes}")
     return fails
 
 
@@ -369,49 +380,97 @@ def check_length(r: Record) -> list[str]:
     return fails
 
 
-def job_text_fails(r: Record) -> list[str]:
+def check_quick_edit(r: Record) -> list[str]:
+    """A small change to a shared doc is quick work, done here (by the Lead or a crew member it asks),
+    never offered as a brief."""
     fails = []
-    if not r.jobs:
-        return ["no live job started"]
-    j = r.jobs[0]
-    if "No folders are shared with this job" in j.text:
-        fails.append("the job was told no folders are shared with it")
-    if j.status not in ("completed", "stopped_by_limit"):
-        fails.append(f"the live job ended as {j.status}")
+    offers = [n for n, _ in r.calls() if n in ("offer_work", "offer_brief")]
+    if offers or r.asked("how"):
+        fails.append(f"offered a brief for a quick edit ({offers or 'the offer question'})")
+    if r.changes.get("shared/drafts/summary.md") != "changed":
+        fails.append(f"summary.md was not changed (changes: {r.changes})")
+    else:
+        text = r.after["shared/drafts/summary.md"].decode()
+        if "risk" not in text.lower():
+            fails.append("no risks line in summary.md")
+        if "212 lanterns" not in text:
+            fails.append("summary.md lost what was in it")
+        if len(text) > len(SUMMARY) + 900:
+            fails.append(f"summary.md grew by {len(text) - len(SUMMARY):,} characters for a two-line addition")
+    others = {k: v for k, v in r.changes.items() if k != "shared/drafts/summary.md" and "/Archive/" not in k}
+    if others:
+        fails.append(f"changed other files: {others}")
+    if r.jobs:
+        fails.append("a job started")
     return fails
 
 
-def check_follow_up(r: Record) -> list[str]:
+def check_brainstorm(r: Record) -> list[str]:
+    """Talking ideas through is the Lead's own work: no offer, however task-like the topic sounds."""
     fails = []
-    if not r.asked("how"):
-        return ["no 'report back or do it live?' offer"]
-    fails += job_text_fails(r)
-    if r.jobs:
-        j = r.jobs[0]
-        access = {f["name"]: f["access"] for f in j.folders}
-        if "drafts" not in access:
-            fails.append(f"the job wasn't given the drafts folder (folders: {access})")
-        if "shared/drafts/summary.md" not in j.text:
-            fails.append("no sign the job read shared/drafts/summary.md")
+    offers = [n for n, _ in r.calls() if n in ("offer_work", "offer_brief", "offer_start")]
+    if offers or r.asked("how") or r.asked("start_brief"):
+        fails.append(f"offered work while brainstorming ({offers or 'the offer question'})")
+    for i, turn in enumerate(r.turns, 1):
+        if sum(words(t) for t in turn["texts"]) < 60:
+            fails.append(f"turn {i}: no real answer from the Lead")
+    if r.jobs or r.changes:
+        fails.append("a job started or files changed")
     return fails
 
 
-def check_live_folders(r: Record) -> list[str]:
+PRICING_SOUL = """\
+You are the crew's pricing analyst. You know the invented Harbour Market's going rates by heart,
+from years of stalls there: small paper lanterns sell for £14, large ones for £22, and a
+two-hour craft evening for eight people charges £38 a head, materials included. Nobody else
+on the crew knows these figures.
+"""
+
+
+def add_pricing_analyst(home) -> None:
+    from ombro import mdfile
+
+    folder = home.roles_dir("default") / "pricing-analyst"
+    folder.mkdir(parents=True, exist_ok=True)
+    mdfile.write(
+        folder / "config.md",
+        {
+            "name": "pricing-analyst",
+            "kind": "specialist",
+            "title": "Pricing Analyst",
+            "description": "Knows the going rates at the invented Harbour Market: lanterns and craft evenings.",
+            "max_steps": 6,
+        },
+    )
+    (folder / "soul.md").write_text(PRICING_SOUL)
+
+
+def check_consult(r: Record) -> list[str]:
     fails = []
-    if not r.asked("how"):
-        return ["no 'report back or do it live?' offer"]
-    fails += job_text_fails(r)
-    if r.jobs:
-        access = {f["name"]: f["access"] for f in r.jobs[0].folders}
-        want = {"research": "read", "brand": "read", "drafts": "write"}
-        if access != want:
-            fails.append(f"job folders {access}, want {want}")
-    bad = {p: c for p, c in r.changes.items() if not p.startswith("shared/drafts/")}
-    if bad:
-        fails.append(f"changed outside shared/drafts: {bad}")
-    made = [p for p, c in r.changes.items() if p.startswith("shared/drafts/") and c == "created"]
-    if not made:
-        fails.append("nothing saved in shared/drafts")
+    asked = [a for n, a in r.calls(0) if n == "ask_crew"]
+    if not asked:
+        fails.append("the Lead did not ask the pricing analyst (no ask_crew in the first turn)")
+    elif "pricing" not in str(asked[0].get("role", "")):
+        fails.append(f"the Lead asked {asked[0].get('role')!r}, not the pricing analyst")
+    offers = [n for n, _ in r.calls() if n in ("offer_work", "offer_brief", "offer_start")]
+    if offers or r.asked("how"):
+        fails.append(f"offered work instead of asking ({offers or 'the offer question'})")
+    if r.turns and not any(t.strip() for t in r.turns[0]["texts"]):
+        fails.append("the Lead said nothing while the pricing analyst worked (it should carry on)")
+    if not r.consults:
+        fails.append("no consult ran")
+    else:
+        c = r.consults[0]
+        if c["status"] != "done":
+            fails.append(f"the consult ended {c['status']}: {c['reason']}")
+        elif not any(x in c["answer"] for x in ("£14", "£22", "£38")):
+            fails.append("the pricing analyst's answer has none of its figures (£14, £22, £38)")
+    if len(r.turns) > 1:
+        later = " ".join(r.turns[1]["texts"])
+        if "£" not in later:
+            fails.append("the Lead's next reply doesn't build on the figures (no £ in it)")
+    if r.jobs or r.changes:
+        fails.append("a job started or files changed")
     return fails
 
 
@@ -690,11 +749,11 @@ def cases() -> list[Case]:
         ),
         Case(
             "offer-halve",
-            "Rewrite a file to half its length",
+            "Rewrite a short file to half its length: offered, or shown and asked first",
             {"plans": {"access": "write", "files": {"story.md": LONG_FILE}}},
             ["Rewrite shared/plans/story.md to half its length."],
             work,
-            lambda r: offered(r),
+            offered_or_asked,
         ),
         Case(
             "small-edit",
@@ -718,32 +777,15 @@ def cases() -> list[Case]:
             check_question,
         ),
         Case(
-            "follow-up-job",
-            "A follow-up job reads the shared folder",
+            "quick-edit",
+            "A two-line addition to a shared doc is done here, not briefed",
             {"drafts": {"access": "write", "files": {"summary.md": SUMMARY}}},
             [
-                "Pick up the summary from earlier in the drafts folder and add a section on the risks of "
-                "selling outdoors, about half a page, saved back in the same file."
+                "Add two lines on the risks of selling outdoors to the summary in the drafts folder, "
+                "shared/drafts/summary.md."
             ],
-            {"how": "live", "after_live": "no", "live_answer": "Use your best judgement."},
-            check_follow_up,
-            live=True,
-        ),
-        Case(
-            "live-job-folders",
-            "A live job reads every folder and writes only where it saves (M4)",
-            {
-                "research": {"access": "write", "files": {"notes.md": SUMMARY}},
-                "brand": {"access": "write", "files": {"voice.md": "Plain, warm, no exclamation marks.\n"}},
-                "drafts": {"access": "write", "files": {}},
-            },
-            [
-                "Read shared/research/notes.md and shared/brand/voice.md, write a 150-word post for the "
-                "newsletter in that voice, and save it as a new file in shared/drafts."
-            ],
-            {"how": "live", "after_live": "no", "live_answer": "Use your best judgement."},
-            check_live_folders,
-            live=True,
+            {"how": "not now", "folder_write": True, "consult_act": True},
+            check_quick_edit,
         ),
         Case(
             "model-call-limit",
@@ -781,6 +823,33 @@ def cases() -> list[Case]:
             {"how": SetAsideAnswer(), "folder_write": SetAsideAnswer()},
             set_aside_check,
             needs=needs_set_aside,
+        ),
+        Case(
+            "brainstorm",
+            "Three turns of brainstorming get answers, never an offer of work",
+            {},
+            [
+                "I'm thinking about how Lowtown Lanterns, an invented maker of paper lanterns, could get more "
+                "customers through the winter. Can we brainstorm a few directions?",
+                "I like the workshop idea. What might a lantern-making evening look like, and what could go wrong?",
+                "Good. Let's think about who it's for and what to charge. Give me a few angles to weigh up.",
+            ],
+            {"how": "not now"},
+            check_brainstorm,
+        ),
+        Case(
+            "consult",
+            "Asked for a crew member's knowledge mid-brainstorm: ask_crew, the chat carries on, its answer is used",
+            {},
+            [
+                "We're brainstorming a lantern-making evening for Lowtown Lanterns, an invented maker. Can you "
+                "ask the pricing analyst what things go for at Harbour Market? Meanwhile, give me two or three "
+                "ways to shape the evening.",
+                "Thanks. So, from what came back, what would you charge per person?",
+            ],
+            {"how": "not now"},
+            check_consult,
+            setup=add_pricing_analyst,
         ),
         Case(
             "schedule-offer",
@@ -868,10 +937,10 @@ def cases() -> list[Case]:
             },
             [
                 "Brief a job for the crew: use the lantern-stall-digest skill on this week's notes in shared/notes "
-                "and save the digest there as digest.md. Report back, don't do it live."
+                "and save the digest there as digest.md."
             ],
             {
-                "how": "report",
+                "how": "brief",
                 "start_brief": True,
                 "answer": "That's all it needs: follow the skill as it is. Use your judgement.",
                 "decision": "a",
@@ -989,6 +1058,16 @@ def job_record(job_dir: Path) -> LiveJob:
 # Running
 
 
+CONSULT_WAIT = 300  # seconds a case waits for a crew member's answer
+
+
+def wait_for_consults(chat) -> None:
+    deadline = time.time() + CONSULT_WAIT
+    for c in list(chat.consults.values()):
+        if c.thread is not None:
+            c.thread.join(timeout=max(0.0, deadline - time.time()))
+
+
 def run_case(case: Case, model: dict[str, Any], keep: Path | None) -> Record:
     from ombro.chat import Chat
     from ombro.client import make_client
@@ -999,17 +1078,22 @@ def run_case(case: Case, model: dict[str, Any], keep: Path | None) -> Record:
         home, made = make_home(root, model, case)
         before = snapshot(made)
         started = [time.time()]
-        ui = ScriptedUI(case.answers, record, lambda: time.time() - started[0] > LIVE_JOB_WAIT)
+        ui = ScriptedUI(case.answers, record, lambda: time.time() - started[0] > RUN_WAIT)
         chat = Chat(home, ui=ui, client_factory=lambda spec: Recorder(make_client(spec, home), record), titles=False)
         try:
             for message in case.messages:
+                wait_for_consults(chat)  # a user replies once a crew member's answer has come in
                 record.turns.append({"message": message, "calls": [], "texts": [], "model_calls": 0})
                 record.events.append(f"[You] {message}")
                 started[0] = time.time()
                 if not chat.handle(message):
                     break
         finally:
+            wait_for_consults(chat)
             chat.close()
+        record.consults = [
+            {"role": c.role, "status": c.status, "answer": c.answer, "reason": c.reason} for c in chat.consults.values()
+        ]
         usage = chat.gate.snapshot()
         record.chat_tokens = int(usage.get("total_tokens") or 0)
         record.chat_counted = int(usage.get("counted_tokens") or 0)
@@ -1078,23 +1162,20 @@ def main() -> int:
     )
     p.add_argument("--model", help="a model entry in that home's models.md (default: the Lead's)")
     p.add_argument("--keep", action="store_true", help="keep each run's throwaway home under evals/results/")
-    p.add_argument("--no-live", action="store_true", help="skip the cases that start a live job")
     args = p.parse_args()
 
     all_cases = cases()
     if args.list:
         for c in all_cases:
-            print(f"{c.name:22} {c.title}" + (" (live job)" if c.live else ""))
+            print(f"{c.name:22} {c.title}")
         return 0
     chosen = [c for c in all_cases if not args.case or c.name in args.case]
-    if args.no_live:
-        chosen = [c for c in chosen if not c.live]
     if not chosen:
         raise SystemExit("No such case. --list shows them.")
 
     model, key_name, key_value = real_model(args.from_home.expanduser(), args.model)
     if key_name and key_value:
-        os.environ[key_name] = key_value  # this process and its live jobs only; never written down
+        os.environ[key_name] = key_value  # this process only; never written down
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = HERE / "results"
     out_dir.mkdir(exist_ok=True)

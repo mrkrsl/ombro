@@ -6,6 +6,8 @@
  */
 export type CoreEvent =
   | ChatCleared
+  | ConsultEnded
+  | ConsultStarted
   | Failure
   | JobEnded
   | JobProgress
@@ -37,6 +39,8 @@ export interface OmbroApi {
   api: Api;
   core_event:
     | ChatCleared
+    | ConsultEnded
+    | ConsultStarted
     | Failure
     | JobEnded
     | JobProgress
@@ -165,7 +169,6 @@ export interface Brief {
   finished_at: string | null;
   job_id: string;
   limit_hit: string | null;
-  live: boolean;
   name: string;
   path: string;
   seen_at: string | null;
@@ -432,7 +435,6 @@ export interface JobRow {
   finished_at: string | null;
   job_id: string;
   limit_hit: string | null;
-  live: boolean;
   name: string;
   path: string;
   seen_at: string | null;
@@ -464,7 +466,6 @@ export interface JobStatus {
   limits: {
     [k: string]: unknown;
   };
-  live: boolean;
   name: string;
   outbox: {
     [k: string]: number;
@@ -654,7 +655,6 @@ export interface Report {
   finished_at: string | null;
   job_id: string;
   limit_hit: string | null;
-  live: boolean;
   name: string;
   path: string;
   report: string | null;
@@ -753,7 +753,9 @@ export interface EventMessage {
     | JobStarted
     | JobProgress
     | JobEnded
-    | OpenPage;
+    | OpenPage
+    | ConsultStarted
+    | ConsultEnded;
   seq: number;
   session: string | null;
   type: "event";
@@ -892,7 +894,6 @@ export interface JobStarted {
 export interface JobProgress {
   action: string;
   job_id: string;
-  live?: boolean;
   name: string;
   note: string;
   role: string;
@@ -912,7 +913,6 @@ export interface JobEnded {
   files?: JobFile[];
   job_id: string;
   limit_hit?: string | null;
-  live?: boolean;
   name: string;
   offers?: JobOffer[];
   pass_on?: JobOffer[];
@@ -954,6 +954,35 @@ export interface OpenPage {
   screen: string;
   text: string;
   type: "open_page";
+}
+/**
+ * The Lead asked a crew member something, mid-chat: it works while the chat carries on.
+ * `who` names it as the chat does ("the researcher"); `text` is the line to show.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "ConsultStarted".
+ */
+export interface ConsultStarted {
+  id: string;
+  text: string;
+  type: "consult_started";
+  who: string;
+  why: string;
+}
+/**
+ * A crew member's answer to the Lead's consult, credited to it. `status` is done, stopped or
+ * failed; `text` is the answer (or why there is none); `files` any it saved in the chat's folder.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "ConsultEnded".
+ */
+export interface ConsultEnded {
+  files?: string[];
+  id: string;
+  status: string;
+  text: string;
+  type: "consult_ended";
+  who: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema

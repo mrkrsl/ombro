@@ -1,7 +1,7 @@
 // The conversation's lines: the Lead's words, yours, Ombro's notes, progress, and the way to each
 // delivered job's handover.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
@@ -69,15 +69,14 @@ function LineView({ line }: { line: Line }) {
     case "progress":
       return <div className="line progress">{line.text}</div>;
     case "job":
-      // A live job's steps always show; a background job's, unless "updates in main chat" is off
-      // (the inspector still shows them).
-      return line.live || feedOn ? (
-        <div className={`line job${line.live ? " live" : ""}`}>
-          <b>{line.live ? "Live:" : "Background:"}</b> {line.text}
+      // A background job's steps, unless "updates in main chat" is off (the inspector still shows them).
+      return feedOn ? (
+        <div className="line job">
+          <b>Background:</b> {line.text}
         </div>
       ) : null;
     case "livereport":
-      return <Delivered jobId={line.jobId} scroll={line.live} />;
+      return <Delivered jobId={line.jobId} />;
     case "page":
       return (
         <div className="line note done">
@@ -89,6 +88,16 @@ function LineView({ line }: { line: Line }) {
       );
     case "again":
       return <AgainOffer text={line.text} offers={line.offers} />;
+    case "consult":
+      return <Consulting id={line.id} who={line.who} why={line.why} status={line.status} />;
+    case "crew":
+      return (
+        <div className="crew-answer">
+          <div className="crew-who">From {line.who}</div>
+          <Markdown className="line lead" text={line.text} />
+          {line.files.length > 0 && <Items items={line.files} />}
+        </div>
+      );
     case "error":
       return <div className="line error">{line.text}</div>;
     case "proposal":
@@ -173,6 +182,34 @@ export function Changes({ lines }: { lines: string[] }) {
   );
 }
 
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** A crew member the Lead asked: a pill with its stop while it works, then a quiet line of what it was asked. */
+function Consulting({ id, who, why, status }: { id: string; who: string; why: string; status: string }) {
+  const stopConsult = useStore((s) => s.stopConsult);
+  const [stopping, setStopping] = useState(false);
+  if (status !== "running") {
+    const how = status === "done" ? "Asked" : status === "stopped" ? "Stopped asking" : "Couldn't ask";
+    return <div className="line progress">{`${how} ${who}${why ? `: ${why}` : "."}`}</div>;
+  }
+  return (
+    <div className="consult-pill" role="status">
+      <span className="consult-dot" aria-hidden />
+      <span>{`${upper(who)} is on it${why ? `: ${why}` : ""}`}</span>
+      <button
+        className="link-button"
+        disabled={stopping}
+        onClick={() => {
+          setStopping(true);
+          void stopConsult(id);
+        }}
+      >
+        {stopping ? "Stopping…" : "Stop"}
+      </button>
+    </div>
+  );
+}
+
 /** The Lead's offer after a job (restart or resume one that didn't finish, or pass something on to your circle): a button sends the command, once. */
 function AgainOffer({ text, offers }: { text: string; offers: JobOffer[] }) {
   const send = useStore((s) => s.send);
@@ -201,7 +238,7 @@ function AgainOffer({ text, offers }: { text: string; offers: JobOffer[] }) {
 
 /** A job delivered: the Lead's summary of it and the way to its handover in the side panel. Its
  * report is fetched when its end arrives, so it sits in the chat where the job ended. */
-function Delivered({ jobId, scroll }: { jobId: string; scroll: boolean }) {
+function Delivered({ jobId }: { jobId: string }) {
   const api = useStore((s) => s.api);
   const openHandover = useStore((s) => s.openHandover);
   const [report, setReport] = useState<Report | null>(null);
@@ -217,19 +254,12 @@ function Delivered({ jobId, scroll }: { jobId: string; scroll: boolean }) {
       })
       .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   }, [api, jobId]);
-  // A live job's arrives after the chat has scrolled to its end: bring it into view. A background
-  // job's waits where it is, so as not to pull you from what you're doing.
-  const top = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (report && scroll) top.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }, [report, scroll]);
   if (problem) return <div className="line error">The handover could not be opened: {problem}</div>;
   if (!report) return <div className="line progress">Opening the handover…</div>;
   const summary = report.report ? reportSummary(splitReport(report.report).head) : "";
   const open = () => openHandover(jobId);
   return (
     <div
-      ref={top}
       className="delivered-callout"
       role="button"
       tabIndex={0}

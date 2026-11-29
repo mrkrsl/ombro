@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -38,6 +39,8 @@ from ombro.home import Home, crew_phrase, crew_phrases, crew_title, find_crew, w
 from ombro.ui import (
     UI,
     ChatCleared,
+    ConsultEnded,
+    ConsultStarted,
     PastTurn,
     ConsoleUI,
     Failure,
@@ -167,6 +170,7 @@ OFFERS = (
     "offer_role",
     "offer_schedule",
     "offer_project",
+    "ask_crew",
     "offer_update",
 )
 
@@ -176,7 +180,6 @@ notes, specs and deliverables, search the web, and work in your shared folders.
 It changes a file only after you say yes.
 
   /brief [@crew] [text]     brief a task; the chat so far is its starting point
-  /live [@crew] <text>      do some work live, here: the crew starts at once and reports in this chat
   /chat                     stop a brief and keep chatting (nothing is written)
   /new                      save this chat and start a fresh one; nothing carries over
   /chats                    your past chats, pinned first; reopen one and carry on
@@ -244,24 +247,6 @@ def _folder_of(ctx: ToolContext, target: Path) -> str | None:
             if best is None or len(root.parts) > best[0]:
                 best = (len(root.parts), name)
     return best[1] if best else None
-
-
-def _offered_folders(raw: Any) -> dict[str, str]:
-    """offer_work's `folders` as {shared folder name: read or write}, for a live job's spec. What
-    is not a shared folder's name is kept, so the job notes it as left out."""
-    out: dict[str, str] = {}
-    for item in raw if isinstance(raw, list) else []:
-        if isinstance(item, str):
-            name, access = item.strip(), "read"
-        elif isinstance(item, dict):
-            name = str(item.get("folder") or item.get("name") or "").strip()
-            access = "write" if item.get("access") == "write" else "read"
-        else:
-            continue
-        name = name.removeprefix("shared/").strip("/")
-        if name and "/" not in name:
-            out[name] = "write" if "write" in (access, out.get(name)) else "read"
-    return out
 
 
 def _tool_msg(call_id: str, payload: Any, src: str | None = None) -> dict:
@@ -415,6 +400,9 @@ class BriefModeUI(UI):
     def show(self, event) -> None:
         self.inner.show(event)
 
+    def post(self, event) -> None:
+        self.inner.post(event)
+
     def ask(self, f: Field):
         from dataclasses import replace
 
@@ -486,10 +474,23 @@ class Chat:
         # Called with the chat's file when it is first written or renamed: a window lists it at once.
         self.on_saved: Callable[[Path], None] = lambda path: None
         self._announced: Path | None = None
+        # Consults (ombro.consults): crew members the Lead asked, working while the chat carries on. Their
+        # answers land from their own threads; the lock keeps the chat's record and its notes whole.
+        self.consults: dict[str, Any] = {}
+        self._landed: list[Any] = []  # consults that ended, not yet given to the Lead
+        self._asks: list[dict[str, Any]] = []  # consults' questions for the user, waiting to be asked
+        self._lock = threading.RLock()
+        # Called (from a consult's thread) when a crew member has a question: the interface asks it on the
+        # conversation's own thread as soon as that is free. Each turn asks any waiting at its end too.
+        self.on_consult_question: Callable[[], None] = lambda: None
         self._fresh()
 
     def _fresh(self) -> None:
         """Everything one chat keeps: none of it carries into the next."""
+        if getattr(self, "consults", None):
+            self.stop_consults("the chat was started afresh")
+            self.consults = {}  # their answers belonged to the chat before: they are not set down in this one
+            self._landed = []
         self.gate = Gate(self.limits, self.clock, what="chat")
         self.mode = "Chat"
         self.exchanges = []
@@ -501,7 +502,6 @@ class Chat:
         self.tainted = False  # set once the chat reads material (a page, an email...): see _act
         self.remembered = []
         self.specs = []
-        self.saved_briefs: list[str] = []  # live jobs kept as briefs (not offered to start again)
         self.attached: list[str] = []  # files attached in this chat (under Files/): given to its briefs and jobs
         self.turn_images: list[Path] = []  # images attached to the message being answered: shown to a model that sees
         self.ended = "you ended the chat"
@@ -684,9 +684,7 @@ class Chat:
         if str(path) not in self.attached:
             self.attached.append(str(path))
         self.transcript.note(f"You attached {path.name} ({kinds[got.kind]}, {size}), kept at {where}.")
-        given = (
-            f"If this becomes a brief or a live job, the app gives the job this file as workspace/inputs/{path.name}."
-        )
+        given = f"If this becomes a brief, the app gives the job this file as workspace/inputs/{path.name}."
         if got.kind == "image" and attachments.seeable(path):
             self.turn_images.append(path)
             self.pending_note += (
@@ -753,7 +751,7 @@ class Chat:
             f"change it, offer_brief with revise `{spec}`; to put it on a schedule, offer_schedule with spec "
             f"`{spec}`."
             if spec
-            else "It has no saved spec (it was a live job, or its spec was removed): to run it again or change it, "
+            else "It has no saved spec (it was a live job, which the app no longer has, or its spec was removed): to run it again or change it, "
             "use offer_brief with the brief as the starting point; once saved it can be scheduled with "
             "offer_schedule."
         )
@@ -916,7 +914,7 @@ class Chat:
             self.transcript.note(f"The model couldn't take {names} as an image ({_short(str(e), 200)}).")
             self.ui.say(
                 f"This model couldn't take {names} as an image, so Ombro answers without seeing it. A "
-                "brief or live job from this chat still gets the file."
+                "brief from this chat still gets the file."
             )
             return self._model_call(messages)
         self.gate.record_lost_calls(self.spec.name, reply.lost_attempts, est, max_out)
@@ -1136,15 +1134,15 @@ class Chat:
             self._auto_title()
         self._save()  # the reply and the title are on record before any brief or job begins
         try:
-            if request and request[0] == "live":
-                self._live(*request[1:])
-            elif request and request[0] == "role":
+            if request and request[0] == "role":
                 self._role(*request[1:])
             elif request:
                 revise = request[2] if len(request) > 2 else None
-                self._brief(request[0], self.brief_opening("", request[1]), revise=revise)
-        except SetAside as e:  # after a live job: its "keep it as a brief?"
+                task = request[3] if len(request) > 3 else None
+                self._brief(request[0], self.brief_opening("", request[1], task), revise=revise)
+        except SetAside as e:  # a question asked as a brief or role interview starts
             self.set_aside(e)
+        self.ask_consult_questions()
         self._save()
         return True
 
@@ -1156,6 +1154,8 @@ class Chat:
         self.ui.show(Note("Question set aside. Your message goes to Ombro."))
 
     def close(self) -> None:
+        self.stop_consults("the chat was closed", wait=2.0)
+        self._take_landed()
         self._save()
         if self._pool is not None:
             self._pool.close()
@@ -1192,12 +1192,6 @@ class Chat:
             crew, rest = self._crew_arg(rest)
             if crew:
                 self._brief([crew] if rest_named(text) else [], self.brief_opening(rest, None))
-        elif word == "/live":
-            crew, rest = self._crew_arg(rest)
-            if crew and not rest.strip():
-                self.ui.say("Say what to do, for example: /live find three bakeries in Leith that deliver")
-            elif crew:
-                self._live([crew], _short(rest, 70), rest.strip())
         elif word in ("/restart", "/resume"):
             self._again_command(word[1:], rest)
         elif word == "/skills":
@@ -1245,6 +1239,7 @@ class Chat:
         user accepted an offer to brief."""
         self.gate._seen.clear()  # loop detection counts repeats within one message
         self.gate.begin_turn()  # the time limit is per message: a chat left open overnight has not used it
+        self._take_landed()
         self.exchanges.append([{"role": "user", "content": self.pending_note + text}])
         self.pending_note = ""
         try:
@@ -1412,6 +1407,8 @@ class Chat:
             return self._offer_work(args)
         if name == "offer_start":
             return self._offer_start(args)
+        if name == "ask_crew":
+            return self._ask_crew(args), None
         if name == "offer_remember":
             crew = str(args.get("crew") or self.crew)
             if crew not in self.home.crews():
@@ -2116,9 +2113,9 @@ class Chat:
             "Build on it, or start again where it falls short:\n\n" + _clip(content, 20_000).rstrip() + "\n"
         )
         self.transcript.note(f"Ombro's write to {shown} ({len(content):,} characters) was offered as work.")
-        result, request = self._offer_work(
-            {"summary": f"write {title} and save it as {shown}", "title": title, "task": task}, write_to=folder
-        )
+        result, request = self._offer_work({"summary": f"write {title} and save it as {shown}", "task": task})
+        if str(result.get("status", "")).startswith("the user wants a quick version"):
+            return None  # the user chose to have it written now: the write goes ahead, shown first, as any other
         result = {
             **result,
             "note": f"folders.write was not run: writing a document and saving it ({shown}) is "
@@ -2128,11 +2125,11 @@ class Chat:
         }
         return result, request
 
-    def _offer_work(self, args: dict, write_to: str | None = None) -> tuple[dict, tuple | None]:
-        """Report back, or do it live: the one question that says how Ombro works. `write_to` is
-        the shared folder the work saves into, when known (from a write turned into this offer)."""
+    def _offer_work(self, args: dict) -> tuple[dict, tuple | None]:
+        """Substantial work: brief it (a background job), make it quick (here, now, kept small), or keep
+        chatting. The Lead's task (and any draft) goes into the brief as its starting point. Keeping on
+        chatting is the default, so a slip costs nothing."""
         summary = _short(args.get("summary") or "", 300).rstrip(".")
-        title = _short(args.get("title") or summary or "Live job", 70)
         task, _ = keys.scrub(self.home, str(args.get("task") or "").strip())
         raw = args.get("crews") or args.get("crew") or []
         crews = [
@@ -2140,132 +2137,264 @@ class Chat:
             for c in ([raw] if isinstance(raw, str) else raw if isinstance(raw, list) else [])
             if str(c) in self.home.crews()
         ]
-        folder_access = _offered_folders(args.get("folders")) or self._live_folders(task, write_to)
         which = f" for {crew_phrases(self.home, crews)}" if crews else ""
-        self._lead_says(f"This sounds like work{which}: {summary}.", level="lead")
-        # Reporting back is Ombro's main way of working; live is the other choice, never pushed.
+        self._lead_says(f"This looks like substantial work{which}: {summary}.", level="lead")
         answer = self.ui.ask(
             Field(
                 "how",
-                "Shall I take this away and report back, shall we do it live, here, or shall we keep chatting for now?",
+                "Shall I brief it as a background job, do a quick version now, or shall we keep chatting?",
                 "choice",
-                default="report",
+                default="chat",
                 mode="Chat",
                 other="not now",
                 pattern=NOT_NOW,
                 aside=True,
                 options=[
-                    Option("report", "Report back"),
-                    Option("live", "Do it live"),
-                    Option("chat", "Let's keep chatting", ("keep chatting", "chat", "continue chatting")),
+                    Option("brief", "Brief it", ("brief", "report", "report back", "background")),
+                    Option("quick", "Make it quick", ("quick", "quickly", "quick version", "just do it")),
+                    Option("chat", "Keep chatting", ("keep chatting", "chat", "continue chatting")),
                 ],
             )
         )
-        if answer == "chat":
-            self.transcript.note(f"Ombro offered work ({summary}); you chose to keep chatting.")
+        if answer == "quick":
+            self.transcript.note(f"Ombro offered work ({summary}); you chose a quick version now.")
             return (
                 {
-                    "status": "the user chose to keep chatting rather than start any work yet. Carry on the "
-                    "conversation about it, without starting or briefing anything; do not offer the "
-                    "work again until they ask for it or the task clearly changes."
+                    "status": "the user wants a quick version now, not a brief. Do it in this turn: yourself "
+                    "if it is a few steps, or with ask_crew (quick: true) for the crew member it suits. Keep it "
+                    "small, say what the quick version leaves out, and don't offer a brief for it again."
                 },
                 None,
             )
-        if answer == "live" and task:
-            self.transcript.note(f"Ombro offered work ({summary}); you chose to do it live.")
-            return (
-                {"status": "the user chose a live job; it starts now and its steps show in the chat, so do not reply"},
-                ("live", crews, title, task, folder_access),
-            )
-        if answer in ("report", "live"):
-            self.transcript.note(f"Ombro offered work ({summary}); you chose to have it reported back.")
+        if answer == "brief":
+            self.transcript.note(f"Ombro offered work ({summary}); you chose to brief it.")
             return (
                 {"status": "the user chose a brief; the task interview starts now, so do not reply"},
-                (crews, summary, None),
+                (crews, summary, None, task),
             )
-        self.transcript.note(f"Ombro offered work ({summary}); you said not now.")
-        return {"status": "the user said not now; carry on the conversation and do not offer again for this"}, None
+        self.transcript.note(f"Ombro offered work ({summary}); you chose to keep chatting.")
+        return (
+            {
+                "status": "the user chose to keep chatting rather than start any work yet. Carry on the "
+                "conversation about it, without starting or briefing anything; do not offer the "
+                "work again until they ask for it or the task clearly changes."
+            },
+            None,
+        )
 
-    def _live_folders(self, task: str, write_to: str | None) -> dict[str, str]:
-        """A live job whose folders Ombro didn't name: it reads every shared folder, and may write only
-        to the one the task saves into (the intercepted write's, or the one the task names). Every folder
-        is named in the spec, so the spec's list is the whole of what the job gets."""
-        from ombro import folders
+    # -- consults ----------------------------------------------------------
 
-        target = write_to or folders.save_target(self.home, task)
-        if not target:
-            return {}
-        names = folders.granted_names(self.home)
-        if target not in names:
-            return {}
-        return {**{n: "read" for n in names}, target: "write"}
+    def _ask_crew(self, args: dict) -> dict:
+        """The Lead asks one crew member something; it works in its own thread while the chat carries
+        on, and its answer shows in the chat, credited to it (ombro.consults)."""
+        from ombro import attachments, consults
 
-    def _live(self, crews: list[str], title: str, task: str, folder_access: dict[str, str] | None = None) -> None:
-        """Do the work live: start the job, follow it here, then offer to keep it as a brief."""
-        from ombro import livejob
-        from ombro.session import StartError
-        from ombro.ui import JobStarted, OpenPage
-
-        crews = crews or [self.crew]
-        self._lead_says(f"Here's what the crew will do: **{title}**\n\n{task.strip()}", level="lead", spaced=True)
+        crew = str(args.get("crew") or self.crew)
+        if crew not in self.home.crews():
+            return {"error": f"no crew named {crew!r}; crews: {', '.join(self.home.crews())}"}
+        role = str(args.get("role") or "").strip()
+        request, _ = keys.scrub(self.home, str(args.get("request") or "").strip())
+        why = _short(" ".join(str(args.get("why") or "").split()), 200)
+        if args.get("quick"):
+            request += (
+                "\n\n(The user chose a quick version of this, knowing it is sizeable: do the most useful part "
+                "within your steps, and say what you left out. Don't stop to say it is bigger.)"
+            )
+        if not role or not request:
+            return {"error": "name the crew member (role) and say what to do (request)"}
+        running = [c for c in self.consults.values() if c.status == "running"]
+        if len(running) >= consults.MAX_RUNNING:
+            return {
+                "error": f"{len(running)} crew members are already working on your questions; wait for one "
+                "to answer, or answer the user yourself"
+            }
+        if self.gate.limits.max_tokens is not None:
+            used = self.gate.usage.counted_tokens
+            if used + consults.MAX_TOKENS // 2 > self.gate.limits.max_tokens:
+                return {"error": "this chat is near its token limit; answer the user yourself"}
         try:
-            from ombro.init_cmd import connected_model
-
-            if connected_model(self.home) is None:
-                raise StartError("no model is connected; set Ombro up first")
-            job_dir = livejob.start(
-                self.home, crews, title, task, chat=self.id, inputs=self.attached, folders=folder_access
+            c = consults.prepare(
+                self.home,
+                attachments.files_dir(self.home) / "chats" / self.id,
+                crew,
+                role,
+                request,
+                why,
+                self.base_limits,
+                client_factory=self._client_factory,
+                ask=self._consult_ask,
             )
-        except (StartError, SetupError, mdfile.FrontMatterError, OSError) as e:
-            self.ui.show(Failure(f"The live job could not start: {e}."))
-            return
-        job_id = job_dir.name
-        self.note_job(job_id)
-        name = jobs.job_name(job_id)
+        except consults.ConsultError as e:
+            return {"error": str(e)}
+        self.consults[c.id] = c
+        who = c.title
+        self.transcript.note(f"Ombro asked {who} ({c.role}): {_short(request, 300)}")
         self.ui.show(
-            JobStarted(job_id, name, f"Live: '{name}' has started. Its steps show here as they happen; Esc stops it.")
+            ConsultStarted(c.id, who, why, f"{who[:1].upper()}{who[1:]} is on it" + (f": {why}" if why else "."))
         )
-        status = livejob.follow(self.home, self.ui, job_dir)
-        self.transcript.notice(f"The live job '{name}' ended ({status}). Its handover is jobs/{job_id}/report.md.")
-        self.pending_note += (
-            f"[App note: the live job {job_id} ended ({status}); its handover is "
-            f"jobs/{job_id}/report.md and the user has it in the chat.]\n"
-        )
-        if status not in ("completed", "stopped_by_limit"):
-            return
-        what = self.ui.ask(
-            Field(
-                "after_live",
-                "Want to run this again later? I can keep it as a brief.",
-                "choice",
-                default="no",
-                mode="Chat",
-                aside=True,
-                options=[
-                    Option("save", "Save as a brief"),
-                    Option("schedule", "Schedule it"),
-                    Option("no", "Not now", ("n",)),
-                ],
+        self._save()
+        consults.start(c, self._consult_landed)
+        return {
+            "status": "started",
+            "consult": c.id,
+            "note": f"{who} is working on it now. Its answer shows in the chat when it's ready, and you are "
+            "given it with the user's next message. Say in one line who you asked and why, then carry on "
+            "with the user; don't wait for it, and don't guess what it will say.",
+        }
+
+    def _consult_landed(self, c) -> None:
+        """From the consult's own thread: its answer goes in the chat's record and on screen at once;
+        the Lead is given it with the next message."""
+        if self.consults.get(c.id) is not c:
+            return  # asked in a chat that has since been started afresh
+        who = c.title
+        Who = who[:1].upper() + who[1:]
+        if c.status == "done":
+            text = c.answer or "(no answer)"
+            if c.changed:
+                text += "\n\nChanged: " + ", ".join(c.changed)
+            line = f"From {who}: {text}"
+        elif c.status == "stopped":
+            text = f"{Who} stopped before answering ({c.reason})."
+            line = text
+        else:
+            text = f"{Who} couldn't answer: {c.reason}."
+            line = text
+        with self._lock:
+            self.transcript.notice(line)
+            self._landed.append(c)
+        try:
+            self.ui.post(ConsultEnded(c.id, who, c.status, text, list(c.files)))
+        except (Exception, KeyboardInterrupt):  # noqa: BLE001 - a window closed meanwhile: the record has it
+            pass
+        try:
+            self._save()
+        except OSError:
+            pass
+
+    def _take_landed(self) -> None:
+        """Give the Lead the consults that ended since its last turn, and count their tokens."""
+        from ombro import consults
+
+        with self._lock:
+            landed, self._landed = self._landed, []
+        for c in landed:
+            consults.add_usage(self.gate.usage, c.usage)
+            if getattr(c.engine, "tainted", False):
+                self.tainted = True  # its answer carries what it read outside
+            files = (
+                f" It saved: {', '.join(c.files)} (in this chat's folder, under consults/{c.folder.name}/)."
+                if c.files
+                else ""
             )
-        )
-        if what not in ("save", "schedule"):
-            return
-        brief = livejob.save_as_brief(self.home, job_dir)
-        self.saved_briefs.append(brief)
-        self.transcript.note(f"Saved the live job as brief {brief!r}.")
-        if what == "schedule":
+            if c.status == "done" and c.bigger:
+                self.pending_note += (
+                    f"[App note: {c.title} ({c.role}) stopped before starting what you asked it "
+                    f"({_short(c.request, 200)}), because it is bigger than a quick piece of work. The user has "
+                    f"seen what it said. Offer it as a brief now (offer_work), saying why in a line, unless the "
+                    f"user has said to keep it quick:\n\n{c.answer}]\n"
+                )
+            elif c.status == "done":
+                not_done = (" Not done: " + "; ".join(c.did_not_do) + ".") if c.did_not_do else ""
+                if c.changed:
+                    files += f" It changed: {', '.join(c.changed)}."
+                self.pending_note += (
+                    f"[App note: {c.title} ({c.role}) answered what you asked it "
+                    f"({_short(c.request, 200)}). The user has seen this answer in the chat, credited to it; "
+                    f"build on it, and don't repeat it:{not_done}{files}\n\n{c.answer}]\n"
+                )
+            else:
+                self.pending_note += (
+                    f"[App note: {c.title} ({c.role}) did not answer what you asked it "
+                    f"({_short(c.request, 200)}): {c.status}, {c.reason}. The user has seen that.]\n"
+                )
+
+    def _consult_ask(self, c, role, tool, effect: str, args: dict, reason: str) -> bool | None:
+        """From a consult's thread: what a job would stage for approval, asked of the user in the chat,
+        in the crew member's name. Waits for the answer: True, False, or None when none came in time."""
+        from ombro import consults
+
+        if self.consults.get(c.id) is not c:
+            return None
+        ask = {"consult": c, "tool": tool, "effect": effect, "args": dict(args), "reason": reason}
+        ask["done"] = threading.Event()
+        ask["answer"] = None
+        with self._lock:
+            self._asks.append(ask)
+        try:
+            self.on_consult_question()
+        except Exception:  # noqa: BLE001 - the next turn asks it anyway
+            pass
+        stop = getattr(c.engine, "gate", None)
+        waited = 0.0
+        while not ask["done"].wait(0.5):
+            waited += 0.5
+            if waited >= consults.ANSWER_WAIT or (stop is not None and stop.stop_requested):
+                with self._lock:
+                    ask["expired"] = True  # if it is on screen meanwhile, a late answer is not used
+                    if ask in self._asks:
+                        self._asks.remove(ask)
+                return None
+        return ask["answer"]
+
+    def has_consult_questions(self) -> bool:
+        with self._lock:
+            return bool(self._asks)
+
+    def ask_consult_questions(self) -> None:
+        """On the conversation's thread: ask each crew member's waiting question, one at a time. A new
+        message instead of an answer sets the question aside (the step isn't done) and goes to the Lead."""
+        while True:
+            with self._lock:
+                if not self._asks:
+                    return
+                ask = self._asks.pop(0)
+            if ask.get("expired"):
+                continue
+            c, tool = ask["consult"], ask["tool"]
+            Who = c.title[:1].upper() + c.title[1:]
+            reason = ask["reason"]
             self.ui.show(
-                OpenPage(
-                    "scheduled",
-                    brief,
-                    f"Saved as the brief '{brief}'. Choose when it runs on the "
-                    f'Scheduled page (or: ombro schedule add {brief} --spec {brief} --cron "…").',
+                Note(
+                    f"{Who} would like to {self._act_words(tool.name, ask['args'])}"
+                    + (f": {reason}" if reason else "."),
+                    items=self._act_items(tool.name, ask["args"]),
                 )
             )
-        else:
-            self.ui.say(
-                f"Saved as the brief '{brief}'. Start it again whenever you like, or schedule it.", level="done"
+            try:
+                yes = self.ui.yes("consult_act", "Go ahead?", False, aside=True)
+            except SetAside as e:
+                self.set_aside(e)
+                yes = None
+            if ask.get("expired"):
+                self.ui.show(Note(f"{Who} had already carried on without it, so nothing was done."))
+                continue
+            self.transcript.note(
+                f"{Who} asked to use {tool.name}; you said "
+                + ("yes." if yes else "no." if yes is False else "nothing.")
             )
+            ask["answer"] = yes
+            ask["done"].set()
+            if yes is None:
+                return  # a new message came instead: it goes to the Lead now; what is left is asked after it
+
+    def stop_consult(self, consult_id: str) -> bool:
+        """Stop one consult (the stop on its pill). True if it was running."""
+        c = self.consults.get(consult_id)
+        if c is None or c.status != "running":
+            return False
+        c.stop("stopped from the chat")
+        return True
+
+    def stop_consults(self, reason: str, wait: float = 0.0) -> None:
+        running = [c for c in self.consults.values() if c.status == "running"]
+        for c in running:
+            c.stop(reason)
+        if wait:
+            deadline = time.monotonic() + wait
+            for c in running:
+                if c.thread is not None:
+                    c.thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
     # -- schedules ---------------------------------------------------------
 
@@ -2784,10 +2913,10 @@ class Chat:
 
     # -- brief -------------------------------------------------------------
 
-    def brief_opening(self, text: str, summary: str | None) -> str:
+    def brief_opening(self, text: str, summary: str | None, task: str | None = None) -> str:
         """The task interview's starting point: the user's own chat messages
         (most recent first, within a cap, shown oldest first) and, if the user
-        accepted Ombro's offer, its one-line summary."""
+        accepted the Lead's offer, its one-line summary and the task as it wrote it."""
         parts = []
         if text.strip():
             parts.append(text.strip())
@@ -2818,6 +2947,11 @@ class Chat:
             )
         if summary:
             parts.append(f"Ombro's one-line summary in the chat, which the user accepted: {summary}")
+        if task and task.strip():
+            parts.append(
+                "The task as Ombro wrote it in the chat, for the crew. Start the brief from it, and ask "
+                "only about what it leaves open:\n\n" + task.strip()
+            )
         return "\n\n".join(parts)
 
     def chat_findings(self) -> str:
@@ -2962,6 +3096,10 @@ class Chat:
         self.ui.say(f"Here's '{self.title or 'that chat'}' again. Carry on where you left off.", level="lead")
 
     def _save(self) -> None:
+        with self._lock:  # a consult's answer may land, and be saved, from its own thread
+            self._save_now()
+
+    def _save_now(self) -> None:
         if not self.transcript.entries and not self.path.exists():
             return  # nothing was said: no file, so the list of chats has no empty ones
         s = self.gate.snapshot()

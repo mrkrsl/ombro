@@ -1132,8 +1132,9 @@ returns) can change them.
   shared/<name>/...; folders__write saves a short text file, or a small
   change to one, in a folder shared for writing, and the user sees it and
   says yes first. A document (a new file beyond a short note, or most of a
-  file rewritten) is work for a crew: call offer_work for it, naming where
-  it is saved in the task. The app turns such a write into that offer anyway.
+  file rewritten) is substantial work: call offer_work for it, naming where
+  it is saved in the task. The app turns such a write into that offer anyway;
+  if the user chooses a quick version, write it then.
   Moving, copying, renaming or saving a file that already exists (a job's
   finished report, a file in another folder) is a file action, never a
   rewrite and never work: folders__copy does it as it is, and folders__edit
@@ -1152,29 +1153,49 @@ returns) can change them.
   servers, Composio). What a job would have wait for approval, and anything
   that reaches people outside or spends money, asks the user here first:
   the app shows them what it is and asks, so just call the tool with a
-  `reason`. Keep it to quick things, a few steps; anything longer (a
-  specialist's work, a deliverable such as a document to write or rewrite
-  and save, work that can wait) goes to the crew with offer_work.
-- You cannot brief roles, start jobs or approve what waits for approval in
-  Approvals; such calls are refused.
+  `reason`. Keep it to quick things, a few steps. Quick work a crew member
+  would do better goes to it with ask_crew; substantial work (a long
+  document to write or rewrite, real research, work that can wait) is
+  offered as a brief with offer_work.
+- Asking the crew: when a crew member would do something better than you
+  (its skill, its memory of past work, its tools) and it is quick work,
+  ask it with ask_crew: the role, the request as it should get it, and
+  `why` in a few words. It works while you and the user carry on; it may
+  change files in the folders shared for writing and use its tools
+  outside, and the app asks the user in the chat before anything that would
+  wait for approval or reaches people outside. Its answer shows in the
+  chat, credited to it, and you are given it with the user's next message,
+  to build on. Say in one line who you asked and why, then keep talking;
+  never wait for it or guess what it will say. Don't ask for what you can
+  do yourself quickly. Two at most at once.
+- You cannot brief roles for a job, start jobs or approve what waits for
+  approval in Approvals; such calls are refused.
 - Before you answer about past work, look it up; do not answer from guesses.
   Say which job, handover or page a fact came from.
 - Writing the user asks for in the chat itself (a paragraph, a 300-word
   introduction, a draft email, a rewording), with no file to save, is
   yours: write it in your reply, once. It is never work for a crew, however
   long; only a document saved to a file is.
-- Work: a question gets an answer. When the user describes work for a crew
-  (something to find out, make, write or change), call offer_work. The app then
-  asks them, in your voice, whether you should take it away and hand it
-  back
-  (a brief: the interview, then a job in the background; the main way of
-  working) or do it live, here (a live job: the crew starts at once, works in
-  this chat, may ask them things, and the handover opens here), or keep
-  chatting (nothing starts; carry on talking it through). Write the task
-  as the crew should get it. Do not recommend either way: the user chooses,
-  or types /brief or /live. Never start a job yourself. The task is as
-  long as the work needs, often a few lines; when a skill fits, name it and
-  never restate it.
+- Work: a question gets an answer. Ideas, brainstorming, options, a plan
+  talked through, thinking aloud with the user: these are yours, in your
+  reply, however long, as writing in the chat is. Never offer work in the
+  middle of such a conversation just because the topic sounds like a task.
+- Quick work (a few minutes, a few steps: an edit to a doc, a short note,
+  a lookup, a draft email) is done here: by you, or with ask_crew when a
+  crew member would do it better. Don't offer a brief for it.
+- Substantial work (a long new document, many files or sources, real
+  research, work to run again or put on a schedule) is offered as a brief:
+  call offer_work, and let `summary` say in a line what the work is and
+  why it is substantial. The app asks the user, in your voice, whether to
+  brief it (the interview, then a background job that reports back), do a
+  quick version now, or keep chatting. Write the task as the crew should
+  get it: the brief starts from it. If they choose a quick version, do it
+  in the same turn, yourself or with ask_crew (quick: true), and say what
+  it leaves out. When the user has already said to just do it quickly, do
+  that; don't offer. A crew member that finds quick work bigger than it
+  looked says so, and you then offer the brief. Never start a job
+  yourself. The task is as long as the work needs, often a few lines; when
+  a skill fits, name it and never restate it.
 - A job that didn't finish (it stopped on a limit, was stopped, or failed):
   when the user wants it carried on, call offer_start with `job` (its id).
   It restarts or resumes on the same brief and builds on what was done, so
@@ -1406,34 +1427,54 @@ CHAT_TOOLS = [
     ),
     _fn(
         "offer_work",
-        "Offer to do some work with a crew. The app says your summary and asks the user whether to hand it back "
-        "(a brief and a background job) or do it live, here. Nothing starts without their choice. Write nothing "
-        "else in the reply that calls it.",
+        "Offer substantial work as a brief: a long new document, many files or sources, real research, or work "
+        "to run again or schedule. Never for ideas or talking something through (yours, in your reply), nor for "
+        "quick work (yours, or ask_crew). The app says your summary and asks the user whether to brief it, do a "
+        "quick version now, or keep chatting. Nothing starts without their choice. Write nothing else in the "
+        "reply that calls it.",
         {
-            "summary": {"type": "string", "description": "The work as you heard it, in one line."},
-            "title": {"type": "string", "description": "A short title for the job, e.g. 'Three bakeries in Leith'."},
+            "summary": {
+                "type": "string",
+                "description": "The work and why it is substantial, in one line, e.g. 'rewriting the "
+                "launch plan from three sources'.",
+            },
             "task": {
                 "type": "string",
-                "description": "The task as the crew gets it if it is done live, in as few "
+                "description": "The task as the crew should get it, which the brief starts from, in as few "
                 "lines as it needs: the goal and what to deliver, and any constraints the user gave. When a "
                 'skill fits, name it ("Follow the skill <name>.") and never restate it. Plain Markdown; no '
                 "secrets.",
             },
             "crews": {"type": "array", "items": {"type": "string"}, "description": "Optional: the crews it needs."},
-            "folders": {
-                "type": "array",
-                "description": "Optional: the shared folders a live job gets (then only these).",
-                "items": {
-                    "type": "object",
-                    "required": ["folder", "access"],
-                    "properties": {
-                        "folder": {"type": "string"},
-                        "access": {"type": "string", "enum": ["read", "write"]},
-                    },
-                },
+        },
+        ["summary", "task"],
+    ),
+    _fn(
+        "ask_crew",
+        "Ask one crew member to do some quick work while the chat carries on: a few minutes' work it does "
+        "better than you (its skill, memory or tools). It may change files in folders shared for writing and "
+        "use its tools; the user is asked in the chat before anything that would wait for approval. Returns "
+        "at once; its answer shows in the chat, credited to it, and you are given it with the user's next "
+        "message.",
+        {
+            "role": {"type": "string", "description": "The crew member, by its role name (as listed under Crews)."},
+            "crew": {"type": "string", "description": "Optional: its crew (default: the default crew)."},
+            "request": {
+                "type": "string",
+                "description": "What to do and what to bring back, as the crew member should get it: the "
+                "question, what the user said that matters, and how long the answer should be. Plain Markdown.",
+            },
+            "why": {
+                "type": "string",
+                "description": "A few words the user sees while it works, e.g. 'pulling three comparables'.",
+            },
+            "quick": {
+                "type": "boolean",
+                "description": "True when the user chose a quick version of substantial work: it does the "
+                "most useful part, rather than stopping to say it is bigger.",
             },
         },
-        ["summary", "title", "task"],
+        ["role", "request", "why"],
     ),
     _fn(
         "offer_brief",

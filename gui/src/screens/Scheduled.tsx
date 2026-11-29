@@ -74,7 +74,7 @@ export function Scheduled() {
   const [name, setName] = useState("");
   const [spec, setSpec] = useState("");
 
-  // Opened with a brief named (Schedule it, after a live job): the new-schedule form, that brief picked.
+  // Opened with a brief named (Schedule it): the new-schedule form, that brief picked.
   useEffect(() => {
     if (screenArgs && specs.some((s) => s.name === screenArgs)) {
       setAdding(true);

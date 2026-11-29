@@ -37,6 +37,8 @@ CoreEvent = (
     | ui.JobProgress
     | ui.JobEnded
     | ui.OpenPage
+    | ui.ConsultStarted
+    | ui.ConsultEnded
 )
 FieldDict = ui.Field  # a field's to_dict()
 

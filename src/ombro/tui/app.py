@@ -33,6 +33,8 @@ from ombro.tui import look
 from ombro.ui import (
     UI,
     ChatCleared,
+    ConsultEnded,
+    ConsultStarted,
     Event,
     Failure,
     Field,
@@ -126,6 +128,10 @@ class TuiUI(UI):
             time.sleep(random.uniform(*PACE_SECONDS))
         self.app.call_from_thread(self.app.show_event, event)
         self._check()
+
+    def post(self, event: Event) -> None:
+        if self.app.is_running:
+            self.app.call_from_thread(self.app.show_event, event)
 
     def ask(self, f: Field) -> Any:
         self._check()
@@ -431,6 +437,8 @@ class OmbroApp(App):
             start_job=lambda spec, roles: self.commands.start_job(spec, roles),
             on_started=self._follow_started,
         )
+        # A crew member the Lead asked has a question: asked as soon as nothing else is running.
+        self.session.on_consult_question = lambda: self.is_running and self.call_from_thread(self._consult_question)
         from ombro.tui.commands import Commands
 
         self.commands = Commands(self)
@@ -701,9 +709,7 @@ class OmbroApp(App):
             self.add_line(Note(event.text, level="done"), "note")
             return
         if isinstance(event, JobProgress):
-            if event.live:  # a live job's steps always show, in the chat that follows it
-                self.add_line(Progress(f"Live: {event.text}"), "progress")
-            elif self.background_feed():
+            if self.background_feed():
                 self.add_line(Progress(event.text), "progress")
             return
         if isinstance(event, JobEnded):
@@ -714,6 +720,16 @@ class OmbroApp(App):
             # Its outcome becomes part of the chat that started it: this one, or that chat's file.
             if not self.session.job_ended(event):
                 record_job_end_in_chat(self.home, event)
+            return
+        if isinstance(event, ConsultStarted):
+            self.add_line(Progress(event.text), "progress")
+            return
+        if isinstance(event, ConsultEnded):
+            who = event.who[:1].upper() + event.who[1:]
+            if event.status == "done":
+                self.add_markdown(f"**From {event.who}:** {event.text}", "lead", "• ")
+            else:
+                self.add_line(Note(event.text if event.text.startswith(who) else f"{who}: {event.text}"), "note")
             return
         if isinstance(event, ModeChanged):
             self.mode = event.mode
@@ -945,10 +961,17 @@ class OmbroApp(App):
                 if self.is_running:
                     try:
                         self.call_from_thread(self.refresh_summary)
+                        chat = self.session.chat
+                        if chat is not None and chat.has_consult_questions():
+                            self.call_from_thread(self._consult_question)
                     except RuntimeError:
                         pass
 
         self.run_worker(work, thread=True, exclusive=False)
+
+    def _consult_question(self) -> None:
+        if not self.busy:
+            self.start_work(self.session.consult_questions)
 
     def _chat_turn(self, text: str) -> None:
         self.session.ensure_chat().take_paths = True  # a file dragged into the terminal is attached

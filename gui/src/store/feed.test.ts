@@ -14,7 +14,7 @@ const counts = (running: string[]) =>
 const step = (job: string, line: string) =>
   ({ type: "job", job_id: job, name: "Invented teapots", status: "running", line,
      event: { type: "job_progress", job_id: job, name: "Invented teapots", role: "researcher", action: "search",
-              note: line, line, live: false } }) as unknown as ServerMessage;
+              note: line, line } }) as unknown as ServerMessage;
 
 const ended = (job: string) =>
   ({ type: "job", job_id: job, name: "Invented teapots", status: "completed", line: "Your job has finished.",

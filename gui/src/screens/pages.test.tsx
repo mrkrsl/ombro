@@ -137,7 +137,7 @@ describe("the Jobs page", () => {
   const job: JobRow = { job_id: "invented-20261117-0900", name: "Invented", crews: ["default"], status: "completed",
     active: false, brief: "An invented brief", source: "chat", created_at: null, started_at: null,
     finished_at: "2026-11-17T09:10:00Z", limit_hit: null, total_tokens: 10, waiting: 0, seen_at: "2026-11-17T09:11:00Z",
-    path: "/jobs/invented-20261117-0900", chat: null, live: false, cleared_at: null };
+    path: "/jobs/invented-20261117-0900", chat: null, cleared_at: null };
   const running: JobRow = { ...job, job_id: "busy-20261117-0930", name: "Busy", status: "running", active: true,
     finished_at: null, seen_at: null };
   const gone: JobRow = { ...job, job_id: "old-20261116-0800", name: "Old", cleared_at: "2026-11-17T10:00:00Z" };
