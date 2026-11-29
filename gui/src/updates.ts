@@ -1,5 +1,5 @@
 // Updates to the app (src-tauri/src/updates.rs fetches and checks them). Looked for a little after
-// the app starts and once a day, unless that's turned off in Settings › General, and whenever
+// the app starts and once a day, unless that's turned off in Settings › Setup, and whenever
 // "Check for Updates…" (the app menu) or Settings asks. Nothing installs without a click.
 
 import { inTauri } from "./api/serve";

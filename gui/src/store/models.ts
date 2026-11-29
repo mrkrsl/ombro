@@ -13,7 +13,7 @@ export function modelLabel(model: string | null | undefined, models: ModelList |
   return model;
 }
 
-/** Every model you can choose, each with its provider's label: the one list Settings › General
+/** Every model you can choose, each with its provider's label: the one list Settings › Setup
  * and the crew member page both show, as "anthropic/claude-opus-5.5 (OpenRouter)". The value
  * kept is `name`, which is unique across providers, so two providers' Claudes stay apart. */
 export function modelChoices(models: ModelList | null | undefined) {

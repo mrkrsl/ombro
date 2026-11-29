@@ -29,7 +29,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import keys, material, mdfile, memory, prompts, jobs, skills
+from ombro import keys, material, mdfile, memory, projects, prompts, jobs, skills
 from ombro import carry as carry_mod
 from ombro.client import ChatClient, ModelError, estimate_tokens, make_client
 from ombro.gate import BriefLimit, Gate, LimitReached, ToolRefused
@@ -156,7 +156,16 @@ SET_ASIDE_RESULT = {
     "their message comes next. Do not reply now, and do not offer this again unless they "
     "ask."
 }
-OFFERS = ("offer_brief", "offer_work", "offer_remember", "offer_start", "offer_skill", "offer_role", "offer_schedule")
+OFFERS = (
+    "offer_brief",
+    "offer_work",
+    "offer_remember",
+    "offer_start",
+    "offer_skill",
+    "offer_role",
+    "offer_schedule",
+    "offer_project",
+)
 
 HELP = """\
 A chat is a conversation with Ombro. It can look at every crew's reports,
@@ -957,6 +966,7 @@ class Chat:
             self._folders_text(),
             skills.listing(list(skills.library(self.home).values()), self.limits.skills_list_chars)[0],
             self._schedules_text(),
+            projects.prompt_text(projects.load(self.home)),
         )
         if _size(self.exchanges) > self.limits.chat_history_chars:
             self._trim()
@@ -1363,6 +1373,8 @@ class Chat:
             return self._offer_skill(args), None
         if name == "offer_schedule":
             return self._offer_schedule(args), None
+        if name == "offer_project":
+            return self._offer_project(args), None
         self.transcript.note(f"Ombro used {internal}: {_short(json.dumps(args, ensure_ascii=False), 160)}")
         try:
             if internal == "memory.search":
@@ -2419,6 +2431,59 @@ class Chat:
             self.transcript.note(f"Not remembered (over the cap): {entry}")
             self.ui.say("Nothing was written.")
             return {"status": "cancelled: notes.md would have passed its cap; nothing was written"}
+
+    # -- what the user has on ----------------------------------------------
+
+    def _offer_project(self, args: dict) -> dict[str, Any]:
+        """Add one of the things the user has on, or change one, only once they confirm the wording."""
+        name = " ".join(str(args.get("name") or "").split())
+        about, _ = keys.scrub(self.home, str(args.get("about") or "").strip())
+        paused = args["paused"] is True if isinstance(args.get("paused"), bool) else None
+        if not name:
+            return {"error": "give it a short name"}
+        known = {p.name.lower(): p for p in projects.load(self.home)}
+        while True:
+            had = known.get(name.lower())
+            if had and not about and paused is not None:
+                what = f"{'Pause' if paused else 'Pick up again'}: {had.name}"
+            else:
+                head = f"{name} (paused)" if paused else name
+                text = about or (had.about if had else "")
+                what = f"{head}: {text}" if text else head
+            lead = "Change what you have on" if had else "Add to what you have on"
+            self.ui.say(f"{lead}:\n  {what}", spaced=True)
+            answer = self.ui.ask(
+                Field(
+                    "project",
+                    "",
+                    "choice",
+                    mode="Chat",
+                    options=[Option("y", "yes"), Option("e", "edit the wording", ("edit",)), Option("n", "no")],
+                    aside=True,
+                )
+            )
+            if answer == "y":
+                break
+            if answer == "e":
+                new_name = self._input("Its name")
+                if new_name.strip():
+                    name = " ".join(new_name.split())
+                new_about = self._input("A sentence or two about it")
+                if new_about.strip():
+                    about = keys.scrub(self.home, new_about.strip())[0]
+                continue
+            self.transcript.note(f"Not added to what the user has on: {name}")
+            self.ui.say("Nothing was saved.")
+            return {"status": "the user declined; nothing was saved"}
+        try:
+            _, new = projects.add(self.home, name, about, paused)
+        except projects.ProjectError as e:
+            self.ui.say(str(e))
+            return {"error": str(e)}
+        done = "Added" if new else "Changed"
+        self.transcript.note(f"{done} in what the user has on: {name}")
+        self.ui.say(f"{done}. It's on the You page in Settings.", level="done")
+        return {"status": "saved", "name": name, "new": new}
 
     # -- skills ------------------------------------------------------------
 

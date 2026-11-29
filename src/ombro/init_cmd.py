@@ -154,7 +154,7 @@ def ask_name(home: Home, ui: UI, label: str = "") -> str:
 
 
 # In the terminal, set-up can also sign in with ChatGPT (the browser opens here). The app signs in
-# from Settings › General instead.
+# from Settings › Setup instead.
 PLAN_CHOICE = {"label": "ChatGPT plan (sign in, no key)", "endpoint": None, "model": None, "key": None, "plan": True}
 
 

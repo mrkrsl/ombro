@@ -55,13 +55,16 @@ export type FeedLine = { key: number; jobId: string; name: string; line: string;
 export type Screen = "home" | "chat" | "jobs" | "approvals" | "scheduled" | "settings" | "report" | "brief";
 export type Theme = "light" | "dark";
 export type ThemeChoice = "auto" | "light" | "dark"; // auto: as the system
-export type SettingsPage = "general" | "crews" | "folders" | "tools" | "skills";
-const SETTINGS_PAGES: SettingsPage[] = ["general", "crews", "folders", "tools", "skills"];
+export type SettingsPage = "you" | "crews" | "folders" | "tools" | "skills" | "setup";
+const SETTINGS_PAGES: SettingsPage[] = ["you", "crews", "folders", "tools", "skills", "setup"];
+/** Pages that were split or renamed, for a server that still names them. */
+const OLD_PAGES: Record<string, SettingsPage> = { general: "setup" };
 
 /** The screen a command names ("settings/crews"), with the Settings page it opens at, if any. */
 export function screenFor(name: string): { screen: Screen; page?: SettingsPage } {
   if (name.startsWith("settings")) {
-    const page = name.split("/")[1] as SettingsPage;
+    const named = name.split("/")[1] ?? "";
+    const page = (OLD_PAGES[named] ?? named) as SettingsPage;
     return { screen: "settings", page: SETTINGS_PAGES.includes(page) ? page : undefined };
   }
   return { screen: name as Screen };
@@ -301,7 +304,7 @@ export const useStore = create<State & Actions>((set, get) => {
     sidebar: true,
     theme: themeFor(keptThemeChoice()),
     themeChoice: keptThemeChoice(),
-    settingsPage: "general",
+    settingsPage: "you",
     toasts: [],
     restarting: false,
     chatOn: null,
@@ -476,7 +479,7 @@ export const useStore = create<State & Actions>((set, get) => {
         if (m.event.type === "job_ended") {
           const e = m.event;
           // A job of the chat on screen is delivered: the side panel opens on its handover, unless
-          // you'd rather open it yourself (Settings › General).
+          // you'd rather open it yourself (Settings › Setup).
           if (get().prefs?.open_handover !== false && get().screen === "chat" && chatHasJob(get(), m.job_id)) {
             set({ inspector: true, panelJob: m.job_id });
           }

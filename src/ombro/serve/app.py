@@ -356,6 +356,8 @@ def _views(s: Serve) -> list[Route]:
         "/crews": lambda r: views.crews(home),
         "/roles/{crew}/{role}": lambda r: views.role(home, r.path_params["crew"], r.path_params["role"]),
         "/preferences": lambda r: views.preferences(home),
+        "/projects": lambda r: views.project_list(home),
+        "/memory": lambda r: views.crew_memory(home),
         "/models": lambda r: views.model_list(home),
         "/limits": lambda r: views.limit_values(home),
         "/keys": lambda r: views.key_list(home),
@@ -652,6 +654,34 @@ def _action_routes(s: Serve) -> list[Route]:
                 set_preference(home, key, " ".join(value.split())[:60] if key == "name" else value)
         return views.preferences(home)
 
+    def projects(r: Request, data: dict[str, Any]) -> Any:
+        from ombro import projects as plate
+
+        rows = data.get("projects")
+        if not isinstance(rows, list):
+            raise HttpError(400, "send `projects`: the whole list, in order")
+        try:
+            plate.save(home, rows)
+        except plate.ProjectError as e:
+            raise HttpError(400, str(e)) from None
+        return views.project_list(home)
+
+    def crew_memory(r: Request, data: dict[str, Any]) -> Any:
+        from ombro import memory
+        from ombro.settings import load_limits
+
+        crew = r.path_params["crew"]
+        if crew not in home.crews():
+            raise LookupError(f"no crew called {crew!r}")
+        rows, seen = data.get("lines"), data.get("seen")
+        if not isinstance(rows, list) or not isinstance(seen, list):
+            raise HttpError(400, "send `lines` as you left them and `seen`: the keys of the lines you were shown")
+        try:
+            memory.edit_lines(home, crew, rows, [str(k) for k in seen], load_limits(home).memory_notes_max_chars)
+        except memory.NotesError as e:
+            raise HttpError(400, str(e)) from None
+        return views.crew_memory(home)
+
     def limits(r: Request, data: dict[str, Any]) -> Any:
         from ombro.settings import set_allowance
 
@@ -740,6 +770,8 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/crews", _handler(add_crew, status=201, with_body=True, after=after), methods=["POST"]),
         Route("/crews/{name}", _handler(retitle_crew, with_body=True), methods=["PUT"]),
         Route("/preferences", _handler(preferences, with_body=True), methods=["PUT"]),
+        Route("/projects", _handler(projects, with_body=True), methods=["PUT"]),
+        Route("/memory/{crew}", _handler(crew_memory, with_body=True), methods=["PUT"]),
         Route("/limits", _handler(limits, with_body=True), methods=["PUT"]),
         Route("/browser", _handler(set_browser, with_body=True), methods=["PUT"]),
         Route("/models/default", _handler(default_model, with_body=True), methods=["PUT"]),

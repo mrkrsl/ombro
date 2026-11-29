@@ -244,6 +244,82 @@ def save_notes(home: Home, crew: str, notes: Notes) -> None:
 
 
 # ---------------------------------------------------------------------------
+# notes.md line by line, for Settings › You › What Ombro remembers
+
+_DATED = re.compile(r"^\s{0,3}[-*]\s+(\d{4}-\d\d-\d\d):\s*(.*)$", re.S)
+
+
+@dataclass
+class NoteLine:
+    key: str  # how the app names it when it sends the lines back: its source and its text as found
+    source: str  # "you" (a remember, or a lesson you edited) or "jobs" (learnt by the Lead)
+    text: str  # on one line, without the dash or the date
+    date: str  # the day you added it (yours only), YYYY-MM-DD, or ""
+    raw: str  # as it is in the file, so a line left alone is written back exactly
+
+    def row(self) -> dict[str, str]:
+        return {"key": self.key, "source": self.source, "text": self.text, "date": self.date}
+
+
+def note_lines(notes: Notes) -> list[NoteLine]:
+    """Your entries, then the Lead's lessons, one line each."""
+    found: list[NoteLine] = []
+    seen: Counter[str] = Counter()
+
+    def key(source: str, raw: str) -> str:
+        k = f"{source}:{_key(raw)}"
+        seen[k] += 1
+        return k if seen[k] == 1 else f"{k}#{seen[k]}"
+
+    for raw in notes.your_entries():
+        m = _DATED.match(raw)
+        text = m.group(2) if m else re.sub(r"^\s{0,3}[-*]\s+", "", raw)
+        found.append(NoteLine(key("you", raw), "you", " ".join(text.split()), m.group(1) if m else "", raw))
+    for item in lessons(notes.from_jobs):
+        found.append(NoteLine(key("jobs", item), "jobs", " ".join(item.split()), "", item))
+    return found
+
+
+def edit_lines(home: Home, crew: str, rows: list[dict], seen: list[str], cap: int, today: date | None = None) -> Notes:
+    """Save the lines as the person left them on the You page. A line left as it was stays where it is;
+    an edited one becomes theirs, dated today (so the Lead never rewrites it); an empty one is removed.
+    Lines in the file the page never showed (a job's lesson written meanwhile) are kept. Raises
+    NotesError, writing nothing, if the notes would pass their cap."""
+    old = read_notes(home, crew)
+    current = note_lines(old)
+    by_key = {ln.key: ln for ln in current}
+    yours: list[str] = []
+    theirs: list[str] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            raise NotesError("Each line is a piece of text.")
+        text = " ".join(str(r.get("text") or "").split())
+        if not text:
+            continue
+        if len(text) > REMEMBER_MAX_CHARS:
+            raise NotesError(f"One line is long: keep each under {REMEMBER_MAX_CHARS} characters.")
+        was = by_key.get(str(r.get("key") or ""))
+        if was and was.text == text:
+            (yours if was.source == "you" else theirs).append(was.raw)
+        else:
+            yours.append(remember_entry(text, today))
+    known = set(seen)
+    for ln in current:
+        if ln.key not in known:
+            (yours if ln.source == "you" else theirs).append(ln.raw)
+    you = ("\n" + "\n".join(yours) + "\n\n") if yours else "\n"
+    new = Notes(old.preamble, you, clean_from_jobs("\n".join(f"- {i}" for i in theirs)))
+    if new.size > cap:
+        raise NotesError(
+            f"That's more than this crew can keep: its notes are capped at {cap:,} characters, and these "
+            f"come to {new.size:,}. Shorten or remove some lines."
+        )
+    if new.render() != old.render():
+        _write_notes(home, crew, new)
+    return new
+
+
+# ---------------------------------------------------------------------------
 # index.md
 
 

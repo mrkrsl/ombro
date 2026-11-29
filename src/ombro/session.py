@@ -126,7 +126,7 @@ def again_offer(job_id: str, plan: dict[str, Any]) -> tuple[str, list[JobOffer]]
     if kind == "restart":
         text = f"{plan['why']} I can restart it on the same brief, keeping what's already done. " + (
             f"It may need more room: I can give this run {more['words']}, or you can raise the limit for "
-            "every job in Settings › General."
+            "every job in Settings › Setup."
             if more
             else ""
         )
