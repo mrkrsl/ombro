@@ -7,6 +7,7 @@ import type {
   ApprovalRow,
   Brief,
   ChatRow,
+  CircleView,
   CommandView,
   CountsMessage,
   InputReply,
@@ -55,8 +56,8 @@ export type FeedLine = { key: number; jobId: string; name: string; line: string;
 export type Screen = "home" | "chat" | "jobs" | "approvals" | "scheduled" | "settings" | "report" | "brief";
 export type Theme = "light" | "dark";
 export type ThemeChoice = "auto" | "light" | "dark"; // auto: as the system
-export type SettingsPage = "you" | "crews" | "folders" | "tools" | "skills" | "setup";
-const SETTINGS_PAGES: SettingsPage[] = ["you", "crews", "folders", "tools", "skills", "setup"];
+export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "skills" | "setup";
+const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "tools", "skills", "setup"];
 /** Pages that were split or renamed, for a server that still names them. */
 const OLD_PAGES: Record<string, SettingsPage> = { general: "setup" };
 
@@ -82,6 +83,8 @@ type State = {
   chats: ChatRow[];
   commands: CommandView[];
   counts: CountsMessage | null;
+  /** Your circle: folders, people and what's new; fetched again whenever serve says it changed. */
+  circle: CircleView | null;
   setupNeeded: string | null;
   screen: Screen;
   screenArgs: string;
@@ -128,6 +131,7 @@ type State = {
 
 type Actions = {
   start: () => Promise<void>;
+  loadCircle: () => Promise<void>;
   attach: () => Promise<void>;
   connectNow: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -297,6 +301,7 @@ export const useStore = create<State & Actions>((set, get) => {
     chats: [],
     commands: [],
     counts: null,
+    circle: null,
     setupNeeded: null,
     screen: "home",
     screenArgs: "",
@@ -424,6 +429,7 @@ export const useStore = create<State & Actions>((set, get) => {
         api.get<ModelList>("/models").catch(() => null),
       ]);
       set({ summary, chats, commands, prefs, models });
+      void get().loadCircle();
       if (Array.isArray(jobs)) set({ running: jobs.filter((j) => j.active).map((j) => j.job_id) });
       if (prefs) {
         const choice: ThemeChoice = prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : "auto";
@@ -432,7 +438,18 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
+    async loadCircle() {
+      const api = get().api;
+      if (!api) return;
+      const circle = await api.get<CircleView>("/circle").catch(() => null);
+      if (circle) set({ circle });
+    },
+
     receive(m) {
+      if (m.type === "circle_changed") {
+        void get().loadCircle();
+        return;
+      }
       if (m.type === "counts") {
         const before = get().counts;
         // The jobs running now come with the counts, so a chat's ring shows from the moment its job

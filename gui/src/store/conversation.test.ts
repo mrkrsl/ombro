@@ -113,6 +113,15 @@ describe("live jobs", () => {
     expect(c.lines[2]).toMatchObject({ text: "It hit its token limit (2M) before it finished." });
   });
 
+  it("offers to pass on what a job found to someone in your circle, after its report", () => {
+    const c = run([ev(1, { type: "job_ended", job_id: "x", name: "X", status: "completed", text: "Done.", brief: "",
+      limit_hit: null, files: [], waiting: 0,
+      pass_on_text: "Bob Smith may want to know this: “The round closes on the 12th.” Shall I tell Bob?",
+      pass_on: [{ label: "Tell Bob", command: "/pass-on x" }, { label: "Not now", command: "/pass-on x no" }] })]);
+    expect(c.lines.map((l) => l.kind)).toEqual(["livereport", "again"]);
+    expect(c.lines[1]).toMatchObject({ offers: [{ label: "Tell Bob" }, { label: "Not now" }] });
+  });
+
   it("finds a report's summary", () => {
     const head = "# Briefing\n\n**Completed.** 2026-11-17\n\n## Summary\n\nToday's report is ready.\n\n## Deliverables\n\n- It";
     expect(reportSummary(head)).toBe("Today's report is ready.");

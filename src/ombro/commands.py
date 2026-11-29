@@ -55,6 +55,7 @@ COMMANDS = [
     Command("/tools", "tools and their permissions", "screen", "settings/tools"),
     Command("/skills", "the skills library, who uses each, and proposals waiting", "screen", "settings/skills"),
     Command("/remember", "add a lesson to a crew's notes", "chat"),
+    Command("/update", "send an update to people in your circle", "chat"),
     Command("/limits", "how far jobs, chats and interviews may go", "screen", "settings/setup"),
     Command("/preferences", "your name and a few words about you", "screen", "settings/you"),
     Command("/theme", "switch between light and dark", "app"),
@@ -64,7 +65,10 @@ COMMANDS = [
 
 # Typed but not listed: other names for listed commands, and /setup.
 ALIASES = {"/folders": "/folder", "/q": "/quit", "/exit": "/quit", "/report": "/handover"}
-UNLISTED = [Command("/setup", "set Ombro up again", "flow")]
+UNLISTED = [
+    Command("/setup", "set Ombro up again", "flow"),
+    Command("/pass-on", "pass on an update a job suggested (its buttons send this)", "chat"),
+]
 
 _BY_NAME = {c.name: c for c in COMMANDS + UNLISTED}
 

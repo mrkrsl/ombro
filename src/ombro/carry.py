@@ -39,7 +39,7 @@ TOKEN_MIN = 12  # a single unspaced token this long (an id, a key, an account nu
 KEEP_MAX = 4_000_000  # characters of private material kept to check against, per job
 
 # Native tools whose results are the user's own material. Every outward tool (MCP, API, Composio) is too.
-PRIVATE_TOOLS = {"memory.search", "memory.read", "memory.list", "folders.read", "folders.list"}
+PRIVATE_TOOLS = {"memory.search", "memory.read", "memory.list", "folders.read", "folders.list", "circle.search"}
 WORD = re.compile(r"[^\W_]+")
 B64 = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
 HEX = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")

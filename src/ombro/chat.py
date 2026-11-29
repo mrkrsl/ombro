@@ -29,6 +29,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from ombro import circle as circle_mod
 from ombro import keys, material, mdfile, memory, projects, prompts, jobs, skills
 from ombro import carry as carry_mod
 from ombro.client import ChatClient, ModelError, estimate_tokens, make_client
@@ -138,6 +139,7 @@ FOLDER_TOOLS = {
 }
 EDIT_MAX_CHARS = 2_000  # folders.edit is a correction or a filled-in detail, not new writing
 SKILL_TOOLS = {"skills__read": "skills.read"}
+CIRCLE_TOOLS = {"circle__search": "circle.search"}
 PIN = "📌 "  # before a pinned chat's title in /chats and `ombro chats`
 # The crew's own tools Ombro uses in chat too, from the registry: the browser and code.run. They work
 # in a folder of the chat's own (Files/chats/<id>/workspace), next to the shared folders.
@@ -165,6 +167,7 @@ OFFERS = (
     "offer_role",
     "offer_schedule",
     "offer_project",
+    "offer_update",
 )
 
 HELP = """\
@@ -179,6 +182,7 @@ It changes a file only after you say yes.
   /chats                    your past chats, pinned first; reopen one and carry on
   /rename title             give this chat a title of your own
   /remember [@crew] text    add a dated lesson to a crew's notes.md, after you confirm the wording
+  /update [@who,who] text   send an update to people in your circle, after you confirm it
   /restart <job> [more]     restart a job that ran out of tokens, building on what it did (more: twice the tokens)
   /resume <job> [more]      resume a job that stopped or failed, from where it got to (more: twice the time)
   /skills                   list the skills library
@@ -512,6 +516,10 @@ class Chat:
         self.stamp = datetime.now().strftime("%Y%m%d-%H%M")
         self.id = f"{self.stamp}-{secrets.token_hex(3)}"  # stays when the file is renamed after its title
         self.jobs: list[str] = []  # jobs started from this chat
+        # Your circle, read once per chat so the system message stays the same (and cached) all through it:
+        self._circle_text: str | None = None
+        self.update_said_no = False  # a no to an update Ombro offered holds for the rest of the chat
+        self.update_offered_at = -1  # the exchange Ombro last offered an update in, unasked
         self.path = self._transcript_path()
 
     def reload_limits(self) -> None:
@@ -773,6 +781,17 @@ class Chat:
         line = f"{text} ('{jobs.job_name(job_id)}', job {job_id}; its handover is jobs/{job_id}/report.md.)"
         self.transcript.notice(line)
         self.pending_note += f"[App note: {line}]\n"
+        try:
+            s = jobs.read_job(jobs.find_job(self.home, job_id))[0].get("circle_suggestion")
+        except (jobs.JobNotFound, LookupError, OSError):
+            s = None
+        if isinstance(s, dict) and s.get("text") and not s.get("answered"):
+            who = ", ".join(s.get("names") or [])
+            self.transcript.notice(f"{who} may want to know: {s['text']} (offered with Tell / Not now)")
+            self.pending_note += (
+                f"[App note: the job suggested {who} may want to know this, and the user has been offered it "
+                f"with buttons: {s['text']!r}. Don't offer it again yourself.]\n"
+            )
         if again_text:
             self.transcript.lead(again_text)
             self.pending_note += (
@@ -874,6 +893,8 @@ class Chat:
             if (t := self.registry.get(n)) and not (n == "code.run" and self._no_code())
         ]
         tools += self.lookup_schemas()
+        if self._circle():  # only with a circle: without one, it costs nothing
+            tools += [prompts.OFFER_UPDATE_TOOL, prompts.CIRCLE_SEARCH_TOOL]
         if not skills.library(self.home):  # nothing to read: an empty library costs no tool
             tools = [t for t in tools if t["function"]["name"] != "skills__read"]
         est = estimate_tokens(messages, tools) + IMAGE_TOKENS * len(self.turn_images)
@@ -951,6 +972,21 @@ class Chat:
         ]
         return "\n".join(lines + [f"- {x}" for x in left])
 
+    def _circle(self) -> str:
+        """The circle section, read once per chat: what has arrived is fetched first (a scan), then what
+        people said, who they are and what they care about. "" with no circle."""
+        if self._circle_text is None:
+            self._circle_text = ""
+            if circle_mod.active(self.home):
+                try:
+                    circle_mod.scan(self.home)
+                except (OSError, circle_mod.CircleError) as e:
+                    self.transcript.note(f"Your circle's folders couldn't all be read: {e}")
+                self._circle_text = circle_mod.context(
+                    self.home, self.base_limits.circle_updates_max_chars, self.today_date
+                )
+        return self._circle_text
+
     def _limits_line(self) -> str:
         caps = ", ".join(f"{k} {v}" for k, v in self.limits.tool_max_calls.items() if k != "default")
         return (
@@ -972,6 +1008,7 @@ class Chat:
             skills.listing(list(skills.library(self.home).values()), self.limits.skills_list_chars)[0],
             self._schedules_text(),
             projects.prompt_text(projects.load(self.home)),
+            self._circle(),
         )
         if _size(self.exchanges) > self.limits.chat_history_chars:
             self._trim()
@@ -1170,6 +1207,10 @@ class Chat:
                 if lib
                 else "No skills yet. Ask me to remember how to do something, and I can write one."
             )
+        elif word == "/update":
+            self._update_command(rest)
+        elif word == "/pass-on":
+            self._pass_on(rest)
         elif word == "/remember":
             crew, rest = self._crew_arg(rest)
             if crew:
@@ -1268,6 +1309,7 @@ class Chat:
                         or WEB_TOOLS.get(tc.name)
                         or FOLDER_TOOLS.get(tc.name)
                         or NATIVE_TOOLS.get(tc.name)
+                        or CIRCLE_TOOLS.get(tc.name)
                         or (lookup.name if lookup else tc.name)
                     )
                     src = material.source(used, tc.arguments)
@@ -1340,6 +1382,7 @@ class Chat:
             or FOLDER_TOOLS.get(name)
             or SKILL_TOOLS.get(name)
             or NATIVE_TOOLS.get(name)
+            or (CIRCLE_TOOLS.get(name) if self._circle() else None)
             or (lookup.name if lookup else None)
         )
         if name not in OFFERS and (
@@ -1380,6 +1423,8 @@ class Chat:
             return self._offer_schedule(args), None
         if name == "offer_project":
             return self._offer_project(args), None
+        if name == "offer_update":
+            return self._offer_update(args), None
         self.transcript.note(f"Ombro used {internal}: {_short(json.dumps(args, ensure_ascii=False), 160)}")
         try:
             if internal == "memory.search":
@@ -1400,6 +1445,8 @@ class Chat:
                     args.get("offset") or 0,
                     args.get("max_chars") or memory.READ_DEFAULT_CHARS,
                 ), None
+            if internal == "circle.search":
+                return circle_mod.search(self.home, str(args.get("query") or "")), None
             if internal == "skills.read":
                 return skills.read(
                     self.home, None, args.get("name"), args.get("file"), self.base_limits.skill_read_chars
@@ -2489,6 +2536,168 @@ class Chat:
         self.transcript.note(f"{done} in what the user has on: {name}")
         self.ui.say(f"{done}. It's on the You page in Settings.", level="done")
         return {"status": "saved", "name": name, "new": new}
+
+    # -- your circle -------------------------------------------------------
+
+    def _update_command(self, rest: str) -> None:
+        """/update [@bob,anne] text: the user's own way in, so it's always "asked"."""
+        if not circle_mod.active(self.home):
+            self.ui.say("Your circle is empty: add a folder you share with someone (`ombro circle add`) first.")
+            return
+        rest = rest.strip()
+        to: list[str] = []
+        if rest.startswith("@"):
+            who, _, rest = rest[1:].partition(" ")
+            to = [w.strip() for w in who.split(",") if w.strip()]
+        if not rest.strip():
+            rest = self._input("What's the update?")
+        if not rest.strip():
+            return
+        if not to:
+            to = [w.strip() for w in self._input("Who is it for? (names, with commas)").split(",") if w.strip()]
+        if not to:
+            return
+        result = self._update(rest, to, kind="asked", why="", offered=False)
+        if result.get("status") == "sent":
+            self.pending_note += (
+                f"[App note: the user sent this update to {', '.join(result['to'])}: {result['text']}]\n"
+            )
+
+    def _pass_on(self, rest: str) -> None:
+        """/pass-on <job> [no]: the buttons on a job's end, offering what its Lead thought someone in your
+        circle may want to know. Answered once; a yes shows the wording to confirm, as any offer does."""
+        job_id, _, answer = rest.strip().partition(" ")
+        try:
+            job_dir = jobs.find_job(self.home, job_id)
+            meta = jobs.read_job(job_dir)[0]
+        except (jobs.JobNotFound, LookupError, OSError):
+            self.ui.say(f"There's no job {job_id!r}.")
+            return
+        s = meta.get("circle_suggestion")
+        if not isinstance(s, dict) or not s.get("text"):
+            self.ui.say("That job didn't suggest anything to pass on.")
+            return
+        if s.get("answered"):
+            self.ui.say("You've already answered that one. You can still ask me to tell someone any time.")
+            return
+        jobs.update_job(job_dir, circle_suggestion={**s, "answered": True})
+        names = list(s.get("names") or s.get("to") or [])
+        if answer.strip().lower() in ("no", "n", "not now"):
+            self.update_said_no = True
+            circle_mod.offered(
+                self.home, str(s.get("kind")), names, str(s["text"]), accepted=False, today=self.today_date
+            )
+            self.transcript.note(f"Not passed on, from job {job_id}: {_short(str(s['text']), 300)}")
+            self.ui.say("Nothing was sent.")
+            return
+        result = self._update(
+            str(s["text"]),
+            list(s.get("to") or names),
+            kind=str(s.get("kind")),
+            why=str(s.get("why") or ""),
+            offered=True,
+        )
+        if result.get("status") == "sent":
+            self.pending_note += (
+                f"[App note: from job {job_id}, the user sent this update to {', '.join(result['to'])}: "
+                f"{result['text']}]\n"
+            )
+
+    def _offer_update(self, args: dict) -> dict[str, Any]:
+        """The Lead's offer_update: shown to the user, and sent only on their yes."""
+        if not self._circle():
+            return {"error": "the user has no circle yet, so there's nobody to send an update to"}
+        kind = str(args.get("kind") or "").strip()
+        why = " ".join(str(args.get("why") or "").split())
+        to = args.get("to") or []
+        to = [str(t) for t in (to if isinstance(to, list) else [to]) if str(t).strip()]
+        if kind not in prompts.CIRCLE_KINDS:
+            return {"error": f"kind must be one of {', '.join(prompts.CIRCLE_KINDS)}"}
+        if kind != "asked":
+            if not why:
+                return {"error": "an update you offer unasked needs why: one sentence on why they need it"}
+            if self.update_said_no:
+                return {
+                    "declined": "the user said no to an update earlier in this chat; don't offer again unless they ask"
+                }
+            if circle_mod.paused(self.home, self.today_date):
+                return {"declined": "the user said no to the last three offers, so updates aren't offered this week"}
+            if self.update_offered_at == len(self.exchanges):
+                return {"declined": "one offer at a time: you've offered an update in this answer already"}
+            self.update_offered_at = len(self.exchanges)
+        return self._update(str(args.get("text") or ""), to, kind=kind, why=why, offered=kind != "asked")
+
+    def _update(self, text: str, to: list[str], *, kind: str, why: str, offered: bool) -> dict[str, Any]:
+        """Show an update with where it goes and who else sees it; sign and write it on the user's yes."""
+        text, _ = keys.scrub(self.home, circle_mod.normal_body(text))
+        while True:
+            problem = circle_mod.body_problem(text)
+            try:
+                r = circle_mod.route(self.home, to)
+            except circle_mod.CircleError as e:
+                if not offered and not problem:
+                    self.ui.say(f"{e}.")
+                return {"error": f"{e}; nothing was sent"}
+            names = ", ".join(p.name for p in r.to)
+            head = "Ombro offers to tell" if offered else "To tell"
+            lines = [f"{head} {names} (written to {', '.join(r.folders)}):", "  " + "\n  ".join(text.splitlines())]
+            if offered and why:
+                lines.append(f"Why: {why}")
+            if r.also():
+                lines.append(r.also())
+            if problem:
+                lines.append(f"(That can't be sent as it is: {problem}.)")
+            self.ui.say("\n".join(lines), spaced=True)
+            answer = self.ui.ask(
+                Field(
+                    "update",
+                    "",
+                    "choice",
+                    mode="Chat",
+                    options=[
+                        *([] if problem else [Option("y", "yes, send it")]),
+                        Option("e", "edit the wording", ("edit",)),
+                        Option("w", "change who", ("who",)),
+                        Option("n", "no"),
+                    ],
+                    aside=True,
+                )
+            )
+            if answer == "y" and not problem:
+                break
+            if answer == "e":
+                new = self._input("The wording")
+                if new.strip():
+                    text, _ = keys.scrub(self.home, circle_mod.normal_body(new))
+                continue
+            if answer == "w":
+                new = self._input("Who is it for? (names, with commas)")
+                if new.strip():
+                    to = [w.strip() for w in new.split(",") if w.strip()]
+                continue
+            self.transcript.note(f"Not sent, to {', '.join(to)}: {_short(text, 300)}")
+            self.ui.say("Nothing was sent.")
+            if offered:
+                self.update_said_no = True
+                circle_mod.offered(self.home, kind, [p.name for p in r.to], text, accepted=False, today=self.today_date)
+            return {"declined": "the user said no; nothing was sent. Don't offer it again in this chat"}
+        source = f'chat "{self.title}"' if self.title else "chat"
+        try:
+            sent = circle_mod.send(self.home, to, text, source=source)
+        except circle_mod.CircleError as e:
+            self.ui.say(str(e))
+            return {"error": f"{e}; nothing was sent"}
+        if offered:
+            circle_mod.offered(self.home, kind, [p.name for p in r.to], text, accepted=True, today=self.today_date)
+        names = [p.name for p in sent.route.to]
+        self.transcript.note(f"Sent an update to {', '.join(names)} ({', '.join(sent.written)}): {_short(text, 300)}")
+        self.ui.say(f"Sent to {', '.join(names)}.", level="done")
+        for folder, why_not in sent.failed.items():
+            self.ui.say(f"It couldn't be written to {folder}: {why_not}. The others have it.")
+        out: dict[str, Any] = {"status": "sent", "to": names, "folders": sent.written, "text": sent.text}
+        if sent.failed:
+            out["failed"] = sent.failed
+        return out
 
     # -- skills ------------------------------------------------------------
 
