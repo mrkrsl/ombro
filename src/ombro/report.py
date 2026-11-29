@@ -72,6 +72,7 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
     tainted: list[str] = []
     skill_events: list[dict[str, Any]] = []
     skill_reads: list[dict[str, Any]] = []
+    circle_events: list[dict[str, Any]] = []
     browsed: dict[str, list[dict[str, Any]]] = {"opened": [], "typed": [], "held": []}
     for ev in events:
         action = ev.get("action")
@@ -111,6 +112,8 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
             skill_events.append(ev)
         elif action == "skill_read":
             skill_reads.append(ev)
+        elif action == "circle" and ev.get("outcome") == "suggested":
+            circle_events.append(ev)
         elif action == "staged":
             outward["staged"].append(ev)
         elif action == "staged_duplicate":
@@ -215,6 +218,7 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
         "notes": notes,
         "skills": skill_events,
         "skill_reads": skill_reads,
+        "circle": circle_events,
         "outward": outward,
         "outward_setting": meta.get("outward") or {},
         "code_runs": code_runs,
@@ -633,6 +637,8 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         out += [f"- {d['name']} ({d['role']}): {_line(d['inline'], 300)}" for d in f["inline_notes"]]
     out.append("")
 
+    if f.get("circle"):
+        out += ["## Your circle", "", *circle_lines(f), ""]
     out += ["## Outward actions", "", *outbox_lines(f), ""]
     if f.get("code_runs"):
         out += ["## Code", "", *code_lines(f), ""]
@@ -978,6 +984,16 @@ def skill_lines(f: dict[str, Any]) -> list[str]:
                 lines.append(f"  - Roles named that this job does not have: {', '.join(ev['unknown_roles'])}")
         else:
             lines.append(f"No skill proposed: {_line(ev.get('note', ''), 300)}")
+    return lines
+
+
+def circle_lines(f: dict[str, Any]) -> list[str]:
+    """The one line on what may be worth passing on: nothing was sent."""
+    lines = []
+    for ev in f.get("circle") or []:
+        who = ", ".join(ev.get("names") or ev.get("to") or [])
+        lines.append(f"{who} may want to know: {_line(ev.get('text', ''), 600)}")
+        lines.append(f"Why: {_line(ev.get('why', ''), 200)}. Nothing was sent; ask Ombro in any chat to tell them.")
     return lines
 
 

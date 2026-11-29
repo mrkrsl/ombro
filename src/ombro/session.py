@@ -380,6 +380,7 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
     if plan:
         kind = plan["kind"]
         again_text, offers = again_offer(job_id, plan)
+    pass_on_text, pass_on = pass_on_offer(job_id, job_dir)
     return JobEnded(
         job_id,
         name,
@@ -393,7 +394,25 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         again=kind,
         again_text=again_text,
         offers=offers,
+        pass_on_text=pass_on_text,
+        pass_on=pass_on,
     )
+
+
+def pass_on_offer(job_id: str, job_dir: Path) -> tuple[str, list[JobOffer]]:
+    """What the job's Lead thought someone in your circle may want to know, and the buttons that
+    answer it, or ("", []). Offered once, in the chat the job was started from; nothing is sent here."""
+    try:
+        s = jobs.read_job(job_dir)[0].get("circle_suggestion")
+    except (OSError, mdfile.FrontMatterError):
+        return "", []
+    if not isinstance(s, dict) or s.get("answered") or not s.get("names") or not s.get("text"):
+        return "", []
+    names = list(s["names"])
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    first = names[0].split()[0] if len(names) == 1 else "them"
+    text = f"{who} may want to know this: “{s['text']}” Shall I tell {'them' if len(names) > 1 else first}?"
+    return text, [JobOffer(f"Tell {first}", f"/pass-on {job_id}"), JobOffer("Not now", f"/pass-on {job_id} no")]
 
 
 class JobWatcher:

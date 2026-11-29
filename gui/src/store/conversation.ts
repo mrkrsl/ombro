@@ -110,6 +110,10 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       const again: Line[] = e.offers?.length
         ? [{ key: `${key}-again`, kind: "again", text: e.again_text ?? "", offers: e.offers }]
         : [];
+      // Something in it someone in your circle may want to know: offered once, with Tell / Not now.
+      const passOn: Line[] = e.pass_on?.length
+        ? [{ key: `${key}-pass-on`, kind: "again", text: e.pass_on_text ?? "", offers: e.pass_on }]
+        : [];
       const said: Line[] =
         e.status === "completed" && !waiting
           ? []
@@ -118,6 +122,7 @@ function eventLines(e: CoreEvent, key: string): Line[] {
         ...said,
         { key: `${key}-report`, kind: "livereport", jobId: e.job_id },
         ...again,
+        ...passOn,
       ];
     }
     case "open_page":
@@ -229,8 +234,8 @@ export function greeting(name: string, now = new Date()): string {
 /** How Ombro works, in the Lead's words: the first chat says it (set-up says it too). */
 export const HOW_IT_WORKS =
   "Most of what I do happens while you're away: you brief me, the crew works in the background, and I report " +
-  "back. When you'd rather watch, we can do it live instead: the crew works here in the chat, and I'll check " +
-  "with you as we go. Tell me what you want done, and I'll ask which you'd like.";
+  "back. Quick things I do here in the chat, or ask one of the crew while we talk. Tell me what you want " +
+  "done, and when it's bigger work I'll offer to brief it.";
 
 /** The opening line, with how Ombro works on the very first chat. */
 export function opening(name: string, first: boolean, now = new Date()): string {

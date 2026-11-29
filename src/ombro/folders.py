@@ -270,6 +270,14 @@ def add(home: Home, path: str | Path, name: str, access: str) -> Grant:
     if not NAME.match(name):
         raise FolderError(f"the name {name!r} must use lower-case letters, digits, - and _ (up to 31)")
     real = check_place(path, home)
+    from ombro import circle
+
+    taken = circle.overlaps_circle(home, real)
+    if taken:
+        raise FolderError(
+            f"{display_path(real)} overlaps the circle folder {taken!r}. Every job may read a shared folder, "
+            "so it must be apart from your circle's folders"
+        )
     grants, declined = load(home)
     existing = find(grants, real)
     if existing and existing.name != name:

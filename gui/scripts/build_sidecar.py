@@ -87,6 +87,9 @@ def main() -> int:
         "textual",
         "--collect-data",
         "textual",
+        # PyNaCl (Your circle's signing) loads cffi's compiled backend by name, which analysis misses.
+        "--hidden-import",
+        "_cffi_backend",
     ]
     identity = os.environ.get("APPLE_SIGNING_IDENTITY")
     if sys.platform == "darwin" and identity:

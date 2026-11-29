@@ -119,6 +119,8 @@ SKILL_DEFAULTS: dict[str, Any] = {
     "skill_max_chars": 10_000,
     "skill_proposals_waiting": 10,
 }
+# Your circle: the most of what people in it said that Ombro is given, in characters.
+CIRCLE_DEFAULTS: dict[str, Any] = {"circle_updates_max_chars": 3_000}
 CODE_DEFAULT_CALLS = 10  # code.job's max_calls when neither limits.md nor tools.md sets one
 # A bigger allowance gives more calls to the tools a research job leans on
 # (a generous job ran out of searches, fetches and code runs). Values set by hand still win.
@@ -228,6 +230,7 @@ class Limits:
     code_output_chars: int = 30_000
     code_max_total: int = 2 * 1024**3  # all the files in workspace/ and scratch/ together
     skills_list_chars: int = 4_000
+    circle_updates_max_chars: int = 3_000
     skill_read_chars: int = 20_000
     skill_max_chars: int = 10_000
     skill_proposals_waiting: int = 10
@@ -244,6 +247,7 @@ class Limits:
             **SCHEDULE_DEFAULTS,
             **CODE_DEFAULTS,
             **SKILL_DEFAULTS,
+            **CIRCLE_DEFAULTS,
             **{k: v for k, v in _renamed(d).items() if k not in RETIRED_LIMITS},
         }
         unknown = set(d) - known
@@ -317,6 +321,7 @@ class Limits:
             ),
             code_max_total=pos_num("code_max_total", parse_size(d["code_max_total"]), integer=True),
             **{k: pos_num(k, d[k], integer=True) for k in SKILL_DEFAULTS},
+            **{k: pos_num(k, d[k], integer=True) for k in CIRCLE_DEFAULTS},
         )
 
     def to_dict(self) -> dict[str, Any]:

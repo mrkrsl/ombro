@@ -110,6 +110,14 @@ class CountsMessage(TypedDict):
     crews_ready: int
 
 
+class CircleChangedMessage(TypedDict):
+    """Something arrived in your circle's folders (an update, someone new, a key that changed), or
+    you changed your circle: the quiet line and the Your circle page fetch it again."""
+
+    type: Literal["circle_changed"]
+    new: int  # updates arrived since you last looked
+
+
 ServerMessage = (
     EventMessage
     | QuestionMessage
@@ -119,6 +127,7 @@ ServerMessage = (
     | ChatSavedMessage
     | JobMessage
     | CountsMessage
+    | CircleChangedMessage
 )
 
 
@@ -208,3 +217,7 @@ class Api(TypedDict):
     browser: vt.BrowserView
     models: vt.ModelList
     since_last: vt.SinceLast
+    circle: vt.CircleView
+    circle_update: vt.CircleUpdate
+    circle_route: vt.CircleRoute
+    circle_sent: vt.CircleSent

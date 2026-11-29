@@ -32,7 +32,8 @@ export type ServerMessage =
   | SessionMessage
   | ChatSavedMessage
   | JobMessage
-  | CountsMessage;
+  | CountsMessage
+  | CircleChangedMessage;
 
 export interface OmbroApi {
   api: Api;
@@ -69,6 +70,10 @@ export interface Api {
   browser: BrowserView;
   chat: ChatRow;
   chat_detail: ChatDetail;
+  circle: CircleView;
+  circle_route: CircleRoute;
+  circle_sent: CircleSent;
+  circle_update: CircleUpdate;
   command: CommandView;
   crews: Crews;
   folders: FolderList;
@@ -92,7 +97,8 @@ export interface Api {
     | SessionMessage
     | ChatSavedMessage
     | JobMessage
-    | CountsMessage;
+    | CountsMessage
+    | CircleChangedMessage;
   session: SessionView;
   since_last: SinceLast;
   spec: SpecRow;
@@ -230,6 +236,95 @@ export interface ChatDetail {
 export interface ChatTurn {
   text: string;
   who: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleView".
+ */
+export interface CircleView {
+  folders: CircleFolder[];
+  me: CircleMe;
+  new: number;
+  people: CirclePerson[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleFolder".
+ */
+export interface CircleFolder {
+  members: CircleMember[];
+  name: string;
+  path: string;
+  reachable: boolean;
+  refused: {
+    [k: string]: number;
+  };
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleMember".
+ */
+export interface CircleMember {
+  fingerprint: string;
+  id: string;
+  key_changed: boolean;
+  name: string;
+  state: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleMe".
+ */
+export interface CircleMe {
+  fingerprint?: string;
+  id?: string;
+  key?: string;
+  name?: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CirclePerson".
+ */
+export interface CirclePerson {
+  about: string;
+  fingerprint: string;
+  folders: string[];
+  id: string;
+  name: string;
+  new: number;
+  state: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleRoute".
+ */
+export interface CircleRoute {
+  also: string;
+  folders: string[];
+  to: string[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleSent".
+ */
+export interface CircleSent {
+  failed: {
+    [k: string]: string;
+  };
+  id: string;
+  written: string[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleUpdate".
+ */
+export interface CircleUpdate {
+  id: string;
+  muted: boolean;
+  name: string;
+  sent: string;
+  source: string | null;
+  text: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -820,6 +915,8 @@ export interface JobEnded {
   limit_hit?: string | null;
   name: string;
   offers?: JobOffer[];
+  pass_on?: JobOffer[];
+  pass_on_text?: string;
   status: string;
   summary?: string;
   text: string;
@@ -1009,6 +1106,17 @@ export interface CountsMessage {
   type: "counts";
   unseen: number;
   waiting: number;
+}
+/**
+ * Something arrived in your circle's folders (an update, someone new, a key that changed), or
+ * you changed your circle: the quiet line and the Your circle page fetch it again.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CircleChangedMessage".
+ */
+export interface CircleChangedMessage {
+  new: number;
+  type: "circle_changed";
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema

@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import contract, folders, material, mdfile, memory, outbox, outward, prompts, report, jobs
+from ombro import contract, folders, keys, material, mdfile, memory, outbox, outward, prompts, report, jobs
 from ombro import skills as skills_mod
 from ombro import journal as journal_mod
 from ombro import carry as carry_mod
@@ -581,6 +581,12 @@ class Engine:
             self.journal.write(
                 "harness", "skills", f"the skill step failed: {type(e).__name__}: {e}", outcome="skipped"
             )
+        try:
+            self._circle_step(status)
+        except Exception as e:  # never leave a job without a report
+            self.journal.write(
+                "harness", "circle", f"the circle step failed: {type(e).__name__}: {e}", outcome="skipped"
+            )
         self._report(status)
         jobs.update_job(
             self.job_dir,
@@ -718,6 +724,10 @@ class Engine:
             + prompts.LEAD_READ_TOOLS
             + ([prompts.SKILLS_READ_TOOL] if skills_mod.library(self.home) else [])
         )
+        heard = self._circle_context()
+        if heard:  # the user's circle, only when they have one: what people said, as information
+            messages[0]["content"] += prompts._section("Your circle", prompts.LEAD_CIRCLE_RULES + "\n" + heard)
+            lead_tools = lead_tools + [prompts.CIRCLE_SEARCH_TOOL]
         idle = 0
         while not self.finished:
             reply = self._model_call(self.lead, messages, lead_tools)
@@ -744,21 +754,17 @@ class Engine:
                 if tc.name == "brief" and isinstance(out, dict):
                     out = {**out, "job_so_far": self._so_far()}
                 src = None
-                if tc.name in ("brief", "memory__search", "workspace__read") and not (
+                if tc.name in ("brief", "memory__search", "workspace__read", "circle__search") and not (
                     isinstance(out, dict) and set(out) == {"error"}
                 ):
                     who = (tc.arguments or {}).get("role") if isinstance(tc.arguments, dict) else None
                     src = (
                         f"the result {who} returned"
                         if tc.name == "brief" and who
-                        else material.source(
-                            "workspace.read" if tc.name == "workspace__read" else "memory.search", tc.arguments
-                        )
+                        else material.source(_lead_source(tc.name), tc.arguments)
                     )
                     self._flag("lead", src, out)
-                    if tc.name != "brief" and carry_mod.is_private(
-                        "workspace.read" if tc.name == "workspace__read" else "memory.search", args=tc.arguments
-                    ):
+                    if tc.name != "brief" and carry_mod.is_private(_lead_source(tc.name), args=tc.arguments):
                         self.carry.saw(src, out)  # the Lead may pass it on in a brief
                 messages.append(_tool_message(tc.id, out, src))
 
@@ -779,14 +785,28 @@ class Engine:
             )
         return line
 
+    def _circle_context(self) -> str:
+        """What people in the user's circle said, read once at the job's start (after a scan), or ""."""
+        from ombro import circle
+
+        if not circle.active(self.home):
+            return ""
+        try:
+            circle.scan(self.home)
+        except (OSError, circle.CircleError) as e:
+            self.journal.write("harness", "note", f"your circle's folders couldn't all be read: {e}")
+        self._circle_on = True
+        return circle.context(self.home, self.limits.circle_updates_max_chars)
+
     def _lead_tool(self, tc) -> dict[str, Any]:
         searching = tc.name == "memory__search"
         reading = tc.name == "skills__read"
-        name = "memory.search" if searching else "skills.read" if reading else tc.name
+        hearing = tc.name == "circle__search" and getattr(self, "_circle_on", False)
+        name = "memory.search" if searching else "skills.read" if reading else "circle.search" if hearing else tc.name
         try:
             # Ombro's own tools are bounded by max_rounds; memory.search has a per-job cap.
             self.gate.check_tool_call(
-                "lead", name, _canonical(tc.arguments, tc.raw_arguments), capped=searching or reading
+                "lead", name, _canonical(tc.arguments, tc.raw_arguments), capped=searching or reading or hearing
             )
         except ToolRefused as e:
             self.journal.write("lead", "tool_refused", f"{tc.name}: {e.detail}", limit=e.limit)
@@ -798,6 +818,13 @@ class Engine:
             return {"error": "the arguments were not a JSON object"}
         if searching:
             return self._search(tc.arguments)
+        if hearing:
+            from ombro import circle
+
+            query = str(tc.arguments.get("query") or "")
+            out = circle.search(self.home, query)
+            self.journal.write("lead", "circle_search", f"{_short(query, 100)}: {len(out['results'])} found")
+            return out
         if reading:
             return self._lead_read_skill(tc.arguments)
         if tc.name in ("workspace__read", "workspace__list", "workspace__edit"):
@@ -1736,6 +1763,87 @@ class Engine:
             )
         return {"ok": True, "staged": action.ref, **({"note": "already staged"} if duplicate else {})}
 
+    # -- your circle -------------------------------------------------------
+
+    CIRCLE_MAX_OUTPUT = 800
+
+    def _circle_step(self, status: str) -> None:
+        """One small Lead call: is anything in this job worth passing on to someone in the user's circle?
+        Never sends. A suggestion goes in the report (one line) and the job's record, and the chat the
+        job was started from offers it once. Skipped with no circle, a failed job, offers paused, or too
+        little of the token limit left."""
+        from ombro import circle
+
+        def record(outcome: str, note: str, **extra: Any) -> None:
+            self.journal.write(
+                "lead" if outcome in ("suggested", "none") else "harness",
+                "circle",
+                note,
+                outcome=outcome,
+                **extra,
+            )
+
+        listing = circle.people_listing(self.home) if circle.active(self.home) else ""
+        if not listing:
+            return  # no circle, or nobody accepted: nothing to consider and nothing to say
+        if status == "failed":
+            return record("skipped", "the job failed, so nothing from it was considered for your circle")
+        if circle.paused(self.home):
+            return record("skipped", "you said no to the last three offers, so none are made this week")
+        if self.lead is None or self.lead.model not in self.models:
+            return record("skipped", "the Lead could not be loaded")
+        self.gate.enter_report_phase("circle")
+        facts = report.gather_facts(self.home, self.job_dir, status)
+        messages: list[dict] = [
+            {"role": "system", "content": prompts.circle_suggest_system(self.lead, self.today)},
+            {
+                "role": "user",
+                "content": prompts.circle_suggest_input(
+                    listing, circle.declined_text(self.home), report.narrative_input(facts)
+                ),
+            },
+        ]
+        report_worst = (
+            estimate_tokens([{"role": "user", "content": report.narrative_input(facts)}])
+            + 2_000
+            + self.limits.report_max_output_tokens
+        )
+        worst = estimate_tokens(messages, prompts.CIRCLE_SUGGEST_TOOLS) + self.CIRCLE_MAX_OUTPUT
+        if (
+            self.limits.max_tokens is not None
+            and self.gate.usage.counted_tokens + worst + report_worst > self.limits.max_tokens
+        ):
+            return record(
+                "skipped", "not enough of the token limit was left to consider your circle and still write the report"
+            )
+        try:
+            reply = self._model_call(
+                self.lead, messages, prompts.CIRCLE_SUGGEST_TOOLS, max_output=self.CIRCLE_MAX_OUTPUT, thinking_off=True
+            )
+        except (LimitReached, ModelError) as e:
+            return record("skipped", f"the circle call could not be made: {e}")
+        except KeyboardInterrupt:
+            return record("skipped", "the circle call was interrupted")
+        tc = reply.tool_calls[0] if reply.tool_calls else None
+        if tc is None or tc.name != "circle__suggest" or not isinstance(tc.arguments, dict):
+            why = str((tc.arguments or {}).get("reason") or "") if tc and isinstance(tc.arguments, dict) else ""
+            return record("none", _short(why or "nothing worth passing on", 300))
+        args = tc.arguments
+        kind, why = str(args.get("kind") or ""), " ".join(str(args.get("why") or "").split())
+        to = [str(t) for t in (args.get("to") or []) if str(t).strip()] if isinstance(args.get("to"), list) else []
+        text, _ = keys.scrub(self.home, circle.normal_body(str(args.get("text") or "")))
+        problem = circle.body_problem(text)
+        if kind not in circle.KINDS or not why or problem:
+            return record("none", f"the suggestion was left out: {problem or 'it had no proper kind or why'}")
+        try:
+            r = circle.route(self.home, to)
+        except circle.CircleError as e:
+            return record("none", f"the suggestion was left out: {e}")
+        names = [p.name for p in r.to]
+        suggestion = {"to": [p.id for p in r.to], "names": names, "text": text, "kind": kind, "why": why}
+        jobs.update_job(self.job_dir, circle_suggestion=suggestion)
+        record("suggested", f"{', '.join(names)} may want to know: {_short(text, 200)}", **suggestion)
+
     # -- report ------------------------------------------------------------
 
     def _report(self, status: str) -> None:
@@ -1770,3 +1878,8 @@ class Engine:
         facts = report.gather_facts(self.home, self.job_dir, status)
         path = report.write(self.job_dir, report.render(facts, narrative, note))
         self.journal.write("lead" if narrative else "harness", "report_written", str(path))
+
+
+def _lead_source(name: str) -> str:
+    """The internal name of a Lead tool whose result is material."""
+    return {"workspace__read": "workspace.read", "circle__search": "circle.search"}.get(name, "memory.search")

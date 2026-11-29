@@ -47,6 +47,18 @@
         "chat_detail": {
           "$ref": "#/$defs/ChatDetail"
         },
+        "circle": {
+          "$ref": "#/$defs/CircleView"
+        },
+        "circle_route": {
+          "$ref": "#/$defs/CircleRoute"
+        },
+        "circle_sent": {
+          "$ref": "#/$defs/CircleSent"
+        },
+        "circle_update": {
+          "$ref": "#/$defs/CircleUpdate"
+        },
         "command": {
           "$ref": "#/$defs/CommandView"
         },
@@ -117,6 +129,9 @@
             },
             {
               "$ref": "#/$defs/CountsMessage"
+            },
+            {
+              "$ref": "#/$defs/CircleChangedMessage"
             }
           ]
         },
@@ -168,7 +183,11 @@
         "tools",
         "browser",
         "models",
-        "since_last"
+        "since_last",
+        "circle",
+        "circle_update",
+        "circle_route",
+        "circle_sent"
       ],
       "title": "Api",
       "type": "object"
@@ -774,6 +793,264 @@
         "text"
       ],
       "title": "ChatTurn",
+      "type": "object"
+    },
+    "CircleChangedMessage": {
+      "description": "Something arrived in your circle's folders (an update, someone new, a key that changed), or\nyou changed your circle: the quiet line and the Your circle page fetch it again.",
+      "properties": {
+        "new": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "circle_changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "new"
+      ],
+      "title": "CircleChangedMessage",
+      "type": "object"
+    },
+    "CircleFolder": {
+      "properties": {
+        "members": {
+          "items": {
+            "$ref": "#/$defs/CircleMember"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "refused": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "reachable",
+        "members",
+        "refused"
+      ],
+      "title": "CircleFolder",
+      "type": "object"
+    },
+    "CircleMe": {
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "title": "CircleMe",
+      "type": "object"
+    },
+    "CircleMember": {
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key_changed": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state",
+        "key_changed",
+        "fingerprint"
+      ],
+      "title": "CircleMember",
+      "type": "object"
+    },
+    "CirclePerson": {
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "folders": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "new": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "folders",
+        "state",
+        "about",
+        "fingerprint",
+        "new"
+      ],
+      "title": "CirclePerson",
+      "type": "object"
+    },
+    "CircleRoute": {
+      "properties": {
+        "also": {
+          "type": "string"
+        },
+        "folders": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "folders",
+        "to",
+        "also"
+      ],
+      "title": "CircleRoute",
+      "type": "object"
+    },
+    "CircleSent": {
+      "properties": {
+        "failed": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "written": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "written",
+        "failed"
+      ],
+      "title": "CircleSent",
+      "type": "object"
+    },
+    "CircleUpdate": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sent": {
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "text",
+        "source",
+        "muted",
+        "name"
+      ],
+      "title": "CircleUpdate",
+      "type": "object"
+    },
+    "CircleView": {
+      "properties": {
+        "folders": {
+          "items": {
+            "$ref": "#/$defs/CircleFolder"
+          },
+          "type": "array"
+        },
+        "me": {
+          "$ref": "#/$defs/CircleMe"
+        },
+        "new": {
+          "type": "integer"
+        },
+        "people": {
+          "items": {
+            "$ref": "#/$defs/CirclePerson"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "me",
+        "folders",
+        "people",
+        "new"
+      ],
+      "title": "CircleView",
       "type": "object"
     },
     "CommandView": {
@@ -1629,6 +1906,16 @@
             "$ref": "#/$defs/JobOffer"
           },
           "type": "array"
+        },
+        "pass_on": {
+          "items": {
+            "$ref": "#/$defs/JobOffer"
+          },
+          "type": "array"
+        },
+        "pass_on_text": {
+          "default": "",
+          "type": "string"
         },
         "status": {
           "type": "string"
@@ -3309,6 +3596,9 @@
         },
         {
           "$ref": "#/$defs/CountsMessage"
+        },
+        {
+          "$ref": "#/$defs/CircleChangedMessage"
         }
       ],
       "title": "ServerMessage"

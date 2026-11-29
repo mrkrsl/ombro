@@ -1347,6 +1347,12 @@ def cmd_folders(args) -> int:
     return run(args)
 
 
+def cmd_circle(args) -> int:
+    from ombro.circle_cmd import cmd_circle as run
+
+    return run(args)
+
+
 def cmd_serve(args) -> int:
     from ombro.serve import dispatch
 
@@ -1794,6 +1800,42 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="do not ask (add): read unless --access write")
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_folders)
+
+    s = sub.add_parser(
+        "circle",
+        help="your circle: folders you share with other Ombros, sending an update, and what has arrived",
+        description=(
+            "With no action, shows your folders, people and fingerprint. Actions: add FOLDER [--name N], "
+            'leave NAME, accept|ignore|mute|unmute FOLDER WHO, about WHO "what they care about", '
+            'send --to WHO[,WHO] "text", updates [--all], forget ID, check.'
+        ),
+    )
+    s.add_argument(
+        "action",
+        nargs="?",
+        choices=[
+            "show",
+            "add",
+            "leave",
+            "accept",
+            "ignore",
+            "mute",
+            "unmute",
+            "about",
+            "send",
+            "updates",
+            "forget",
+            "check",
+        ],
+    )
+    s.add_argument("rest", nargs="*", help="what the action needs: a folder, a name, the text")
+    s.add_argument("--name", help="for add: the folder's name in your circle")
+    s.add_argument("--your-name", help="for add: your name, if Ombro doesn't know it yet")
+    s.add_argument("--to", help="for send: who it's for, by name, comma-separated")
+    s.add_argument("--yes", action="store_true", help="for send: don't ask")
+    s.add_argument("--all", action="store_true", help="for updates: every one, not the latest 20")
+    s.add_argument("--json", action="store_true", help="for show and updates: print JSON, for interfaces")
+    s.set_defaults(func=cmd_circle)
 
     s = sub.add_parser("tick", help="start due scheduled jobs (called each minute by the system scheduler)")
     s.add_argument("--dry-run", action="store_true", help="show what would start or be noted, and change nothing")

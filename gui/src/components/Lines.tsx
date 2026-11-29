@@ -210,7 +210,7 @@ function Consulting({ id, who, why, status }: { id: string; who: string; why: st
   );
 }
 
-/** The Lead's offer to restart or resume a job that didn't finish: a button sends the command, once. */
+/** The Lead's offer after a job (restart or resume one that didn't finish, or pass something on to your circle): a button sends the command, once. */
 function AgainOffer({ text, offers }: { text: string; offers: JobOffer[] }) {
   const send = useStore((s) => s.send);
   const [chosen, setChosen] = useState("");
