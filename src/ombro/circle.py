@@ -928,7 +928,9 @@ def route(home: Home, to: list[str]) -> Route:
     1. A folder whose members are exactly the people named.
     2. Otherwise the fewest folders that reach everyone named, preferring those that reach
        nobody else. Everyone with a hello.md in a folder counts as reached, whatever their state,
-       since they can read it."""
+       since they can read it. The folders are looked in first, so someone who joined since the last
+       look is counted: "who else sees this" is never out of date."""
+    scan(home)
     circle = load(home)
     wanted: list[Person] = []
     unknown = []

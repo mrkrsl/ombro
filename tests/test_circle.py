@@ -512,3 +512,15 @@ def test_a_home_folder_reached_through_a_symlink_still_scans(tmp_path, monkeypat
     join(tmp_path / "linked-user" / "Dropbox" / "Pair", "pair", mark, bob)
     circle.send(bob, ["mark"], "Through the link.")
     assert [u["text"] for u in circle.scan(mark).arrived] == ["Through the link."]
+
+
+def test_someone_who_joined_since_the_last_look_is_counted_in_the_warning(mark, bob, anne, box):
+    team = folder(box, "Team")
+    join(folder(box, "Mark and Bob"), "bob", mark, bob)
+    join(team, "team", mark, bob)
+    circle.add_folder(anne, team, "team")  # Anne joins; Mark's Ombro hasn't looked since
+    r = circle.route(mark, ["bob"])
+    assert r.folders == ["bob"] and r.also() == ""  # the folder with only Bob, not the team one
+    circle.leave(mark, "bob")
+    r = circle.route(mark, ["bob"])
+    assert r.folders == ["team"] and r.extra == {"team": ["Anne Lee"]}
