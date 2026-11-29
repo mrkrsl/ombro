@@ -341,7 +341,7 @@ export function Circle() {
       <section className="settings-section">
         <h2>Shared folders for updates</h2>
         <p className="lede circle-hint">
-          Folders on services like Google Drive and Dropbox, where each Ombro in your circle leaves its updates. Make a
+          Folders live on services like Google Drive and Dropbox, where each Ombro in your circle leaves its updates. Make a
           folder, share it with the people you want to keep in the loop, then add it here. Everyone on a folder sees
           what's sent to it, and an update can't be recalled.{" "}
           <a href="#" onClick={(e) => { e.preventDefault(); void openLink(DOCS); }}>How it works</a>
