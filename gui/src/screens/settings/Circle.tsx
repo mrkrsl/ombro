@@ -1,14 +1,16 @@
 // Settings › Your circle: the people your Ombro keeps up to date, and who keep you up to date,
-// through folders you both sync. Your Ombro (name and fingerprint), People (what each cares about,
-// Mute, what's new), Folders (members to accept, Leave), Add a folder, What arrived (Forget), any
-// refused files, and a banner to tell others about Ombro. Nothing here sends on its own: an update
-// goes from chat, where you say yes.
+// through folders you both sync. Your Ombro (name and fingerprint), a note to send people so they get
+// Ombro too, People in your circle (what each cares about, Mute), Folders for updates (members to
+// accept, Leave, ignored files, Add a folder), and What arrived (Forget). Updates are ambient: a
+// signed one from someone you accepted is simply kept, with no notice; the only yes is accepting
+// someone. Nothing here sends: an update goes from chat, where you say yes.
 
 import { Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { inTauri } from "../../api/serve";
 import type { CircleFolder, CirclePerson, CircleUpdate } from "../../api/types";
 import { sentWhen } from "../../store/circle";
+import { openLink } from "../../platform";
 import { useStore } from "../../store/store";
 import { Field, Item, Problem, shortPath, useAction, useView } from "./common";
 
@@ -18,6 +20,8 @@ const STATE: Record<string, string> = {
   ignored: "Ignored",
   muted: "Muted",
 };
+
+const DOCS = "https://ombro.app/docs/features/ombro-to-ombro/";
 
 const INVITE =
   "I've been using Ombro, an AI assistant that runs on your own computer. If you use it too, our Ombros can " +
@@ -32,10 +36,10 @@ async function pickFolder(): Promise<string | null> {
 function TellOthers() {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="notice-card circle-invite">
+    <div className="circle-invite">
       <p>The people you'd like in your circle need Ombro too. Copy a short note to send them.</p>
       <button
-        className="text-button strong"
+        className="text-button"
         onClick={async () => {
           await navigator.clipboard?.writeText(INVITE);
           setCopied(true);
@@ -60,7 +64,6 @@ function Person({ p, onChange }: { p: CirclePerson; onChange: () => Promise<void
         name={p.name}
         title={`Fingerprint: ${p.fingerprint}`}
         details={[
-          p.new ? <b>{p.new === 1 ? "1 new update" : `${p.new} new updates`}</b> : null,
           `On ${p.folders.join(", ")}`,
           p.state === "accepted" ? null : STATE[p.state] ?? p.state,
           <span className="muted">{p.fingerprint}</span>,
@@ -198,13 +201,7 @@ function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Pr
     if (picked) setPath(picked);
   }
   return (
-    <section className="settings-section">
-      <h2>Add a folder</h2>
-      <p className="field-hint">
-        Make a folder in Dropbox, Drive or similar, share it with the people you want to keep in the loop, then pick it
-        here. Everyone on a folder sees what you send to it.
-      </p>
-      <p className="field-hint">An update can't be recalled. Once someone's Ombro has it, they have it.</p>
+    <>
       {path === null ? (
         <div className="form-actions">
           <button className="primary" onClick={() => void start()}>
@@ -257,7 +254,7 @@ function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Pr
         </div>
       )}
       <Problem text={problem} />
-    </section>
+    </>
   );
 }
 
@@ -268,16 +265,12 @@ function Arrived({ version, onChange }: { version: number; onChange: () => Promi
   useEffect(() => {
     void reload();
   }, [version, reload]);
-  useEffect(() => {
-    // Seen now: the quiet line goes until something new arrives.
-    void run((api) => api.post("/circle/viewed")).then(() => useStore.getState().loadCircle());
-  }, [version, run]);
   const list = updates.data ?? [];
   if (list.length === 0) return null;
   return (
     <section className="settings-section">
       <h2>What arrived</h2>
-      <div className="rows">
+      <div className="rows spaced">
         {list.map((u) => (
           <div className="row-block" key={u.id}>
             <Item
@@ -318,15 +311,13 @@ export function Circle() {
   }, []);
   if (!circle) return <p className="muted">Loading…</p>;
   const me = circle.me;
-  const empty = circle.folders.length === 0;
   return (
     <>
       <h1 className="page-title">Your circle</h1>
       <p className="lede">
-        The people your Ombro keeps up to date, and who keep you up to date, through folders you both sync. Ombro
-        passes on short, signed updates, and only when you say yes in a chat.
+        The people your Ombro keeps up to date, and who keep you up to date, through folders you both sync. Updates
+        arrive quietly, and Ombro mentions them when they matter. It sends one only when you say yes in a chat.
       </p>
-      {empty && <TellOthers />}
       {me.fingerprint && (
         <section className="settings-section">
           <h2>Your Ombro</h2>
@@ -336,28 +327,34 @@ export function Circle() {
           <p className="field-hint">Read your fingerprint to the others so they can check the update came from you.</p>
         </section>
       )}
+      <TellOthers />
       {circle.people.length > 0 && (
         <section className="settings-section">
-          <h2>People</h2>
-          <div className="rows">
+          <h2>People in your circle</h2>
+          <div className="rows spaced">
             {circle.people.map((p) => (
               <Person key={p.id} p={p} onChange={reload} />
             ))}
           </div>
         </section>
       )}
-      {!empty && (
-        <section className="settings-section">
-          <h2>Folders</h2>
-          <div className="rows">
+      <section className="settings-section">
+        <h2>Folders for updates</h2>
+        <p className="field-hint circle-hint">
+          Folders on services like Google Drive and Dropbox, where each Ombro in your circle leaves its updates. Make a
+          folder, share it with the people you want to keep in the loop, then add it here. Everyone on a folder sees
+          what's sent to it, and an update can't be recalled.{" "}
+          <a href="#" onClick={(e) => { e.preventDefault(); void openLink(DOCS); }}>How it works</a>
+        </p>
+        {circle.folders.length > 0 && (
+          <div className="rows spaced">
             {circle.folders.map((f) => (
               <FolderBlock key={f.name} f={f} onChange={reload} />
             ))}
           </div>
-        </section>
-      )}
-      {!empty && <TellOthers />}
-      <AddFolder needName={!(me.name || name)} onAdded={reload} />
+        )}
+        <AddFolder needName={!(me.name || name)} onAdded={reload} />
+      </section>
       <Arrived version={version} onChange={reload} />
     </>
   );

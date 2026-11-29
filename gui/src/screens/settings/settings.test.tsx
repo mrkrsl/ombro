@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "../../api/serve";
 import type { CircleView, Crews as CrewsView, FolderList, ModelList, Preferences, ServerRow, ToolList } from "../../api/types";
-import { quietLine, sentWhen } from "../../store/circle";
+import { sentWhen } from "../../store/circle";
 import { screenFor, useStore } from "../../store/store";
 import { crewName } from "./Crews";
 import { Settings } from "./Settings";
@@ -775,12 +775,14 @@ describe("Settings › Your circle", () => {
   it("shows you, the people, the folders, what arrived and what was refused", async () => {
     render(<Settings />);
     expect(await screen.findByText("river-amber-seven")).toBeInTheDocument();
-    expect(screen.getByText("2 new updates")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Your Ombro", "People in your circle", "Folders for updates", "What arrived"]);
+    expect(screen.queryByText(/new update/)).not.toBeInTheDocument(); // updates are ambient: no counts
     expect(screen.getByLabelText("What Bob Smith cares about")).toHaveValue("Finance");
     expect(await screen.findByText("The deck is final.")).toBeInTheDocument();
     expect(screen.getByText(/2 files in marketing were ignored: not signed\./)).toBeInTheDocument();
-    expect(screen.getByText(/An update can't be recalled/)).toBeInTheDocument();
-    await waitFor(() => expect(calls.some(([m, p]) => m === "POST" && p === "/circle/viewed")).toBe(true));
+    expect(screen.getByText(/an update can't be recalled/)).toBeInTheDocument();
+    expect(calls.some(([, p]) => p === "/circle/viewed")).toBe(false);
   });
 
   it("accepts someone waiting, saves what a person cares about, and forgets an update", async () => {
@@ -796,21 +798,28 @@ describe("Settings › Your circle", () => {
     expect(calls.some(([m, p]) => m === "DELETE" && p === "/circle/updates/u1")).toBe(true);
   });
 
-  it("offers a note to copy, at the top while there are no folders", async () => {
+  it("offers a note to copy, once, just below your Ombro", async () => {
+    render(<Settings />);
+    const note = await screen.findByText(/need Ombro too/);
+    expect(screen.getAllByText(/need Ombro too/)).toHaveLength(1);
+    const yours = screen.getByRole("heading", { name: "Your Ombro" });
+    const people = screen.getByRole("heading", { name: "People in your circle" });
+    expect(yours.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(people) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers Add a folder even with no folders yet, under its explanation", async () => {
     const empty = { ...circleView, folders: [], people: [], new: 0 };
     replies["/circle"] = empty;
     useStore.setState({ circle: empty });
     render(<Settings />);
-    const lines = screen.getAllByText(/need Ombro too/);
-    expect(lines).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Folders for updates" })).toBeInTheDocument();
+    expect(screen.getByText(/where each Ombro in your circle leaves its updates/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a folder" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Add a folder" })).not.toBeInTheDocument();
   });
 
-  it("says what's new in a quiet line", () => {
-    expect(quietLine(circleView)).toBe("2 updates from Bob");
-    expect(quietLine({ ...circleView, new: 0 })).toBe("");
-    const two = { ...circleView, new: 3, people: circleView.people.map((p) => ({ ...p, new: 1 })) };
-    expect(quietLine(two)).toBe("3 updates from Bob and Anne");
+  it("says when an update was sent", () => {
     expect(sentWhen("2026-11-28T14:02:11Z", new Date("2026-11-29T10:00:00Z"))).toBe("yesterday");
   });
 });

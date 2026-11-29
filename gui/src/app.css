@@ -2466,17 +2466,37 @@ input[type="checkbox"]:not([role="switch"]) {
   margin: 0 0 12px;
   font-size: 13px;
 }
+/* The note to send people: the page's strongest panel, darkest in light mode and lightest in dark. */
 .circle-invite {
-  margin-bottom: 32px;
+  background: var(--strong);
+  color: var(--bg);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.quiet-line {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--muted, inherit);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.circle-invite p {
+  margin: 0;
+}
+.circle-invite .text-button {
+  color: var(--bg);
+  font-weight: 600;
+}
+/* Rows on Your circle stand apart by space alone, with no rule between them. */
+.rows.spaced .row-block + .row-block {
+  border-top: none;
+  margin-top: 18px;
+}
+.circle-hint {
+  margin: 0 0 18px;
+  max-width: 680px;
+}
+.circle-hint + .form-actions,
+.rows.spaced + .form-actions,
+.rows.spaced + .inline-form {
+  margin-top: 18px;
 }
