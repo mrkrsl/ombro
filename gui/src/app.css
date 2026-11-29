@@ -2131,6 +2131,11 @@ input[type="checkbox"]:not([role="switch"]) {
   margin: 10px 0 0;
 }
 
+/* Not an error: something to know, such as a server that needs updating for a page. */
+.problem.notice {
+  color: var(--notice);
+}
+
 .problem-inline {
   color: var(--error);
 }

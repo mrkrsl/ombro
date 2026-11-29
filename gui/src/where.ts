@@ -102,9 +102,10 @@ async function pairWithCode(port: number, code: string, kept: string): Promise<s
   return data.token;
 }
 
-/** A page this app has and the server doesn't yet: said instead of the server's bare "404". */
+/** A page this app has and the server doesn't yet: said instead of the server's bare "404", as a
+ * notice (not an error). */
 export function behind(version: string | undefined): string {
-  return `The server runs Ombro ${version || "(an older version)"}, which doesn't have this yet. Update Ombro on the server to use it.`;
+  return `The server runs Ombro ${version || "(an older version)"}, which doesn't have additional features that would appear here yet. Update Ombro on the server to use it.`;
 }
 
 export function tooOld(version: string | undefined): string {
