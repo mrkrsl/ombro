@@ -26,7 +26,7 @@ from xml.etree import ElementTree
 from ombro.home import Home
 
 MAX_BYTES = 25 * 1024 * 1024  # one attached file
-TEXT_CHARS = 40_000  # of one file's text, in the message to the Lead
+TEXT_CHARS = 40_000  # of one file's text, in the message to Ombro
 INPUTS = "inputs"  # in a job's workspace
 
 TEXT_SUFFIXES = {
@@ -262,7 +262,7 @@ def plain_text(path: Path) -> str | None:
 
 
 def read(path: Path, limit: int = TEXT_CHARS) -> Read:
-    """The text of an attached file, for the Lead, cut at `limit` characters."""
+    """The text of an attached file, for Ombro, cut at `limit` characters."""
     kind = kind_of(path)
     try:
         if kind == "pdf":

@@ -121,7 +121,7 @@ def add_flow(home: Home, target: str, name: str | None, access: str | None, yes:
         try:
             go = ui.yes(
                 "write",
-                f"Let Ombro change files in {folders.display_path(real)}? Jobs can, and the Lead "
+                f"Let Ombro change files in {folders.display_path(real)}? Jobs can, and Ombro "
                 "can in chat once you say yes to each change.",
             )
         except (KeyboardInterrupt, EOFError):

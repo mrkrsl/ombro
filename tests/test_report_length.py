@@ -19,7 +19,7 @@ def test_a_reworded_lesson_is_counted_not_listed_twice():
     assert reworded == 1
     assert gone == ["- The fake directory is out of date."]
     lines = report.notes_lines({"outcome": "changed", "added": added, "removed": removed, "size": 900, "cap": 10_000})
-    assert lines[0].startswith('The Lead rewrote its part ("From jobs"): 1 new, 1 reworded, 1 removed.')
+    assert lines[0].startswith('Ombro rewrote its part ("From jobs"): 1 new, 1 reworded, 1 removed.')
     assert "Corroborate" not in "\n".join(lines)
 
 

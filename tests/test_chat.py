@@ -122,7 +122,7 @@ def test_chat_answers_about_a_past_job_from_every_crew(chat, job, home):
     search, read = chat.tool_replies()
     assert {r["job_id"] for r in search["results"]} == {teapots, podcast}
     assert "Copperkettle teapot works" in read["content"]
-    assert f"Lead: Run {teapots} found the Copperkettle teapot works." in chat.output
+    assert f"Ombro: Run {teapots} found the Copperkettle teapot works." in chat.output
     system = chat.client.calls[0]["messages"][0]["content"]
     assert "- the Default Crew (crew name `default` for tools, the default crew)" in system
     assert "- the Podcast Crew" in system
@@ -193,7 +193,7 @@ def test_the_lead_offers_a_brief_and_the_chat_becomes_its_starting_point(chat, h
     def brief_opening(messages, tools):
         opening = messages[1]["content"]
         assert "I want three invented teapot makers in Lowtown." in opening  # the user's own words
-        assert "The Lead's one-line summary in the chat, which the user accepted: Find three teapot makers" in opening
+        assert "Ombro's one-line summary in the chat, which the user accepted: Find three teapot makers" in opening
         assert tools[0]["function"]["name"] == "ask"  # the task interview, not chat
         return fake.call("propose", SPEC_ARGS)
 
@@ -218,7 +218,7 @@ def test_the_lead_offers_a_brief_and_the_chat_becomes_its_starting_point(chat, h
 def test_the_brief_knows_what_the_lead_read_in_the_chat(chat, home):
     def brief_opening(messages, tools):
         opening = messages[1]["content"]
-        assert "What you (the Lead) said and read in the chat" in opening
+        assert "What you (Ombro) said and read in the chat" in opening
         assert "You used memory__list" in opening  # what it looked at, and what came back
         assert "You said: The invented run stopped at its token limit." in opening
         return fake.call("propose", SPEC_ARGS)

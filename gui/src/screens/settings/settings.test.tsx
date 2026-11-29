@@ -376,7 +376,7 @@ describe("Settings › Crews", () => {
     expect(within(row).getByText("Model: local-model")).toBeInTheDocument();
     expect(screen.getByText("Model: invented-chat (the default)")).toBeInTheDocument();
     expect(screen.queryByText("The default crew.")).not.toBeInTheDocument(); // a crew's description isn't shown
-    expect(screen.queryByText(/Ombro Lead/)).not.toBeInTheDocument(); // the Lead isn't a crew member
+    expect(screen.queryByText("Ombro, the lead")).not.toBeInTheDocument(); // Ombro isn't a crew member
     await userEvent.click(screen.getByRole("button", { name: "Rename" }));
     const title = screen.getByLabelText("New title");
     await userEvent.clear(title);

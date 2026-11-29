@@ -664,7 +664,7 @@ export interface EventMessage {
   type: "event";
 }
 /**
- * The Lead's own words. `asks` is true when it is waiting for an answer.
+ * Ombro's own words. `asks` is true when it is waiting for an answer.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "LeadSaid".
@@ -699,7 +699,7 @@ export interface Note {
   type: "note";
 }
 /**
- * Something went wrong. Shown on its own, never mistaken for the Lead.
+ * Something went wrong. Shown on its own, never mistaken for Ombro.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "Failure".

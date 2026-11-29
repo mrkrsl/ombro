@@ -226,7 +226,7 @@ def test_role_interview_refuses_an_existing_name_and_the_lead(talk, home):
         [],
     )
     replies = talk.tool_replies()
-    assert "already exists" in replies[0] and "one Lead" in replies[1]
+    assert "already exists" in replies[0] and "one lead already" in replies[1]
     assert out.status == "failed"  # the script ran out; nothing was written
     assert not (home.roles_dir("default") / "fact-checker").exists()
 
@@ -299,7 +299,7 @@ def test_insufficient_brief_goes_back_to_the_user_first(talk, home):
         [fake.call("insufficient", {"gaps": ["What done looks like is not stated."]}), fake.call("propose", SPEC)],
         ["A file with three makers.", "a"],
     )
-    assert "The Lead says the brief has gaps" in talk.output
+    assert "Ombro says the brief has gaps" in talk.output
     assert "A file with three makers." in talk.tool_replies()[0]
     assert out.status == "confirmed"
 
@@ -488,7 +488,7 @@ def test_ask_shows_how_far_through_the_interview_is(talk, home):
         "●●●●○○  4 of 6 covered  ·  still to cover: what would be a waste, non-goals  ·  about halfway" in talk.output
     )
     # Two questions come as separate paragraphs after "Two questions:".
-    assert "Lead: Two questions:\n\nWhat would be a waste?\n\nWhat is not wanted?" in talk.output
+    assert "Ombro: Two questions:\n\nWhat would be a waste?\n\nWhat is not wanted?" in talk.output
     assert '"answer": "Anything outside Lowtown; prices."' in talk.tool_replies()[1]
     assert "usually a few questions" in talk.output
     assert "save it as 'teapot-survey'" in talk.answers.asked[-1]
@@ -546,7 +546,12 @@ def test_the_leads_character_is_built_in_and_cannot_be_edited_away(home):
     soul = load_lead(home, load_limits(home)).soul
     assert soul.startswith(LEAD_SOUL.strip()) and soul.endswith("With Ada, you report early.")
     soul_path.write_text(LEAD_SOUL + "\n## Working with Ada\n\nShort.\n")  # an older home's file
-    assert load_lead(home, load_limits(home)).soul.count("You are the Ombro Lead") == 1
+    assert load_lead(home, load_limits(home)).soul.count("You are Ombro:") == 1
+    from ombro.home import OLD_LEAD_SOULS
+
+    soul_path.write_text(OLD_LEAD_SOULS[0] + "\n## Working with Ada\n\nShort.\n")  # from before it was Ombro
+    soul = load_lead(home, load_limits(home)).soul
+    assert "Ombro Lead" not in soul and soul.count("You are Ombro:") == 1 and soul.endswith("Short.")
 
 
 def test_a_proposals_changes_carry_no_diff_headers(tmp_path):

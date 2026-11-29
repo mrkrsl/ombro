@@ -12,7 +12,7 @@ limits:
 The writer drafts two posts, each under 280 characters: one on the new
 compost bins, one on Saturday's open morning at 10am. The publisher then
 posts each one, exactly as drafted, to the `garden-news` channel. (The
-writer has no file tools, so the Lead passes the drafted text to the
+writer has no file tools, so Ombro passes the drafted text to the
 publisher in its brief.)
 
 Done looks like: two posts, staged for approval or posted, and listed in

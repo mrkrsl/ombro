@@ -121,7 +121,7 @@ def again_plan(meta: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def again_offer(job_id: str, plan: dict[str, Any]) -> tuple[str, list[JobOffer]]:
-    """The Lead's offer to carry on a job that didn't finish, and the buttons that answer it."""
+    """Ombro's offer to carry on a job that didn't finish, and the buttons that answer it."""
     kind, more = plan["kind"], plan.get("raise")
     if kind == "restart":
         text = f"{plan['why']} I can restart it on the same brief, keeping what's already done. " + (
@@ -500,7 +500,7 @@ class Session:
 
     def send_next(self, text: str, attached: list[Path] | None = None) -> None:
         """A message that set the open question aside (the interface raises SetAside from `ask`):
-        the chat turn under way finishes, then this goes to the Lead as an ordinary message."""
+        the chat turn under way finishes, then this goes to Ombro as an ordinary message."""
         self.queued.append((text, attached))
 
     def ensure_chat(self):
@@ -627,7 +627,7 @@ class Session:
             return None
 
     def undo_unanswered(self) -> None:
-        """After an interruption: a message the Lead never answered is taken back."""
+        """After an interruption: a message Ombro never answered is taken back."""
         chat = self.chat
         if chat is not None and chat.exchanges and chat.exchanges[-1][-1].get("role") == "user":
             chat.exchanges.pop()
@@ -652,12 +652,11 @@ def record_job_end_in_chat(home: Home, e: JobEnded) -> bool:
             continue
         if e.job_id not in [str(j) for j in meta.get("jobs") or []]:
             continue
-        line = (
-            f"**Ombro:** {e.text} ('{jobs.job_name(e.job_id)}', job {e.job_id}; its handover is "
-            f"jobs/{e.job_id}/report.md.)"
-            + (f" It can be {AGAIN_DONE[e.again]} with /{e.again} {e.job_id}." if e.again else "")
+        said = f"{e.text} ('{jobs.job_name(e.job_id)}', job {e.job_id}; its handover is jobs/{e.job_id}/report.md.)" + (
+            f" It can be {AGAIN_DONE[e.again]} with /{e.again} {e.job_id}." if e.again else ""
         )
-        if line in body:
+        line = f"**Note:** {said}"
+        if line in body or f"**Ombro:** {said}" in body:  # Ombro: as older chats have it
             return True
         mdfile.write(path, meta, body.rstrip("\n") + "\n\n" + line + "\n")
         return True

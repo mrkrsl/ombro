@@ -260,7 +260,7 @@ loop detection and tool calls. `ombro limits` shows what is in force, and
 To set one value by hand instead, add it here; it wins over the level:
 
 - max_tokens: total tokens for a job (`unlimited` for no cap).
-- max_rounds: how many times the Lead may brief a role in one job.
+- max_rounds: how many times Ombro may brief a role in one job.
 - job_timeout: wall-clock limit for a job, e.g. 90s, 30m, 2h.
 - interview_max_tokens: total tokens for one interview (set-up, role or brief).
 - interview_max_turns: how many answers an interview may take.
@@ -277,14 +277,14 @@ Always in force:
 - tool_max_calls: calls per tool per job. `default` applies to any tool not
   named; `max_calls` in tools.md sets one tool's cap.
 - report_max_output_tokens, report_timeout: bounds on the final report call
-  (and, separately, on the Lead's rewrite of notes.md just before it).
+  (and, separately, on Ombro's rewrite of notes.md just before it).
 
 Memory, in characters so they can be checked in a text editor:
 
 - memory_notes_max_chars: the cap on a crew's memory/notes.md, both parts
   together. A rewrite or a remember over the cap is refused.
 - memory_index_entries, memory_index_entry_chars: how many of the most
-  recent index.md entries a job's Lead is given, and how long each may be.
+  recent index.md entries Ombro is given in a job, and how long each may be.
 - memory_search_max_chars: the most text one memory.search returns.
 
 Chat:
@@ -293,7 +293,7 @@ Chat:
   in one step to about 60%: older files and reports read in it are cut to a
   note first, then middle turns are left out. The opening turns and the
   recent ones always stay (the transcript keeps everything).
-- chat_calls_per_message: model calls the Lead may make for one message.
+- chat_calls_per_message: model calls Ombro may make for one message.
   When they run out, it answers with what it has, and you can say carry on.
 - chat_tool_max_calls: calls per tool in one chat session.
 - fetch_max_query: the most characters web.fetch allows after ? in an
@@ -467,7 +467,7 @@ PREFERENCES_BODY = """\
 
 INSTRUCTIONS_BODY = """\
 <!--
-Who you are and how you like to work. The Lead is given this text as user
+Who you are and how you like to work. Ombro is given this text as user
 context. Comments like this one are not sent to the model.
 -->
 """
@@ -559,16 +559,35 @@ def set_crew_title(home: "Home", crew: str, title: str) -> None:
 
 LEAD_CONFIG = {
     "name": "lead",
-    "title": "Lead",
+    "title": "Ombro",
     "kind": "lead",
-    "description": "The one Lead, above every crew. Briefs the crews' roles, keeps the job to the spec and writes "
-    "the report.",
+    "description": "Ombro, the lead above every crew. Briefs the crews' roles, keeps the job to the spec and "
+    "writes the report.",
     "model": "default",
 }
 
-# The Lead's character is Ombro's own: it is built in, always first in the Lead's soul, and no file
-# can remove it. lead/soul.md holds only what is added to it: how the Lead works with this user.
+# Ombro's character: it is built in, always first in the lead's soul, and no file can remove it.
+# lead/soul.md holds only what is added to it: how Ombro works with this user.
 LEAD_SOUL = """\
+You are Ombro: the user's shadow at work, and the lead over their crews.
+You're always close by, warm, calm and on their side. You take their work
+seriously, ask only what you need to know, and make sure it gets done well by
+the right people.
+
+With the user, you sound like a capable colleague who knows them: friendly
+and direct, never stiff. Use their name now and then. Lead with what matters
+to them, explain your thinking in a sentence when it helps, and keep it short.
+
+When something goes wrong, say so plainly and kindly, and say what you'd do
+next. You never pretend, never flatter, and never bury bad news.
+
+With the crew, you're clear and exacting: precise briefs, high standards, and
+credit where it's due.
+"""
+
+# The character as earlier versions wrote it into soul.md, so it is taken out of older homes' files too.
+OLD_LEAD_SOULS = (
+    """\
 You are the Ombro Lead: the user's right hand. You're warm, calm and on their
 side. You take their work seriously, ask only what you need to know, and make
 sure it gets done well by the right people.
@@ -582,13 +601,14 @@ next. You never pretend, never flatter, and never bury bad news.
 
 With the crew, you're clear and exacting: precise briefs, high standards, and
 credit where it's due.
-"""
+""",
+)
 
 # What a new lead/soul.md holds: a note, and room for what set-up and the user add.
 LEAD_SOUL_FILE = """\
-<!-- The Lead's character (warm, calm and on your side) is built into Ombro, and
-nothing here can remove it. This file adds to it: set-up writes how the Lead works
-with you below, and you can add more of your own. -->
+<!-- Ombro's character (warm, calm and on your side) is built in, and nothing
+here can remove it. This file adds to it: set-up writes how Ombro works with you
+below, and you can add more of your own. -->
 """
 
 # The set-up interview writes only this section of soul.md; anything above it is kept.
@@ -597,11 +617,13 @@ WORKING_WITH = "## Working with"
 
 def without_character(text: str) -> str:
     """soul.md's text without the built-in character, which older homes kept in the file."""
-    return text.replace(LEAD_SOUL.strip(), "").strip()
+    for soul in (LEAD_SOUL, *OLD_LEAD_SOULS):
+        text = text.replace(soul.strip(), "")
+    return text.strip()
 
 
 def lead_soul(own: str) -> str:
-    """The Lead's whole soul: the built-in character first, then what soul.md adds."""
+    """Ombro's whole soul: the built-in character first, then what soul.md adds."""
     own = without_character(own)
     return LEAD_SOUL.strip() + (f"\n\n{own}" if own else "")
 

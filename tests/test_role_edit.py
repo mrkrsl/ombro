@@ -89,7 +89,7 @@ def test_kind_model_and_soul_change_together_and_bad_values_change_nothing(home)
     edit_role(home, "default", "researcher", kind="helper", model="default", soul="You check invented things.")
     r = _role(home, "default", "researcher")
     assert (r.kind, r.model, r.soul) == ("helper", "default", "You check invented things.")
-    with pytest.raises(EditError, match="The Lead keeps"):
+    with pytest.raises(EditError, match="Ombro keeps"):
         edit_role(home, "", "lead", title="Boss")
     with pytest.raises(LookupError):
         edit_role(home, "default", "nobody", kind="helper")

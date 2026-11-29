@@ -35,7 +35,7 @@ export interface OmbroAvatarProps {
   shadow?: boolean;
   /** Slant the panel. Default true; false draws it square, which reads better very small. */
   skew?: boolean;
-  /** Accessible label. Default "Ombro lead". */
+  /** Accessible label. Default "Ombro". */
   label?: string;
   className?: string;
   style?: CSSProperties;
@@ -82,7 +82,7 @@ export const OmbroAvatar = forwardRef<OmbroAvatarHandle, OmbroAvatarProps>(funct
     palette,
     shadow = true,
     skew: slant = true,
-    label = "Ombro lead",
+    label = "Ombro",
     className,
     style,
   },

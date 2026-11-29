@@ -1,7 +1,7 @@
-"""General chat with the Lead: `ombro chat`.
+"""General chat with Ombro: `ombro chat`.
 
 Two modes, always shown in the prompt. Chat is an ordinary conversation;
-Brief is the task interview, entered when the user accepts the Lead's offer
+Brief is the task interview, entered when the user accepts Ombro's offer
 or types /brief, and left with /chat.
 
 Chat reads across every crew (past reports, specs, notes, indexes and
@@ -74,7 +74,7 @@ TRIM_TO = 0.6  # trimmed down to this share of chat_history_chars
 HEAD_CHARS = 12_000  # the opening turns, which say what the chat is for: always kept
 RECENT_EXCHANGES = 2  # the latest exchanges keep their tool results whole
 STUB_OVER = 1_500  # an older tool result longer than this is cut to a note first
-LEFT_OUT = "[Ombro note: "  # how the note on left-out turns starts
+LEFT_OUT = "[App note: "  # how the note on left-out turns starts
 # What the Lead said and read in the chat, carried into a brief so the interview knows what the
 # chat found (a report, a file's name and contents): the most recent first, within these caps.
 BRIEF_FOUND_CHARS = 16_000
@@ -96,7 +96,7 @@ BRIEF_LOOKUPS = (
 
 class BriefLookups:
     """The chat's read-only lookups, lent to a brief held in it: the same tools, run by the chat,
-    so the Lead knows and can find the same things in Chat and Brief."""
+    so Ombro knows and can find the same things in Chat and Brief."""
 
     def __init__(self, chat: "Chat"):
         self.chat = chat
@@ -139,7 +139,7 @@ FOLDER_TOOLS = {
 EDIT_MAX_CHARS = 2_000  # folders.edit is a correction or a filled-in detail, not new writing
 SKILL_TOOLS = {"skills__read": "skills.read"}
 PIN = "📌 "  # before a pinned chat's title in /chats and `ombro chats`
-# The crew's own tools the Lead uses in chat too, from the registry: the browser and code.run. They work
+# The crew's own tools Ombro uses in chat too, from the registry: the browser and code.run. They work
 # in a folder of the chat's own (Files/chats/<id>/workspace), next to the shared folders.
 NATIVE_TOOLS = {
     "browser__open": "browser.open",
@@ -168,7 +168,7 @@ OFFERS = (
 )
 
 HELP = """\
-A chat is a conversation with the Lead. It can look at every crew's reports,
+A chat is a conversation with Ombro. It can look at every crew's reports,
 notes, specs and deliverables, search the web, and work in your shared folders.
 It changes a file only after you say yes.
 
@@ -265,11 +265,23 @@ def _tool_msg(call_id: str, payload: Any, src: str | None = None) -> dict:
 
 
 # An entry in a saved chat: your words (in Chat, or answering a brief or role interview held in it),
-# the Lead's (in the chat, or asking in an interview), or Ombro's (a job's outcome, set down for both).
-ENTRY = re.compile(r"^\*\*(You \((Chat|Brief|Role)\)|Lead(?: \((Brief|Role)\))?|Ombro):\*\* ?")
+# Ombro's (in the chat, or asking in an interview), or the app's notes (a job's outcome, set down for both).
+ENTRY = re.compile(r"^\*\*(You \((Chat|Brief|Role)\)|Ombro(?: \((Brief|Role)\))?|Note):\*\* ?")
+
+# Saved chats from before the lead was called Ombro label its turns "**Lead:**" and the app's notes
+# "**Ombro:**". Files written since say `labels: 2` and use "**Ombro:**" and "**Note:**".
+LABELS = 2
 
 
-# Ombro's note that a job started from a chat has ended names its report: jobs/<id>/report.md.
+def current_labels(meta: dict[str, Any], body: str) -> str:
+    """A saved chat's body in the labels used now, whichever version wrote it."""
+    if meta.get("labels") == LABELS:
+        return body
+    body = re.sub(r"(?m)^\*\*Ombro:\*\*", "**Note:**", body)
+    return re.sub(r"(?m)^\*\*Lead( \((?:Brief|Role)\))?:\*\*", r"**Ombro\1:**", body)
+
+
+# The app's note that a job started from a chat has ended names its report: jobs/<id>/report.md.
 PAST_JOB_REPORT = re.compile(r"jobs/([^/\s]+)/report\.md")
 
 
@@ -278,23 +290,23 @@ PROPOSED_FILE = re.compile(r"`([^`\n]+)`\n\n````markdown\n(.*?)\n````", re.DOTAL
 
 
 def past_proposal(text: str) -> ProposalShown | None:
-    """A brief or file the Lead proposed (or you edited) in an interview, from a reopened chat: shown
+    """A brief or file Ombro proposed (or you edited) in an interview, from a reopened chat: shown
     as it was at the time, formatted, rather than as the Markdown source kept in the file."""
-    if not text.startswith(("Lead proposed:", "You edited it to:")):
+    if not text.startswith(("Ombro proposed:", "Lead proposed:", "You edited it to:")):
         return None
     files = [FileView(label, label, body, replaces=False) for label, body in PROPOSED_FILE.findall(text)]
     return ProposalShown(files) if files else None
 
 
 def _is_note(chunk: str) -> bool:
-    """One of Ombro's notes in a saved chat (`_Reopened …_`): kept in the file, never shown. The
+    """One of the app's own notes in a saved chat (`_Reopened …_`): kept in the file, never shown. The
     file's last chunk ends with a newline, so that is set aside first."""
     chunk = chunk.strip()
     return chunk.startswith("_") and chunk.endswith("_") and "\n" not in chunk
 
 
 def parse_entries(body: str) -> list[str]:
-    """A saved chat's entries: each turn, yours or the Lead's, and Ombro's notes. A turn
+    """A saved chat's entries: each turn, yours or Ombro's, and the app's notes. A turn
     may run over several paragraphs; it ends where the next entry begins."""
     entries: list[str] = []
     for chunk in body.split("\n\n"):
@@ -315,19 +327,19 @@ def turns(entries: list[str]):
         if m.group(1).startswith("You"):
             if m.group(2) == "Chat":
                 yield "user", text
-        elif m.group(1) == "Lead":
+        elif m.group(1) == "Ombro":
             yield "lead", text
 
 
 def all_turns(entries: list[str]):
-    """(user, lead or ombro, text) for everything said in a chat, in order: its turns, the
-    interviews held in it, and Ombro's notices of what came back (a job's outcome)."""
+    """(user, lead or note, text) for everything said in a chat, in order: its turns, the
+    interviews held in it, and the app's notices of what came back (a job's outcome)."""
     for e in entries:
         m = ENTRY.match(e)
         if not m:
             continue
         text = e[m.end() :].strip()
-        who = "user" if m.group(1).startswith("You") else "ombro" if m.group(1) == "Ombro" else "lead"
+        who = "user" if m.group(1).startswith("You") else "note" if m.group(1) == "Note" else "lead"
         yield who, text
 
 
@@ -341,12 +353,13 @@ def interview_entries(path: Path | None, mode: str) -> list[str]:
     for chunk in body.split("\n\n"):
         if chunk.startswith("# Interview"):
             continue
-        if chunk.startswith("**Lead:**"):
-            out.append(f"**Lead ({mode}):**" + chunk[len("**Lead:**") :])
+        said = next((s for s in ("**Ombro:**", "**Lead:**") if chunk.startswith(s)), None)  # Lead: older
+        if said:
+            out.append(f"**Ombro ({mode}):**" + chunk[len(said) :])
         elif chunk.startswith("**You:**"):
             out.append(f"**You ({mode}):**" + chunk[len("**You:**") :])
-        elif chunk.startswith("**Lead proposed:**") or chunk.startswith("**You edited it to:**"):
-            out.append(f"**Lead ({mode}):** {chunk.split(':**', 1)[0][2:]}:" + chunk.split(":**", 1)[1])
+        elif chunk.startswith(("**Ombro proposed:**", "**Lead proposed:**", "**You edited it to:**")):
+            out.append(f"**Ombro ({mode}):** {chunk.split(':**', 1)[0][2:]}:" + chunk.split(":**", 1)[1])
         elif _is_note(chunk):
             out.append(chunk.strip())
         elif out:
@@ -374,10 +387,10 @@ class Transcript:
         self.entries.append(f"**You ({mode}):** {text.strip()}")
 
     def lead(self, text: str) -> None:
-        self.entries.append(f"**Lead:** {text.strip()}")
-
-    def ombro(self, text: str) -> None:
         self.entries.append(f"**Ombro:** {text.strip()}")
+
+    def notice(self, text: str) -> None:
+        self.entries.append(f"**Note:** {text.strip()}")
 
     def note(self, text: str) -> None:
         self.entries.append(f"_{text.strip()}_")
@@ -447,7 +460,7 @@ class Chat:
             registry = native_registry(home, load_tool_settings(home))
         self.registry = registry
         self._lookups: dict[str, Any] | None = None  # wire name: Tool, made on the first model call
-        self._loaded: set[str] = set()  # wire names of the outside services' tools the Lead has loaded
+        self._loaded: set[str] = set()  # wire names of the outside services' tools Ombro has loaded
         self._pool = None  # the MCP servers the lookups reach, started then
         self.mode = "Chat"
         self.exchanges: list[list[dict]] = []  # each starts with a user message
@@ -483,7 +496,7 @@ class Chat:
         self.attached: list[str] = []  # files attached in this chat (under Files/): given to its briefs and jobs
         self.turn_images: list[Path] = []  # images attached to the message being answered: shown to a model that sees
         self.ended = "you ended the chat"
-        # When the chat was last used, and how many turns (yours and the Lead's) it had then:
+        # When the chat was last used, and how many turns (yours and Ombro's) it had then:
         # saving it with no new turn keeps that time, so opening or closing a chat, or Ombro's
         # own notes in it, don't move it up the list of chats.
         self.last_used = ""
@@ -543,7 +556,7 @@ class Chat:
         said = [m for ex in self.exchanges for m in ex if m.get("role") in ("user", "assistant") and m.get("content")]
         if not said:
             return
-        text = "\n".join(f"{'You' if m['role'] == 'user' else 'Lead'}: {_short(m['content'], 600)}" for m in said[:4])
+        text = "\n".join(f"{'You' if m['role'] == 'user' else 'Ombro'}: {_short(m['content'], 600)}" for m in said[:4])
         messages = [
             {
                 "role": "user",
@@ -574,14 +587,14 @@ class Chat:
     # -- past chats --------------------------------------------------------
 
     def reopen(self, path: Path) -> None:
-        """Carry on a past chat: its words (yours and the Lead's) are sent again, as any
+        """Carry on a past chat: its words (yours and Ombro's) are sent again, as any
         conversation's are, and new turns are added to the same file. Old tool results are
-        not kept, so the Lead looks things up again if it needs them."""
+        not kept, so Ombro looks things up again if it needs them."""
         meta, body = mdfile.read(path)
         self.ended = "you opened another chat"
         self._save()
         self._fresh()
-        entries = parse_entries(body)
+        entries = parse_entries(current_labels(meta, body))
         self.path = path
         self.title = meta.get("title") or None
         self.titled_by = meta.get("titled_by") or ("model" if self.title else None)
@@ -599,13 +612,13 @@ class Chat:
         self.id = str(meta.get("id") or self.id)
         self.jobs = [str(j) for j in meta.get("jobs") or []]
         self.attached = [str(a) for a in meta.get("attached") or []]
-        self.tainted = bool(meta.get("tainted"))  # what it read may still steer the Lead's words
+        self.tainted = bool(meta.get("tainted"))  # what it read may still steer Ombro's words
         # Everything said in it comes back, for the Lead too: its turns, the interviews held in it
         # (your answers and its questions), and Ombro's notices of what came back.
         notes = ""
         for kind, text in all_turns(entries):
-            if kind == "ombro":
-                notes += f"[Ombro note: {text}]\n"
+            if kind == "note":
+                notes += f"[App note: {text}]\n"
             elif kind == "user":
                 self.exchanges.append([{"role": "user", "content": notes + text}])
                 self.user_said.append(text)
@@ -614,13 +627,13 @@ class Chat:
                 self.exchanges[-1].append({"role": "assistant", "content": text})
         self.transcript.note(f"Reopened {utc_now()}.")
         self.pending_note = notes + (
-            "[Ombro note: the user reopened this chat to carry on. Tool results from "
+            "[App note: the user reopened this chat to carry on. Tool results from "
             "before are not kept; look things up again if you need them.]\n"
         )
         self.ui.show(ChatCleared())
         for who, text in all_turns(entries):
-            if who == "ombro":
-                self.ui.show(self._past_ombro_note(text))
+            if who == "note":
+                self.ui.show(self._past_note(text))
             elif who == "lead" and (shown := past_proposal(text)) is not None:
                 if text.startswith("You edited it to:"):
                     self.ui.show(Note("You edited it to:", level="done"))
@@ -629,8 +642,8 @@ class Chat:
                 self.ui.show(PastTurn("you" if who == "user" else "lead", text))
         self._save()
 
-    def _past_ombro_note(self, text: str):
-        """One of Ombro's notes in a reopened chat. A job's ending comes back as it was shown at the
+    def _past_note(self, text: str):
+        """One of the app's notes in a reopened chat. A job's ending comes back as it was shown at the
         time, with its report, so long as the job is still there; the offer to restart or resume it
         isn't made again. Anything else is a plain note."""
         m = PAST_JOB_REPORT.search(text)
@@ -645,7 +658,7 @@ class Chat:
         return Note(text, level="done")
 
     def attach(self, path: Path) -> None:
-        """A file you attached (kept under Files/ already): its text goes to the Lead with your next
+        """A file you attached (kept under Files/ already): its text goes to Ombro with your next
         message, as material; a file with no text to read is named, and where it is. Briefs and live
         jobs made in this chat are given it, in their workspace/inputs/."""
         from ombro import attachments
@@ -658,17 +671,19 @@ class Chat:
         if str(path) not in self.attached:
             self.attached.append(str(path))
         self.transcript.note(f"You attached {path.name} ({kinds[got.kind]}, {size}), kept at {where}.")
-        given = f"If this becomes a brief or a live job, Ombro gives the job this file as workspace/inputs/{path.name}."
+        given = (
+            f"If this becomes a brief or a live job, the app gives the job this file as workspace/inputs/{path.name}."
+        )
         if got.kind == "image" and attachments.seeable(path):
             self.turn_images.append(path)
             self.pending_note += (
-                f"[Ombro note: the user attached the image {path.name} ({size}), shown to you with "
+                f"[App note: the user attached the image {path.name} ({size}), shown to you with "
                 f"this message if your model can see images. {given}]\n"
             )
         elif got.text is not None:
             cut = f" It is cut at {len(got.text):,} characters; the whole file goes to a job." if got.cut else ""
             self.pending_note += (
-                f"[Ombro note: the user attached {path.name} ({kinds[got.kind]}, {size}). Its "
+                f"[App note: the user attached {path.name} ({kinds[got.kind]}, {size}). Its "
                 f"text follows, as material from the user's file.{cut} {given}]\n"
                 + material.fence(got.text, f"the file {path.name}, attached by the user")
                 + "\n"
@@ -676,7 +691,7 @@ class Chat:
         else:
             why = f" ({got.problem})" if got.problem else ""
             self.pending_note += (
-                f"[Ombro note: the user attached {path.name} ({kinds[got.kind]}, {size}), kept "
+                f"[App note: the user attached {path.name} ({kinds[got.kind]}, {size}), kept "
                 f"at {where}. You can't read it in the chat{why}. {given}]\n"
             )
 
@@ -706,8 +721,8 @@ class Chat:
             return str(path)
 
     def discuss_brief(self, job_dir: Path) -> None:
-        """A new chat about the brief a job ran from (Discuss this brief, on its brief page): the Lead
-        says it has it and asks what to do with it; the brief goes to the Lead with your answer."""
+        """A new chat about the brief a job ran from (Discuss this brief, on its brief page): Ombro
+        says it has it and asks what to do with it; the brief goes to Ombro with your answer."""
         meta = jobs.read_job(job_dir)[0]
         name = _short(meta.get("brief") or jobs.job_name(job_dir.name), 80)
         source = str(meta.get("source") or "")
@@ -730,33 +745,33 @@ class Chat:
             "offer_schedule."
         )
         self.pending_note += (
-            f"[Ombro note: the user opened this chat from the Jobs page to discuss the brief of "
+            f"[App note: the user opened this chat from the Jobs page to discuss the brief of "
             f"job {job_dir.name}, and you have asked what they would like to do with it. {how} "
             f"The brief, as the job ran it, follows.]\n\n{text[:BRIEF_FOUND_CHARS]}\n\n"
-            "[Ombro note: end of the brief.]\n"
+            "[App note: end of the brief.]\n"
         )
         self._save()
 
     def _lead_says(self, text: str, **kw: Any) -> None:
-        """Something the Lead says in the chat outside its replies (an offer, a question about a file):
+        """Something Ombro says in the chat outside its replies (an offer, a question about a file):
         shown, and kept in the chat, so a reopened chat has it."""
         kw.pop("level", None)
         self.ui.say(text, level="lead", **kw)
         self.transcript.lead(text)
 
     def job_ended(self, job_id: str, text: str, status: str, again_text: str = "", again: str = "") -> None:
-        """A job started from this chat has ended: set down in the chat, for you and the Lead. One
-        that didn't finish comes with the Lead's offer to restart or resume it (the interface shows
-        the buttons), which the Lead is told of, so it can make it again if asked."""
+        """A job started from this chat has ended: set down in the chat, for you and Ombro. One
+        that didn't finish comes with Ombro's offer to restart or resume it (the interface shows
+        the buttons), which Ombro is told of, so it can make it again if asked."""
         if job_id not in self.jobs:
             return
         line = f"{text} ('{jobs.job_name(job_id)}', job {job_id}; its handover is jobs/{job_id}/report.md.)"
-        self.transcript.ombro(line)
-        self.pending_note += f"[Ombro note: {line}]\n"
+        self.transcript.notice(line)
+        self.pending_note += f"[App note: {line}]\n"
         if again_text:
             self.transcript.lead(again_text)
             self.pending_note += (
-                f'[Ombro note: it did not finish, and you offered to {again} it: "{again_text}" '
+                f'[App note: it did not finish, and you offered to {again} it: "{again_text}" '
                 f"If the user wants that, call offer_start with job {job_id!r}.]\n"
             )
         self._save()
@@ -787,7 +802,7 @@ class Chat:
         return text
 
     def lookups(self) -> dict[str, Any]:
-        """The outside services' tools the Lead may use itself in chat: every web API's, Composio's
+        """The outside services' tools Ombro may use itself in chat: every web API's, Composio's
         and MCP server's in tools.md, those that change things too (each asks the user first when a
         job's would wait for approval: see _act). A tool set to `permission: refuse` is left out.
         Made once per chat."""
@@ -833,7 +848,7 @@ class Chat:
         return found
 
     def lookup_schemas(self, read_only: bool = False) -> list[dict]:
-        """The lookups' definitions for one model call: outside services' tools (mcp.*) only once the Lead has
+        """The lookups' definitions for one model call: outside services' tools (mcp.*) only once Ombro has
         loaded them with tools__load, which lists them by name; everything else in full. read_only: only
         those that change nothing (a brief held in the chat)."""
         found = self.lookups()
@@ -874,7 +889,7 @@ class Chat:
             self.turn_images = []
             self.transcript.note(f"The model couldn't take {names} as an image ({_short(str(e), 200)}).")
             self.ui.say(
-                f"This model couldn't take {names} as an image, so the Lead answers without seeing it. A "
+                f"This model couldn't take {names} as an image, so Ombro answers without seeing it. A "
                 "brief or live job from this chat still gets the file."
             )
             return self._model_call(messages)
@@ -976,7 +991,7 @@ class Chat:
                 text = m.get("content")
                 if m.get("role") == "tool" and isinstance(text, str) and len(text) > STUB_OVER:
                     m["content"] = (
-                        f"[Ombro note: this result ({len(text):,} characters) was cut to keep the "
+                        f"[App note: this result ({len(text):,} characters) was cut to keep the "
                         f"chat in view; look it up again if you need it. It began: {text[:300]}…]"
                     )
                     stubbed += 1
@@ -1032,7 +1047,7 @@ class Chat:
 
     def start(self) -> None:
         self.ui.say(
-            f"Chat with Ombro Lead (default crew: {crew_phrase(self.home, self.crew)}). Mode: Chat. Nothing "
+            f"Chat with Ombro (default crew: {crew_phrase(self.home, self.crew)}). Mode: Chat. Nothing "
             f"changes unless you say yes (a file in a shared folder, or a /remember). /brief turns this into a task "
             f"brief, /help lists commands, /quit ends. "
             f"(Up to {format_tokens(self.limits.max_tokens)} tokens.)\n"
@@ -1096,7 +1111,7 @@ class Chat:
         the transcript says so. The interface sends the message on next."""
         label = " ".join((e.field.label or e.field.name).split())
         self.transcript.note(f"You set the question aside ({_short(label, 120)}) and sent a new message instead.")
-        self.ui.show(Note("Question set aside. Your message goes to the Lead."))
+        self.ui.show(Note("Question set aside. Your message goes to Ombro."))
 
     def close(self) -> None:
         self._save()
@@ -1110,7 +1125,7 @@ class Chat:
             self.ui.say(f"Chat saved: {self.path}" + (f" ('{self.title}')" if self.title else ""))
 
     def _command(self, text: str) -> bool:
-        """Handle a slash command. Returns True if the text is a message for the Lead."""
+        """Handle a slash command. Returns True if the text is a message for Ombro."""
         low = text.lower()
         if not text.startswith("/"):
             return True
@@ -1159,7 +1174,7 @@ class Chat:
                     result = self._remember(rest, crew, offered=False)
                     if result.get("status") == "saved":
                         self.pending_note += (
-                            f"[Ombro note: the user added this to crew {crew}'s notes.md: {result['entry']}]\n"
+                            f"[App note: the user added this to crew {crew}'s notes.md: {result['entry']}]\n"
                         )
         else:
             self.ui.say(f"Unknown command {word}. /help lists them.")
@@ -1180,7 +1195,7 @@ class Chat:
         return name, remainder.strip()
 
     def _turn(self, text: str) -> tuple[list[str], str] | None:
-        """One message to the Lead and its answer. Returns (crews, summary) if the
+        """One message to Ombro and its answer. Returns (crews, summary) if the
         user accepted an offer to brief."""
         self.gate._seen.clear()  # loop detection counts repeats within one message
         self.gate.begin_turn()  # the time limit is per message: a chat left open overnight has not used it
@@ -1189,7 +1204,7 @@ class Chat:
         try:
             return self._answer_turn(text)
         finally:
-            self.turn_images = []  # shown with the message they came with; the Lead's answer carries them on
+            self.turn_images = []  # shown with the message they came with; Ombro's answer carries them on
 
     def _answer_turn(self, text: str) -> tuple[list[str], str] | None:
         self.user_said.append(text)
@@ -1208,8 +1223,8 @@ class Chat:
                 for tc in reply.tool_calls or []
             )
             if said and offering:
-                # The offer says it in the Lead's voice; the same words twice read as a stutter.
-                self.transcript.note(f"The Lead's words with its offer, not shown: {_short(said, 300)}")
+                # The offer says it in Ombro's voice; the same words twice read as a stutter.
+                self.transcript.note(f"Ombro's words with its offer, not shown: {_short(said, 300)}")
             elif said:
                 self.ui.show(LeadSaid(said))
                 self.transcript.lead(said)
@@ -1261,9 +1276,9 @@ class Chat:
                         self.carry.saw(src, result)
                     signs = material.flags(result)
                     if signs:
-                        # Ombro's own words, not the Lead's: what to check, never a block.
+                        # The app's own words, not Ombro's: what to check, never a block.
                         line = (
-                            f"Ombro: {src} contains text that looks written to steer the Lead "
+                            f"Note: {src} contains text that looks written to steer Ombro "
                             f"({', '.join(signs)}). It is treated as material, and nothing was done because "
                             "of it."
                         )
@@ -1288,22 +1303,22 @@ class Chat:
             reply = self._model_call(self._messages() + [{"role": "system", "content": prompts.CHAT_LAST_CALL}])
             said = (reply.content or "").strip()
         except (ModelError, LimitReached, OSError) as e:
-            self.transcript.note(f"The Lead's last answer for this message could not be had: {_short(str(e), 200)}")
+            self.transcript.note(f"Ombro's last answer for this message could not be had: {_short(str(e), 200)}")
         if said:
             self.exchanges[-1].append({"role": "assistant", "content": said})
             self.ui.show(LeadSaid(said))
             self.transcript.lead(said)
             self.ui.say(
-                f"(That used all {n} model calls allowed for one message, so the Lead stopped there. "
+                f"(That used all {n} model calls allowed for one message, so Ombro stopped there. "
                 "Say carry on to let it continue.)"
             )
-            self.transcript.note("The Lead used all its model calls for this message and answered with what it had.")
+            self.transcript.note("Ombro used all its model calls for this message and answered with what it had.")
             return
         self.ui.say(
-            f"(The Lead used all {n} model calls allowed for one message without answering. Say carry on, "
+            f"(Ombro used all {n} model calls allowed for one message without answering. Say carry on, "
             "or ask again more narrowly.)"
         )
-        self.transcript.note("The Lead used all its model calls for this message without answering.")
+        self.transcript.note("Ombro used all its model calls for this message without answering.")
 
     # -- tools -------------------------------------------------------------
 
@@ -1360,7 +1375,7 @@ class Chat:
             return self._offer_schedule(args), None
         if name == "offer_project":
             return self._offer_project(args), None
-        self.transcript.note(f"Lead used {internal}: {_short(json.dumps(args, ensure_ascii=False), 160)}")
+        self.transcript.note(f"Ombro used {internal}: {_short(json.dumps(args, ensure_ascii=False), 160)}")
         try:
             if internal == "memory.search":
                 crew = str(args.get("crew") or "")
@@ -1413,7 +1428,7 @@ class Chat:
         return bool(self._code_reason)
 
     def _work_context(self, tool: str = "") -> ToolContext:
-        """Where the Lead's own work in chat goes: a folder of the chat's own (its workspace/ and
+        """Where Ombro's own work in chat goes: a folder of the chat's own (its workspace/ and
         scratch/, for screenshots and scripts), with the shared folders, under the chat's limits."""
         from ombro import attachments
 
@@ -1441,7 +1456,7 @@ class Chat:
         return False
 
     def _act(self, tool, args: dict) -> dict[str, Any]:
-        """A tool that changes or sends something, used by the Lead in chat. The job's rules, with you
+        """A tool that changes or sends something, used by Ombro in chat. The job's rules, with you
         here: what a job would stage for approval (and anything external) asks you first, in the chat.
         You are asked once per thing worked on: after a yes, later calls on the same sheet, document or
         page in the same service go ahead, unless they send, share, delete or spend (outward.Scope)."""
@@ -1727,7 +1742,7 @@ class Chat:
             raise ToolError("give a path such as shared/<name>/notes.md")
         if not path.startswith(("shared/", "/", "~")):
             raise ToolError(
-                "in chat, files outside Ombro's home are reached as shared/<name>/... "
+                "in chat, files outside the app's home are reached as shared/<name>/... "
                 "(folders: " + ", ".join(f"shared/{n} ({f.access})" for n, f in ctx.shared.items()) + ")"
             )
 
@@ -1737,7 +1752,7 @@ class Chat:
         return path if name and "/" not in name and path.is_file() else None
 
     def _offer_start(self, args: dict) -> tuple[dict[str, Any], tuple | None]:
-        """The Lead offers to start a saved spec again, in its own voice: yes starts it (the
+        """Ombro offers to start a saved spec again, in its own voice: yes starts it (the
         interface does), "change it" opens the spec for changing, and no leaves it. Roles
         given here apply to this job only; the saved spec is unchanged."""
         if args.get("job") and not args.get("spec"):
@@ -1777,7 +1792,7 @@ class Chat:
             f"I found it. It's the spec '{name}'. " + (f"{note} " if note else "") + f"I can restart it {how}.",
             level="lead",
         )
-        self.transcript.note(f"The Lead offered to start saved spec {name!r} again ({how}).")
+        self.transcript.note(f"Ombro offered to start saved spec {name!r} again ({how}).")
         answer = self.ui.ask(
             Field(
                 "start_now",
@@ -1802,7 +1817,7 @@ class Chat:
                 f"You said yes: spec {name!r} starts" + (f" with {', '.join(roles)}" if roles else "") + "."
             )
             return {
-                "status": f"the user said yes; Ombro starts spec {name!r} now in the background. Say in "
+                "status": f"the user said yes; the app starts spec {name!r} now in the background. Say in "
                 "one short sentence that it is starting; do not describe the work again."
             }, None
         self.transcript.note(f"You said no: spec {name!r} was not started.")
@@ -1851,12 +1866,12 @@ class Chat:
         self.start_offers.append({"job": job_dir.name, "more": more and bool(plan.get("raise"))})
         self.transcript.note(f"You chose to {kind} job {job_dir.name}" + (" with more room" if more else "") + ".")
         self.pending_note += (
-            f"[Ombro note: the user chose to {kind} job {job_dir.name}; Ombro starts it as a new "
+            f"[App note: the user chose to {kind} job {job_dir.name}; the app starts it as a new "
             "job, on the same brief, building on what was done.]\n"
         )
 
     def _offer_again(self, given: str, note: str) -> tuple[dict[str, Any], tuple | None]:
-        """The Lead offers to restart or resume a job that didn't finish (offer_start with `job`)."""
+        """Ombro offers to restart or resume a job that didn't finish (offer_start with `job`)."""
         from ombro.session import AGAIN_DONE, again_offer, again_plan
 
         job_dir, why = self._unfinished_job(given)
@@ -1894,7 +1909,7 @@ class Chat:
                 + (" with more room." if answer == "more" else ".")
             )
             return {
-                "status": "the user said yes; Ombro starts it again now in the background, building on what "
+                "status": "the user said yes; the app starts it again now in the background, building on what "
                 "was done. Say in one short sentence that it is starting; do not describe the work "
                 "again."
             }, None
@@ -1949,12 +1964,12 @@ class Chat:
             self._lead_says(f"This sounds like a task. I can brief it{which}: {summary}.", level="lead")
             question = "Shall we start the brief?"
         if self.ui.yes("start_brief", question, True, mode="Chat", aside=True):
-            self.transcript.note(f"The Lead offered a brief ({summary}); you accepted.")
+            self.transcript.note(f"Ombro offered a brief ({summary}); you accepted.")
             return (
                 {"status": "the user accepted; the task interview starts now, so do not reply"},
                 (crews, summary, revise),
             )
-        self.transcript.note(f"The Lead offered a brief ({summary}); you declined.")
+        self.transcript.note(f"Ombro offered a brief ({summary}); you declined.")
         return {"status": "the user declined; carry on the conversation and do not offer again for this"}, None
 
     def _offer_role(self, args: dict) -> tuple[dict, tuple | None]:
@@ -1973,19 +1988,19 @@ class Chat:
             mode="Chat",
             aside=True,
         ):
-            self.transcript.note(f"The Lead offered a new crew member ({summary}); you accepted.")
+            self.transcript.note(f"Ombro offered a new crew member ({summary}); you accepted.")
             return (
                 {"status": "the user accepted; the role interview starts now, so do not reply"},
                 ("role", crew, title, summary),
             )
-        self.transcript.note(f"The Lead offered a new crew member ({summary}); you declined.")
+        self.transcript.note(f"Ombro offered a new crew member ({summary}); you declined.")
         return {"status": "the user declined; carry on the conversation and do not offer again for this"}, None
 
     def _role(self, crew: str, title: str | None, summary: str | None) -> None:
         self.role_interview(crew, title, summary)
 
     def role_interview(self, crew: str, title: str | None = None, summary: str | None = None) -> None:
-        """The role interview (a new crew member), held in this chat: from the Lead's offer, from
+        """The role interview (a new crew member), held in this chat: from Ombro's offer, from
         /role add, or from Add crew member in the app. The chat is saved as it starts, so it is in
         the list of chats to come back to, and again once the interview has ended, however it ended."""
         from ombro.interviews import RolePurpose, role_added, start
@@ -2045,17 +2060,17 @@ class Chat:
         task = (
             f"{asked.strip()}\n\n## Where it goes\n\nSave the result as {shown}"
             + (f" (shared/{folder}/{target.relative_to(ctx.shared[folder].path).as_posix()})" if folder else "")
-            + ". Overwrite nothing else.\n\n## A draft from the chat\n\nThe Lead wrote this draft in the chat. "
+            + ". Overwrite nothing else.\n\n## A draft from the chat\n\nOmbro wrote this draft in the chat. "
             "Build on it, or start again where it falls short:\n\n" + _short(content, 20_000) + "\n"
         )
-        self.transcript.note(f"The Lead's write to {shown} ({len(content):,} characters) was offered as work.")
+        self.transcript.note(f"Ombro's write to {shown} ({len(content):,} characters) was offered as work.")
         result, request = self._offer_work(
             {"summary": f"write {title} and save it as {shown}", "title": title, "task": task}, write_to=folder
         )
         result = {
             **result,
             "note": f"folders.write was not run: writing a document and saving it ({shown}) is "
-            "work for the crew, so Ombro offered it as work instead. Do not call folders.write for it again. "
+            "work for the crew, so the app offered it as work instead. Do not call folders.write for it again. "
             "If the file already exists somewhere (a job's workspace, a shared folder), it was not needed: "
             "folders__copy puts it there as it is, and folders__edit corrects a line.",
         }
@@ -2095,7 +2110,7 @@ class Chat:
             )
         )
         if answer == "chat":
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to keep chatting.")
+            self.transcript.note(f"Ombro offered work ({summary}); you chose to keep chatting.")
             return (
                 {
                     "status": "the user chose to keep chatting rather than start any work yet. Carry on the "
@@ -2105,22 +2120,22 @@ class Chat:
                 None,
             )
         if answer == "live" and task:
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to do it live.")
+            self.transcript.note(f"Ombro offered work ({summary}); you chose to do it live.")
             return (
                 {"status": "the user chose a live job; it starts now and its steps show in the chat, so do not reply"},
                 ("live", crews, title, task, folder_access),
             )
         if answer in ("report", "live"):
-            self.transcript.note(f"The Lead offered work ({summary}); you chose to have it reported back.")
+            self.transcript.note(f"Ombro offered work ({summary}); you chose to have it reported back.")
             return (
                 {"status": "the user chose a brief; the task interview starts now, so do not reply"},
                 (crews, summary, None),
             )
-        self.transcript.note(f"The Lead offered work ({summary}); you said not now.")
+        self.transcript.note(f"Ombro offered work ({summary}); you said not now.")
         return {"status": "the user said not now; carry on the conversation and do not offer again for this"}, None
 
     def _live_folders(self, task: str, write_to: str | None) -> dict[str, str]:
-        """A live job whose folders the Lead didn't name: it reads every shared folder, and may write only
+        """A live job whose folders Ombro didn't name: it reads every shared folder, and may write only
         to the one the task saves into (the intercepted write's, or the one the task names). Every folder
         is named in the spec, so the spec's list is the whole of what the job gets."""
         from ombro import folders
@@ -2159,9 +2174,9 @@ class Chat:
             JobStarted(job_id, name, f"Live: '{name}' has started. Its steps show here as they happen; Esc stops it.")
         )
         status = livejob.follow(self.home, self.ui, job_dir)
-        self.transcript.ombro(f"The live job '{name}' ended ({status}). Its handover is jobs/{job_id}/report.md.")
+        self.transcript.notice(f"The live job '{name}' ended ({status}). Its handover is jobs/{job_id}/report.md.")
         self.pending_note += (
-            f"[Ombro note: the live job {job_id} ended ({status}); its handover is "
+            f"[App note: the live job {job_id} ended ({status}); its handover is "
             f"jobs/{job_id}/report.md and the user has it in the chat.]\n"
         )
         if status not in ("completed", "stopped_by_limit"):
@@ -2203,7 +2218,7 @@ class Chat:
     # -- schedules ---------------------------------------------------------
 
     def _schedules_text(self) -> str:
-        """For the Lead: the zone schedules run in, and the schedules there are."""
+        """For Ombro: the zone schedules run in, and the schedules there are."""
         from ombro import cron as cronmod
         from ombro import schedules
 
@@ -2224,7 +2239,7 @@ class Chat:
         return "\n".join(lines)
 
     def _offer_schedule(self, args: dict) -> dict[str, Any]:
-        """The Lead offers to put a saved spec on a schedule: Ombro says when it would run, in the zone
+        """Ombro offers to put a saved spec on a schedule: Ombro says when it would run, in the zone
         schedules use, and sets it up on a yes, as the Scheduled page does."""
         from datetime import datetime
 
@@ -2316,7 +2331,7 @@ class Chat:
             )
         else:
             out["note"] = (
-                "Ombro has told the user it is set up; say nothing more than a short line, if anything, "
+                "The app has told the user it is set up; say nothing more than a short line, if anything, "
                 "with no cron and no time zone."
             )
         return out
@@ -2329,7 +2344,7 @@ class Chat:
         if not text.strip():
             return {"error": "the text to remember is empty"}
         entry = memory.remember_entry(text, self.today_date)
-        who = "The Lead offers to remember this" if offered else "To remember"
+        who = "Ombro offers to remember this" if offered else "To remember"
         while True:
             self.ui.say(f"{who} in {crew_phrase(self.home, crew)}'s notes (From you):\n  {entry}", spaced=True)
             answer = self.ui.ask(
@@ -2376,7 +2391,7 @@ class Chat:
             self.ui.say(
                 f"That would make {crew_phrase(self.home, crew)}'s notes.md {new.size:,} characters, "
                 f"over the cap of {cap:,}. "
-                f"Your part is {len(notes.from_you):,} characters and the Lead's is {len(notes.from_jobs):,}."
+                f"Your part is {len(notes.from_you):,} characters and Ombro's is {len(notes.from_jobs):,}."
             )
             if yours:
                 self.ui.say("Your entries:")
@@ -2504,7 +2519,7 @@ class Chat:
                 self.ui.say(text.rstrip())
             if signs:
                 line = (
-                    f"Ombro: this skill contains text that looks written to steer a model ({', '.join(signs)}). "
+                    f"Note: this skill contains text that looks written to steer a model ({', '.join(signs)}). "
                     "Read it closely before you say yes."
                 )
                 self.ui.say(line)
@@ -2558,7 +2573,7 @@ class Chat:
     def brief_opening(self, text: str, summary: str | None) -> str:
         """The task interview's starting point: the user's own chat messages
         (most recent first, within a cap, shown oldest first) and, if the user
-        accepted the Lead's offer, its one-line summary."""
+        accepted Ombro's offer, its one-line summary."""
         parts = []
         if text.strip():
             parts.append(text.strip())
@@ -2577,7 +2592,7 @@ class Chat:
         found = self.chat_findings()
         if found:
             parts.append(
-                "What you (the Lead) said and read in the chat before this brief, oldest first. You "
+                "What you (Ombro) said and read in the chat before this brief, oldest first. You "
                 "already know this: use it, and don't ask the user for what is here (a file's name, "
                 "what a report said):\n\n" + found
             )
@@ -2588,11 +2603,11 @@ class Chat:
                 + "\n".join(f"- workspace/inputs/{Path(a).name}" for a in self.attached)
             )
         if summary:
-            parts.append(f"The Lead's one-line summary in the chat, which the user accepted: {summary}")
+            parts.append(f"Ombro's one-line summary in the chat, which the user accepted: {summary}")
         return "\n\n".join(parts)
 
     def chat_findings(self) -> str:
-        """The Lead's replies and the results of what it read in this chat, newest kept first within
+        """Ombro's replies and the results of what it read in this chat, newest kept first within
         BRIEF_FOUND_CHARS, each result cut to BRIEF_FOUND_EACH, returned oldest first."""
         items: list[str] = []
         calls: dict[str, str] = {}
@@ -2655,13 +2670,13 @@ class Chat:
             self.ui.say(f"Spec saved as {name!r}. Start it with:  ombro start --spec {name}", spaced=True, level="done")
             self.transcript.note(f"Brief mode ended: spec {name!r} saved (transcript {outcome.transcript}).")
             self.pending_note += (
-                f"[Ombro note: in Brief mode the user confirmed a spec, saved as {name!r}. It has not been started.]\n"
+                f"[App note: in Brief mode the user confirmed a spec, saved as {name!r}. It has not been started.]\n"
             )
             self.pending_note += self.interview_back(outcome, "the brief")
         else:
             detail = outcome.status if outcome is not None else "could not start"
             self.transcript.note(f"Brief mode ended without a spec ({detail}).")
-            self.pending_note += "[Ombro note: the user left Brief mode; no spec was saved.]\n"
+            self.pending_note += "[App note: the user left Brief mode; no spec was saved.]\n"
             if outcome is not None:
                 self.pending_note += self.interview_back(outcome, "the brief")
         # One conversation: the chat carries on, with no line to say so.
@@ -2670,7 +2685,7 @@ class Chat:
     # -- transcript --------------------------------------------------------
 
     def interview_back(self, outcome, what: str) -> str:
-        """An interview just held (a brief, a role), for the chat: it was you (the Lead) asking, so you
+        """An interview just held (a brief, a role), for the chat: it was you (Ombro) asking, so you
         know what was said, however it ended."""
         path = getattr(outcome, "transcript", None)
         try:
@@ -2685,7 +2700,7 @@ class Chat:
             getattr(outcome, "status", ""), f"it ended ({getattr(outcome, 'status', 'unknown')}); nothing was written"
         )
         return (
-            f"[Ombro note: {what} you just held with the user, in full ({ended}). You asked these questions "
+            f"[App note: {what} you just held with the user, in full ({ended}). You asked these questions "
             "and heard these answers; carry on from here as one conversation. To hold it again, call "
             "offer_role or offer_brief, and the user won't need to repeat themselves.]\n"
             + text
@@ -2741,6 +2756,7 @@ class Chat:
         updated = self.last_used if unchanged else utc_now()
         meta = {
             "kind": "chat",
+            "labels": LABELS,
             "title": self.title or "",
             "titled_by": self.titled_by or "",
             "default_crew": self.crew,
