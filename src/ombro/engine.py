@@ -715,6 +715,10 @@ class Engine:
             + prompts.LEAD_READ_TOOLS
             + ([prompts.SKILLS_READ_TOOL] if skills_mod.library(self.home) else [])
         )
+        heard = self._circle_context()
+        if heard:  # the user's circle, only when they have one: what people said, as information
+            messages[0]["content"] += prompts._section("Your circle", prompts.LEAD_CIRCLE_RULES + "\n" + heard)
+            lead_tools = lead_tools + [prompts.CIRCLE_SEARCH_TOOL]
         if self.live:
             from ombro import livejob
 
@@ -746,21 +750,17 @@ class Engine:
                 if tc.name == "brief" and isinstance(out, dict):
                     out = {**out, "job_so_far": self._so_far()}
                 src = None
-                if tc.name in ("brief", "memory__search", "workspace__read") and not (
+                if tc.name in ("brief", "memory__search", "workspace__read", "circle__search") and not (
                     isinstance(out, dict) and set(out) == {"error"}
                 ):
                     who = (tc.arguments or {}).get("role") if isinstance(tc.arguments, dict) else None
                     src = (
                         f"the result {who} returned"
                         if tc.name == "brief" and who
-                        else material.source(
-                            "workspace.read" if tc.name == "workspace__read" else "memory.search", tc.arguments
-                        )
+                        else material.source(_lead_source(tc.name), tc.arguments)
                     )
                     self._flag("lead", src, out)
-                    if tc.name != "brief" and carry_mod.is_private(
-                        "workspace.read" if tc.name == "workspace__read" else "memory.search", args=tc.arguments
-                    ):
+                    if tc.name != "brief" and carry_mod.is_private(_lead_source(tc.name), args=tc.arguments):
                         self.carry.saw(src, out)  # the Lead may pass it on in a brief
                 messages.append(_tool_message(tc.id, out, src))
 
@@ -804,14 +804,28 @@ class Engine:
         self.journal.write("you", "answered", _short(got, 300), answer=got)
         return {"answer": got}
 
+    def _circle_context(self) -> str:
+        """What people in the user's circle said, read once at the job's start (after a scan), or ""."""
+        from ombro import circle
+
+        if not circle.active(self.home):
+            return ""
+        try:
+            circle.scan(self.home)
+        except (OSError, circle.CircleError) as e:
+            self.journal.write("harness", "note", f"your circle's folders couldn't all be read: {e}")
+        self._circle_on = True
+        return circle.context(self.home, self.limits.circle_updates_max_chars)
+
     def _lead_tool(self, tc) -> dict[str, Any]:
         searching = tc.name == "memory__search"
         reading = tc.name == "skills__read"
-        name = "memory.search" if searching else "skills.read" if reading else tc.name
+        hearing = tc.name == "circle__search" and getattr(self, "_circle_on", False)
+        name = "memory.search" if searching else "skills.read" if reading else "circle.search" if hearing else tc.name
         try:
             # The Lead's own tools are bounded by max_rounds; memory.search has a per-job cap.
             self.gate.check_tool_call(
-                "lead", name, _canonical(tc.arguments, tc.raw_arguments), capped=searching or reading
+                "lead", name, _canonical(tc.arguments, tc.raw_arguments), capped=searching or reading or hearing
             )
         except ToolRefused as e:
             self.journal.write("lead", "tool_refused", f"{tc.name}: {e.detail}", limit=e.limit)
@@ -823,6 +837,13 @@ class Engine:
             return {"error": "the arguments were not a JSON object"}
         if searching:
             return self._search(tc.arguments)
+        if hearing:
+            from ombro import circle
+
+            query = str(tc.arguments.get("query") or "")
+            out = circle.search(self.home, query)
+            self.journal.write("lead", "circle_search", f"{_short(query, 100)}: {len(out['results'])} found")
+            return out
         if reading:
             return self._lead_read_skill(tc.arguments)
         if tc.name in ("workspace__read", "workspace__list", "workspace__edit"):
@@ -1772,3 +1793,8 @@ class Engine:
         facts = report.gather_facts(self.home, self.job_dir, status)
         path = report.write(self.job_dir, report.render(facts, narrative, note))
         self.journal.write("lead" if narrative else "harness", "report_written", str(path))
+
+
+def _lead_source(name: str) -> str:
+    """The internal name of a Lead tool whose result is material."""
+    return {"workspace__read": "workspace.read", "circle__search": "circle.search"}.get(name, "memory.search")
