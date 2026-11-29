@@ -173,7 +173,7 @@ def describe(home: Home, tool: str) -> list[str]:
 
 
 def set_browser(home: Home, choice: str) -> None:
-    """Settings › General › Browser: "auto" (the first found), "off", the path of one installed
+    """Settings › Setup › Browser: "auto" (the first found), "off", the path of one installed
     browser, or ("Other…") the path of another Chromium-family browser on the machine Ombro runs
     on, which is started once to check Ombro can drive it. Written to tools.md as providers:
     browser:, keeping the rest of it."""

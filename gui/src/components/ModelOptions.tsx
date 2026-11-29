@@ -1,4 +1,4 @@
-// The <option>s of a model choice: the same list wherever a model is picked (Settings › General,
+// The <option>s of a model choice: the same list wherever a model is picked (Settings › Setup,
 // a crew member's page), each with its provider in brackets.
 
 import type { ModelList } from "../api/types";

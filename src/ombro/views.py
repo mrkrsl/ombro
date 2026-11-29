@@ -542,7 +542,7 @@ def model_list(home: Home) -> vt.ModelList:
     from ombro import models
 
     connections: list[vt.Connection] = models.connections(home)  # type: ignore[assignment]
-    presets: list[vt.ProviderPreset] = [dict(p) for p in models.PRESETS]  # type: ignore[misc]
+    presets: list[vt.ProviderPreset] = [dict(p) for p in models.PRESETS]
     return {
         "connections": connections,
         "default": load_lead_model(home),
@@ -706,6 +706,31 @@ def preferences(home: Home) -> vt.Preferences:
         "thinking_set": bool(p.thinking),
         "files": {"config": str(home.preferences_config), "instructions": str(home.instructions)},
     }
+
+
+def project_list(home: Home) -> vt.ProjectList:
+    from ombro import projects
+
+    return {"projects": [p.row() for p in projects.load(home)], "file": str(projects.path(home))}
+
+
+def crew_memory(home: Home) -> vt.MemoryView:
+    from ombro import memory
+
+    cap = load_limits(home).memory_notes_max_chars
+    out: list[vt.CrewMemory] = []
+    for crew in home.crews():
+        notes = memory.read_notes(home, crew)
+        out.append(
+            {
+                "crew": crew,
+                "title": crew_title(home, crew),
+                "lines": [ln.row() for ln in memory.note_lines(notes)],
+                "size": notes.size,
+                "cap": cap,
+            }
+        )
+    return {"crews": out}
 
 
 # ---------------------------------------------------------------------------

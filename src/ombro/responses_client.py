@@ -50,7 +50,7 @@ def _plan_error(status: int | None, code: str, text: str) -> ModelError:
         )
     if code in ("subscription_sharing_invalid_user",):
         return ModelError(
-            "ChatGPT couldn't confirm your sign-in. Sign in with ChatGPT again: Settings › General, "
+            "ChatGPT couldn't confirm your sign-in. Sign in with ChatGPT again: Settings › Setup, "
             "or `ombro chatgpt sign-in`.",
             status=status,
         )

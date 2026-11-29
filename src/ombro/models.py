@@ -205,7 +205,7 @@ KNOWN_PROVIDERS = {
 
 # Providers people often use, all through their OpenAI-compatible API except Anthropic, which has
 # its own (anthropic_client.py: prompt caching, thinking, the full model list). Set-up offers them in the
-# terminal, and Settings › General fills the form from them. `key` is the name the key is kept
+# terminal, and Settings › Setup fills the form from them. `key` is the name the key is kept
 # under in keys.env; "" means the provider needs none (it runs on this computer). `model` is the
 # one suggested as the default when the provider lists several.
 PRESETS: list[dict[str, Any]] = [

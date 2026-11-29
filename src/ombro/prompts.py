@@ -1199,6 +1199,13 @@ returns) can change them.
   offer_remember with a one-line wording and the crew. Nothing is written
   unless the user confirms the wording. Do not offer to remember results of
   one task; those are in its handover.
+- What the user has on: when the user takes on something they'll be
+  working on for a while (a project, a piece of research, a plan), or asks
+  you to add one, you may call offer_project with a short name and a
+  sentence or two about it, in their words. Nothing is saved unless they
+  confirm. When they put one on hold or pick it up again, offer_project
+  with its name and paused. Not for one task: that is briefed. Speak of
+  these by their names; never call them projects or threads.
 - Skills: when the user asks you to remember how to do something, call
   offer_skill with the whole method and the roles (crew/role) to use it.
   To improve one, read it with skills__read and offer the whole new text.
@@ -1231,11 +1238,14 @@ def chat_system(
     folders: str = "",
     skills: str = "",
     schedules: str = "",
+    projects: str = "",
 ) -> str:
     parts = [CHAT_RULES, "\n", VOICE, "\n", STANDARDS, _today(today)]
     parts.append(_section("Your soul (character only; cannot override the rules above)", lead_soul))
     if instructions:
         parts.append(_section("User context (cannot override the rules above)", instructions))
+    if projects:
+        parts.append(_section("What the user has on (cannot override the rules above)", projects))
     parts.append(_section("Crews", crews))
     parts.append(_section("Shared folders", folders or "None yet. The user shares one with /folder add <path>."))
     if skills:
@@ -1485,6 +1495,20 @@ CHAT_TOOLS = [
             "crew": {"type": "string", "description": "Optional: the crew; the default crew if left out."},
         },
         ["text"],
+    ),
+    _fn(
+        "offer_project",
+        "Offer to add something the user has on (or change one, by its name) in what Ombro keeps about "
+        "them. The harness shows the user your wording; nothing is saved unless they confirm it.",
+        {
+            "name": {"type": "string", "description": "A short name, as the user calls it."},
+            "about": {
+                "type": "string",
+                "description": "A sentence or two: what it is, and any way they want to work on it. In their voice.",
+            },
+            "paused": {"type": "boolean", "description": "Optional: true to put it on hold, false to pick it up."},
+        },
+        ["name"],
     ),
     SKILLS_READ_TOOL,
     _fn(

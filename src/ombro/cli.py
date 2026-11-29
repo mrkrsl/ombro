@@ -487,10 +487,15 @@ def cmd_preferences(args) -> int:
             print("Models with their own level in models.md: " + ", ".join(f"{m['model']} ({m['level']})" for m in own))
         return 0
     if args.action == "edit":
+        from ombro import projects
         from ombro.interview import open_in_editor
         from ombro.ui import ConsoleUI
 
-        open_in_editor(home, [home.preferences_config, home.instructions], ConsoleUI(home=home))
+        plate = projects.path(home)
+        if not plate.is_file():
+            plate.parent.mkdir(parents=True, exist_ok=True)
+            plate.write_text(projects.PROJECTS_BODY, encoding="utf-8")
+        open_in_editor(home, [home.preferences_config, home.instructions, plate], ConsoleUI(home=home))
         load_preferences(home)  # read back, so a mistake shows now rather than at the next job
         print("Saved. They are used from the next chat, interview or job.")
         return 0
