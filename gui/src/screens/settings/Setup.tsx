@@ -404,7 +404,7 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
   return (
     <>
     <section className="settings-section">
-      <Field label="Default model" hint="The Lead and every crew member without a model of its own use it.">
+      <Field label="Default model" hint="Ombro and every crew member without a model of its own use it.">
         <span className="form-row tight">
           <select
             aria-label="Default model"

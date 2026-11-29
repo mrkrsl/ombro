@@ -1,4 +1,4 @@
-"""The final report. Facts come from the journal and job.md; the Lead adds judgement.
+"""The final report. Facts come from the journal and job.md; Ombro adds judgement.
 
 Building the facts from files (not from memory) means the same code serves a
 normal job, a stopped job and a job whose process died.
@@ -434,7 +434,7 @@ def _clean_narrative(text: str) -> str:
         lines.pop(0)
     text = "\n".join(lines).strip()
     if "## " not in text:
-        text = "## The Lead's account\n" + text
+        text = "## Ombro's account\n" + text
     return text
 
 
@@ -458,12 +458,12 @@ def stopped_for_approval(f: dict[str, Any]) -> str:
         f"**Stopped for your approval:** {n} {'action' if n == 1 else 'actions'} ({what}) waited for your "
         "approval when the job ended. Jobs do not wait for approvals, so nothing that needed "
         f"{'it' if n == 1 else 'them'} was done. Approving now runs only the waiting "
-        f"{'action' if n == 1 else 'actions'}, not the steps after; to finish the work, ask the Lead in a chat."
+        f"{'action' if n == 1 else 'actions'}, not the steps after; to finish the work, ask Ombro in a chat."
     )
 
 
 def decision_lines(f: dict[str, Any], lead_text: str) -> str:
-    """What waits on the user: the Lead's real decisions (a "None." is dropped), then, from the
+    """What waits on the user: Ombro's real decisions (a "None." is dropped), then, from the
     record, actions waiting for approval and skills waiting for review. "" when nothing does."""
     text = lead_text.strip()
     if NOTHING.match(text.strip("-* ").rstrip(".")):
@@ -508,7 +508,7 @@ READER_SECTIONS = ("Summary", "What was done", "What was not done and why", "Dec
 
 
 def _sections(narrative: str) -> tuple[dict[str, str], str]:
-    """The Lead's account by heading, and anything under headings it was not asked for."""
+    """Ombro's account by heading, and anything under headings it was not asked for."""
     found: dict[str, list[str]] = {}
     extra: list[str] = []
     current: list[str] | None = None
@@ -546,7 +546,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     parts, extra = _sections(narrative or mechanical_narrative(f))
     if not parts.get("Summary") and f.get("finish"):
         parts["Summary"] = _short(" ".join(str(f["finish"]["summary"] or "").split()), 900)
-    if not parts.get("Summary"):  # the Lead wrote none: Ombro's own sentence on how it ended
+    if not parts.get("Summary"):  # Ombro wrote none: Ombro's own sentence on how it ended
         parts["Summary"] = _sections(mechanical_narrative(f))[0].get("Summary", "")
     out += (
         ["## Summary", ""]
@@ -579,7 +579,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     if not_done and not NOTHING.match(not_done.strip("-* ").rstrip(".")):  # no "Nothing." section
         out += ["## What was not done and why", "", not_done, ""]
     if extra:
-        out += ["## The Lead's other notes", "", extra, ""]
+        out += ["## Ombro's other notes", "", extra, ""]
 
     out += [
         "---",
@@ -598,11 +598,11 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         out.append(f"- **Stopped by:** `{f['limit']['limit']}`: {f['limit']['detail']}")
     for fail in f["failures"]:
         out.append(f"- **Failed:** {fail}")
-    if f["finish"] and not narrative:  # the Lead wrote no report: its closing note is all there is
+    if f["finish"] and not narrative:  # Ombro wrote no report: its closing note is all there is
         note_text = _line(f["finish"]["summary"], CLOSING_NOTE_CAP)
         if len(" ".join(str(f["finish"]["summary"] or "").split())) > CLOSING_NOTE_CAP:
             note_text += " (shortened; the full note is in the journal)"
-        out.append(f"- **Lead's closing note ({f['finish']['outcome']}):** {note_text}")
+        out.append(f"- **Ombro's closing note ({f['finish']['outcome']}):** {note_text}")
     out += ["", "## What was asked", "", f"{title}. The full spec: {f['job_dir']}/spec.md"]
     if f["source"]:
         out += ["", f"_Source: {f['source']}_"]
@@ -613,7 +613,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         out.append("No roles were briefed.")
     for i, b in enumerate(f["briefs"], 1):
         out.append(f"{i}. **{b['role']}** ({b['status']}): {_line(b['task'], 160)}")
-        if b.get("result"):  # the role's own word, to check the Lead's account against
+        if b.get("result"):  # the role's own word, to check Ombro's account against
             out.append(f"   - {_line(b['result'].get('summary', ''), 200 if narrative else 500)}")
         if b.get("reason"):
             out.append(f"   - {_line(b['reason'], 500)}")
@@ -623,7 +623,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         unused = [r for r in chosen if r not in {b["role"] for b in f["briefs"]}]
         out += ["", f"The spec gave the work to {', '.join(chosen)}."]
         if others:
-            out.append(f"Also briefed, outside the spec's roles: {', '.join(others)}. The Lead's account says why.")
+            out.append(f"Also briefed, outside the spec's roles: {', '.join(others)}. Ombro's account says why.")
         if unused:
             out.append(f"Not briefed, though the spec named them: {', '.join(unused)}.")
     if f.get("working_files"):
@@ -656,7 +656,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     out += [
         "## Changes to notes.md",
         "",
-        "Lessons the Lead kept in the crew's notes for future jobs: housekeeping, not results.",
+        "Lessons Ombro kept in the crew's notes for future jobs: housekeeping, not results.",
         "",
         *all_notes_lines(f.get("notes")),
         "",
@@ -721,7 +721,7 @@ def _args_line(ev: dict[str, Any], n: int = 200) -> str:
 
 
 def outbox_lines(f: dict[str, Any]) -> list[str]:
-    """Outward actions, from the harness's own record (the journal), never from the Lead."""
+    """Outward actions, from the harness's own record (the journal), never from Ombro."""
     ow = f.get("outward") or {}
     staged, done = ow.get("staged") or [], ow.get("done") or []
     errors, refused, dups = ow.get("errors") or [], ow.get("refused") or [], ow.get("duplicates") or []
@@ -956,7 +956,7 @@ def _skills_waiting(f: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def skill_lines(f: dict[str, Any]) -> list[str]:
-    """Which skills each role read, and the Lead's proposal, from the harness's record."""
+    """Which skills each role read, and Ombro's proposal, from the harness's record."""
     lines: list[str] = []
     reads: dict[str, list[str]] = {}
     for ev in f.get("skill_reads") or []:
@@ -975,7 +975,7 @@ def skill_lines(f: dict[str, Any]) -> list[str]:
         if ev.get("outcome") == "proposed":
             state = DECIDED.get(now.get(str(ev.get("ref")), ""), "waiting for you")
             lines.append(
-                f"Proposed by the Lead: {_skill_words(ev)} (**{ev.get('ref')}**, {state}). "
+                f"Proposed by Ombro: {_skill_words(ev)} (**{ev.get('ref')}**, {state}). "
                 f"Reason: {_line(ev.get('reason', ''), 200)}"
             )
             if ev.get("flags"):
@@ -998,7 +998,7 @@ def circle_lines(f: dict[str, Any]) -> list[str]:
 
 
 def all_notes_lines(events: list[dict[str, Any]] | None) -> list[str]:
-    """The notes section: one part for each crew whose notes the Lead was asked to rewrite."""
+    """The notes section: one part for each crew whose notes Ombro was asked to rewrite."""
     events = list(events or [])
     per_crew = [e for e in events if e.get("crew")]
     if not per_crew:
@@ -1051,7 +1051,7 @@ def notes_lines(ev: dict[str, Any] | None) -> list[str]:
         new, reworded, gone = _lesson_changes(added, removed)
         counts = [f"{n} {word}" for n, word in ((len(new), "new"), (reworded, "reworded"), (len(gone), "removed")) if n]
         lines = [
-            f'The Lead rewrote its part ("From jobs"): {", ".join(counts) or "no lesson changed"}. '
+            f'Ombro rewrote its part ("From jobs"): {", ".join(counts) or "no lesson changed"}. '
             f"notes.md is now {ev.get('size', 0):,} of {ev.get('cap', 0):,} characters."
         ]
         for label, items in (("Added", new), ("Removed", gone)):
@@ -1063,7 +1063,7 @@ def notes_lines(ev: dict[str, Any] | None) -> list[str]:
             lines += ["", "No lesson was added or removed; only the wording or order changed."]
         return lines
     if outcome == "kept":
-        return [f"None. The Lead kept the notes as they were: {note}"]
+        return [f"None. Ombro kept the notes as they were: {note}"]
     if outcome == "refused":
         return [f"Not changed: {note}. The previous notes are kept."]
     return [f"None. The notes were not rewritten: {note}."]
@@ -1080,7 +1080,7 @@ def write_mechanical_report(
     job_dir: Path,
     status: str,
     failure: str | None = None,
-    note: str = "the job's process ended before the Lead could write it",
+    note: str = "the job's process ended before Ombro could write it",
 ) -> Path:
     """Report without the model, from the journal alone. Used when a process died
     or a job could not start."""

@@ -365,7 +365,7 @@ function ApiForm({ current, onDone, onCancel }: { current: ApiRow | null; onDone
           )}
         </span>
       </Field>
-      <Field label="What it's for" hint="A line or two. The Lead decides from this when the API helps a brief.">
+      <Field label="What it's for" hint="A line or two. Ombro decides from this when the API helps a brief.">
         <input className="text-input" value={about} onChange={(e) => setAbout(e.target.value)} />
       </Field>
       <Field label="How to use it (optional)" hint="Its paths and what they return, pasted from its docs. For example: GET /episodes?q=… searches episodes by title.">

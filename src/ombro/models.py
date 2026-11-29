@@ -143,7 +143,7 @@ def _config_path(home: Home, who: str) -> Path:
 
 
 def set_role_model(home: Home, who: str, name: str) -> None:
-    """Set `model:` in the Lead's config (who = lead) or a role's (who = crew/role)."""
+    """Set `model:` in Ombro's config (who = lead) or a role's (who = crew/role)."""
     if name not in load_models(home):
         raise SetupError(f"no model named {name!r} in models.md")
     path = _config_path(home, who)
@@ -155,7 +155,7 @@ def set_role_model(home: Home, who: str, name: str) -> None:
 
 
 def users(home: Home) -> dict[str, list[str]]:
-    """For each model name in a config, who uses it: 'the Lead', or 'Title (Crew)'."""
+    """For each model name in a config, who uses it: 'Ombro', or 'Title (Crew)'."""
     from ombro.home import crew_title
 
     out: dict[str, list[str]] = {}
@@ -168,7 +168,7 @@ def users(home: Home) -> dict[str, list[str]]:
         out.setdefault(str(meta.get("model") or fallback), []).append(label)
 
     if (home.lead_dir / "config.md").is_file():
-        note(home.lead_dir / "config.md", "the Lead", "default")
+        note(home.lead_dir / "config.md", "Ombro", "default")
     for crew in home.crews():
         rdir = home.roles_dir(crew)
         if not rdir.is_dir():
@@ -402,7 +402,7 @@ def default_flow(home: Home, ui, name: str | None = None) -> int:
     except SetupError as e:
         ui.say(str(e))
         return 1
-    ui.say(f"The default model is now {name}. The Lead and roles without a model of their own use it.", level="done")
+    ui.say(f"The default model is now {name}. Ombro and roles without a model of their own use it.", level="done")
     return 0
 
 
@@ -458,10 +458,10 @@ def add_flow(home: Home, ui, client_factory=None) -> int:
 
 
 def people(home: Home) -> list[tuple[str, str]]:
-    """Who can be given a model: ('lead', 'the Lead'), then ('crew/role', 'Title (Crew Title)')."""
+    """Who can be given a model: ('lead', 'Ombro'), then ('crew/role', 'Title (Crew Title)')."""
     from ombro.home import crew_title
 
-    out = [("lead", "the Lead")]
+    out = [("lead", "Ombro")]
     for crew in home.crews():
         rdir = home.roles_dir(crew)
         if not rdir.is_dir():

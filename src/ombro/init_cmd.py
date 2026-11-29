@@ -1,6 +1,6 @@
 """`ombro init`. Part 1 connects a model, by a scripted prompt, because no model
 answers yet. Part 2 is the set-up interview with the Lead, which writes
-preferences/instructions.md and the Lead's soul.md, then offers to add roles.
+preferences/instructions.md and Ombro's soul.md, then offers to add roles.
 
 Keys are typed into a hidden prompt and written to secrets/keys.env, before the interview
 starts. They never reach a model.
@@ -18,7 +18,7 @@ from ombro.settings import ModelSpec, SetupError, load_models, load_tool_setting
 from ombro.ui import UI, ConsoleUI, Failure, Field, Form, Option, Progress
 
 ENDPOINTS = [*PRESETS, {"label": "Another OpenAI-compatible endpoint", "endpoint": None, "model": None, "key": None}]
-# How Ombro works, in the Lead's words: said at the end of set-up, and in the first chat.
+# How Ombro works, in Ombro's words: said at the end of set-up, and in the first chat.
 WELCOME_WORK = (
     "Okay. One thing worth knowing: most of what I do happens while you're away. You brief me, "
     "the crew works in the background, and I report back. When you'd rather watch, we can do it "
@@ -59,10 +59,10 @@ def _write_default_model(home: Home, entry: dict) -> None:
     mdfile.write(home.models, meta, body)
 
 
-# A fresh install: the Lead's first words are this one question, under the home screen.
+# A fresh install: Ombro's first words are this one question, under the home screen.
 WELCOME = (
-    "Welcome. I'm the Ombro Lead. You'll brief me about the work you want to get done. "
-    "Let's get set up. What should I call you?"
+    "Welcome. I'm Ombro. You'll brief me about the work you want to get done, and I'll lead the crews "
+    "that do it. Let's get set up. What should I call you?"
 )
 GETTING_STARTED = (
     "First I'll create your home and working folders, then I'll ask you a few basic questions. "
@@ -541,9 +541,9 @@ def _next_steps(home: Home, ui: UI) -> None:
     ui.say(
         "\nNext:\n"
         "  ombro role add          add a role (or `ombro role list` to see the crew)\n"
-        "  ombro brief             describe a task; the Lead turns it into a spec\n"
+        "  ombro brief             describe a task; Ombro turns it into a spec\n"
         "  ombro specs             list saved specs, by name\n"
         "  ombro start             brief a task and start it straight away\n"
-        "  ombro chat              talk with the Lead about past work (read-only)\n"
+        "  ombro chat              talk with Ombro about past work (read-only)\n"
         "  ombro limits            see how far jobs and interviews may go"
     )

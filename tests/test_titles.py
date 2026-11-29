@@ -22,10 +22,18 @@ def test_a_fresh_home_has_titles(tmp_path):
     h = Home(tmp_path / "h")
     ensure_home(h)
     limits = load_limits(h)
-    assert load_lead(h, limits).title == "Lead"
-    assert load_lead(h, limits).soul.startswith("You are the Ombro Lead: the user's right hand.")
+    assert load_lead(h, limits).title == "Ombro"
+    assert load_lead(h, limits).soul.startswith("You are Ombro: the user's shadow at work")
     assert crew_title(h, "default") == "Default Crew"
     assert crew_roles(h, "default", limits)["general-assistant"].title == "General Assistant"
+
+
+def test_an_older_homes_lead_titled_lead_reads_as_ombro(tmp_path):
+    h = Home(tmp_path / "h")
+    ensure_home(h)
+    meta, body = mdfile.read(h.lead_dir / "config.md")
+    mdfile.write(h.lead_dir / "config.md", {**meta, "title": "Lead"}, body)
+    assert load_lead(h, load_limits(h)).title == "Ombro"
 
 
 def test_a_role_or_crew_without_a_title_shows_its_name_tidied(home):

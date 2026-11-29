@@ -166,7 +166,7 @@ def test_edit_the_wording_and_change_who(chat, mark, bob, tmp_path, box):
 def test_the_update_command(chat, bob, paired):
     chat([], ["/update @bob The board meets on the 3rd.", "y"])
     assert bob_got(bob) == ["The board meets on the 3rd."]
-    assert "[Ombro note: the user sent this update to Bob Smith" in chat.chat.pending_note
+    assert "[App note: the user sent this update to Bob Smith" in chat.chat.pending_note
 
 
 def test_the_update_command_without_a_circle(chat):

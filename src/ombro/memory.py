@@ -6,7 +6,7 @@ characters, and nothing else. Everything older is reached by search.
 
 - index.md: one line per job, written by the harness, never the model.
 - notes.md: two parts. "From you" is the user's and is never changed by the
-  model. "From jobs" is the Lead's, rewritten at the end of a job. Both count
+  model. "From jobs" is Ombro's, rewritten at the end of a job. Both count
   towards one cap, and a write over it is refused.
 - search: keyword scoring over the sections of past reports. Chat transcripts
   are never searched or read.
@@ -57,7 +57,7 @@ def _rel(home: Home, path: Path) -> str:
 @dataclass
 class Notes:
     """notes.md in its parts. `from_you` is kept exactly as found, so a rewrite
-    of the Lead's part can never change a character of the user's."""
+    of Ombro's part can never change a character of the user's."""
 
     preamble: str = NOTES_TITLE
     from_you: str = "\n"
@@ -111,7 +111,7 @@ def _write_notes(home: Home, crew: str, notes: Notes) -> None:
 
 
 def clean_from_jobs(text: str) -> str:
-    """The Lead's part as it is written: no headings, ends with one newline."""
+    """Ombro's part as it is written: no headings, ends with one newline."""
     text = str(text or "").replace("\r\n", "\n").strip("\n")
     for ln in text.splitlines():
         if re.match(r"^\s{0,3}#{1,6}\s", ln) or ln.strip().lower() in ("from you", "from jobs"):
@@ -127,7 +127,7 @@ def with_from_jobs(notes: Notes, text: str) -> Notes:
 
 
 def lessons(from_jobs: str) -> list[str]:
-    """The Lead's part as its lessons: one per list item (a line starting "- " or "* ", with any lines
+    """Ombro's part as its lessons: one per list item (a line starting "- " or "* ", with any lines
     under it), or one per line where it is not a list."""
     items: list[str] = []
     for line in from_jobs.splitlines():
@@ -152,7 +152,7 @@ def edit_from_jobs(
     drop: list | None = None,
     replace: list | None = None,
 ) -> tuple[Notes, Notes]:
-    """Change the Lead's part lesson by lesson rather than writing it all again (23 Nov 2026: a rewrite of
+    """Change Ombro's part lesson by lesson rather than writing it all again (23 Nov 2026: a rewrite of
     full notes after every job cost minutes, and ran out of room). Lessons to drop or replace are named by
     their text as it is. Returns (old, new); raises NotesError, changing nothing, if one isn't found or the
     file would pass its cap."""
@@ -185,7 +185,7 @@ def edit_from_jobs(
 
 
 def replace_from_jobs(home: Home, crew: str, text: str, cap: int) -> tuple[Notes, Notes]:
-    """Replace the Lead's part. Returns (old, new). Raises NotesError over the cap."""
+    """Replace Ombro's part. Returns (old, new). Raises NotesError over the cap."""
     old = read_notes(home, crew)
     new = with_from_jobs(old, text)
     if new.size > cap:
@@ -200,7 +200,7 @@ def replace_from_jobs(home: Home, crew: str, text: str, cap: int) -> tuple[Notes
 
 
 def notes_diff(old: Notes, new: Notes) -> tuple[list[str], list[str]]:
-    """(added, removed) lines of the Lead's part, worked out by the harness."""
+    """(added, removed) lines of Ombro's part, worked out by the harness."""
     before, after = old.job_lines(), new.job_lines()
     added = [ln for ln in after if ln not in before]
     removed = [ln for ln in before if ln not in after]

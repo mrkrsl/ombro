@@ -1,4 +1,4 @@
-"""The Lead loop: one job, from spec to report."""
+"""The lead loop: one job, from spec to report."""
 
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ class Engine:
         self._skill_earlier: list[dict[str, Any]] = []  # earlier jobs a skill proposal may name
         self.crews = jobs.job_crews(meta)
         self.limits = Limits.from_dict(meta["limits"])  # fixed when the job was created
-        self.live = bool(meta.get("live"))  # a live job: the user is watching, and the Lead may ask them
+        self.live = bool(meta.get("live"))  # a live job: the user is watching, and Ombro may ask them
         self.scope = outward.Scope()  # what the job made and what waits, so related calls are one piece of work
         self.carry = carry_mod.Carry()  # private material read in the job, against what the browser carries out
         self.clock = clock
@@ -338,7 +338,7 @@ class Engine:
             )
 
     def _load_apis(self) -> None:
-        """Offer each web API in tools.md to every crew member (not the Lead), as its tools."""
+        """Offer each web API in tools.md to every crew member (not Ombro), as its tools."""
         from ombro.apitool import api_tools
 
         tools = [
@@ -362,7 +362,7 @@ class Engine:
 
     def _load_composio(self) -> None:
         """Offer the tools of each toolkit connected in the user's Composio account to every crew
-        member (not the Lead), as the web APIs are."""
+        member (not Ombro), as the web APIs are."""
         if not self.tool_settings.composio:
             return
         from ombro import composio
@@ -740,7 +740,7 @@ class Engine:
                     self.journal.write(
                         "lead",
                         "finish",
-                        "the Lead replied twice without calling a tool; treated as finish",
+                        "Ombro replied twice without calling a tool; treated as finish",
                         outcome="done",
                         summary=_short(reply.content or "", 500),
                     )
@@ -771,7 +771,7 @@ class Engine:
                 messages.append(_tool_message(tc.id, out, src))
 
     def _so_far(self) -> str:
-        """Time and rounds left, for the Lead after each brief, so it plans its last steps to fit."""
+        """Time and rounds left, for Ombro after each brief, so it plans its last steps to fit."""
         from ombro.settings import format_duration
 
         left = max(0.0, self.limits.job_timeout - self.gate.elapsed())
@@ -805,7 +805,7 @@ class Engine:
             clock=self.clock,
         )
         if got is None:
-            self.journal.write("harness", "unanswered", "no answer came; the Lead carries on without one")
+            self.journal.write("harness", "unanswered", "no answer came; Ombro carries on without one")
             return {"answer": None, "note": livejob.NO_ANSWER}
         self.journal.write("you", "answered", _short(got, 300), answer=got)
         return {"answer": got}
@@ -829,7 +829,7 @@ class Engine:
         hearing = tc.name == "circle__search" and getattr(self, "_circle_on", False)
         name = "memory.search" if searching else "skills.read" if reading else "circle.search" if hearing else tc.name
         try:
-            # The Lead's own tools are bounded by max_rounds; memory.search has a per-job cap.
+            # Ombro's own tools are bounded by max_rounds; memory.search has a per-job cap.
             self.gate.check_tool_call(
                 "lead", name, _canonical(tc.arguments, tc.raw_arguments), capped=searching or reading or hearing
             )
@@ -875,10 +875,10 @@ class Engine:
     LEAD_EDIT_MAX_CHARS = 4_000  # a correction or a reworded paragraph; new writing is a role's work
 
     def _lead_workspace(self, name: str, args: dict) -> dict[str, Any]:
-        """workspace.read, .list or .edit for the Lead: this job's files and the folders shared with it."""
+        """workspace.read, .list or .edit for Ombro: this job's files and the folders shared with it."""
         path = str(args.get("path") or "").strip().lstrip("/")
         if path and path.split("/", 1)[0] not in ("workspace", "scratch", "shared"):
-            return {"error": "the Lead reaches only this job's files (workspace/, scratch/) and shared/<name>/"}
+            return {"error": "Ombro reaches only this job's files (workspace/, scratch/) and shared/<name>/"}
         if name == "workspace.edit":
             return self._lead_edit(path, args)
         tool = self.registry.get(name)
@@ -896,7 +896,7 @@ class Engine:
         return out
 
     def _lead_edit(self, path: str, args: dict) -> dict[str, Any]:
-        """Exact replacements in a file, for corrections the Lead makes itself instead of briefing a role."""
+        """Exact replacements in a file, for corrections Ombro makes itself instead of briefing a role."""
         from ombro.native import edit
 
         if not path:
@@ -1459,11 +1459,11 @@ class Engine:
     NOTES_ATTEMPTS = 2
 
     def _notes(self, status: str) -> None:
-        """The Lead rewrites its part of notes.md for each crew whose roles it briefed, one crew
+        """Ombro rewrites its part of notes.md for each crew whose roles it briefed, one crew
         per call, before the report. Each is recorded as a `notes` event that the report shows."""
         events = journal_mod.read(self.job_dir / "journal.jsonl")
         if self.lead is None or self.lead.model not in self.models:
-            self.journal.write("harness", "notes", "the Lead could not be loaded", outcome="skipped")
+            self.journal.write("harness", "notes", "Ombro could not be loaded", outcome="skipped")
             return
         briefed = {str(e.get("crew") or "") for e in events if e.get("action") == "briefed"}
         crews = [c for c in self.crews if c in briefed]
@@ -1533,7 +1533,7 @@ class Engine:
             for extra in reply.tool_calls[1:]:
                 messages.append(_tool_message(extra.id, {"error": "one call at a time; ignored"}))
             if tc is None or tc.name == "keep_notes":
-                why = str((tc.arguments or {}).get("reason") or "") if tc else "the Lead replied without a tool"
+                why = str((tc.arguments or {}).get("reason") or "") if tc else "Ombro replied without a tool"
                 if tc:
                     messages.append(_tool_message(tc.id, {"ok": True}))
                 return record("kept", _short(why or "nothing new to keep", 300))
@@ -1562,7 +1562,7 @@ class Engine:
                 messages.append(_tool_message(tc.id, {"error": str(e)}))
                 last_error = str(e)
                 if refused >= self.NOTES_ATTEMPTS:
-                    return record("refused", f"the Lead's change was refused twice: {_short(last_error, 300)}")
+                    return record("refused", f"Ombro's change was refused twice: {_short(last_error, 300)}")
                 continue
             added, removed = memory.notes_diff(old, new)
             messages.append(_tool_message(tc.id, {"ok": True}))
@@ -1574,14 +1574,14 @@ class Engine:
                 size=new.size,
                 cap=cap,
             )
-        return record("refused", "the Lead did not write the notes in the form required")
+        return record("refused", "Ombro did not write the notes in the form required")
 
     # -- skills ------------------------------------------------------------
 
     SKILL_CALLS = 4  # the proposal, or none, plus a few skill reads
 
     def _skill_step(self, status: str) -> None:
-        """The Lead may propose one skill, into the outbox, after a completed job in which a
+        """Ombro may propose one skill, into the outbox, after a completed job in which a
         role returned a result. Recorded as a `skills` event."""
 
         def record(outcome: str, note: str, **extra: Any) -> None:
@@ -1595,7 +1595,7 @@ class Engine:
         if not any(e.get("action") == "returned" and e.get("status") == "ok" for e in events):
             return record("skipped", "no role returned a result, so no skill was considered", quiet=True)
         if self.lead is None or self.lead.model not in self.models:
-            return record("skipped", "the Lead could not be loaded")
+            return record("skipped", "Ombro could not be loaded")
         waiting = outbox.skills_waiting(self.home)
         if waiting >= self.limits.skill_proposals_waiting:
             return record(
@@ -1658,7 +1658,7 @@ class Engine:
             for extra in reply.tool_calls[1:]:
                 messages.append(_tool_message(extra.id, {"error": "one call at a time; ignored"}))
             if tc is None or tc.name == "no_skill":
-                why = str((tc.arguments or {}).get("reason") or "") if tc else "the Lead replied without a tool"
+                why = str((tc.arguments or {}).get("reason") or "") if tc else "Ombro replied without a tool"
                 return record("none", _short(why or "nothing new to keep", 300))
             if tc.arguments is None:
                 messages.append(_tool_message(tc.id, {"error": "the arguments were not a JSON object"}))
@@ -1676,8 +1676,8 @@ class Engine:
                 messages.append(_tool_message(tc.id, {"error": "use skills__propose, skills__read or no_skill"}))
                 refused += 1
             if refused >= 2:
-                return record("refused", "the Lead's proposal was refused twice")
-        record("refused", "the Lead did not finish deciding within its calls")
+                return record("refused", "Ombro's proposal was refused twice")
+        record("refused", "Ombro did not finish deciding within its calls")
 
     def _propose_skill(self, args: dict) -> dict[str, Any]:
         name = str(args.get("name") or "").strip()
@@ -1863,7 +1863,7 @@ class Engine:
                 if text:
                     narrative = text
                 else:
-                    note = "the Lead's report reply was empty"
+                    note = "Ombro's report reply was empty"
             except LimitReached as e:
                 note = f"the gate refused the report call ({e.limit}: {e.detail})"
             except ModelError as e:
@@ -1873,9 +1873,9 @@ class Engine:
             except Exception as e:
                 note = f"the report call failed: {type(e).__name__}: {e}"
         else:
-            note = "the Lead could not be loaded"
+            note = "Ombro could not be loaded"
         if note:
-            self.journal.write("harness", "warning", f"report written without the Lead: {note}")
+            self.journal.write("harness", "warning", f"report written without Ombro: {note}")
         self._save_usage()
         facts = report.gather_facts(self.home, self.job_dir, status)
         path = report.write(self.job_dir, report.render(facts, narrative, note))

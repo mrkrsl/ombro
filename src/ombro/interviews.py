@@ -125,7 +125,7 @@ class SetupPurpose(Purpose):
     )
     proposal_intro = (
         "Great, I think I've got everything I need. Here's how I've written up your instructions, "
-        "and my own character as your Lead. Have a read through. You can then choose one of the "
+        "and my own character as your lead. Have a read through. You can then choose one of the "
         "options at the end to save them, ask me to change them, or edit them yourself."
     )
     rules = prompts.SETUP_INTERVIEW
@@ -155,7 +155,7 @@ class SetupPurpose(Purpose):
             ("The user's name", name or "(they chose not to give one: do not ask for it)"),
             ("Current preferences/instructions.md", instructions or "(empty: nothing is known about the user yet)"),
             ("Your built-in character (fixed: it is not in soul.md and cannot change)", LEAD_SOUL.strip()),
-            ("Current Lead soul.md (what is added to it)", soul or "(nothing added yet)"),
+            ("Current lead soul.md (what is added to it)", soul or "(nothing added yet)"),
         ]
 
     def tool(self) -> dict:
@@ -386,7 +386,7 @@ class RolePurpose(Purpose):
         if not NAME.match(name):
             raise ProposalError("the name must use lower-case letters, digits, - and _")
         if name == "lead" or meta.get("kind") == "lead":
-            raise ProposalError("there is one Lead already, above every crew; propose a specialist or a helper")
+            raise ProposalError("there is one lead already, Ombro, above every crew; propose a specialist or a helper")
         if meta.get("kind") not in KINDS[1:]:
             raise ProposalError("kind must be specialist or helper")
         if self.folder(name).exists():
@@ -431,7 +431,7 @@ class RolePurpose(Purpose):
 def role_warnings(tools: list[str]) -> list[str]:
     if not tools:
         return [
-            "this role has no tools. It cannot read or write workspace files, or search or fetch, so the Lead "
+            "this role has no tools. It cannot read or write workspace files, or search or fetch, so Ombro "
             "must put everything it needs into the brief itself."
         ]
     out = []
@@ -456,7 +456,7 @@ SPEC_FIELDS = [
 
 class BriefPurpose(Purpose):
     kind = "brief"
-    title = "Task brief: the Lead will ask about one task and write a spec for it."
+    title = "Task brief: Ombro will ask about one task and write a spec for it."
     intro = (
         "I'll ask you about this one piece of work, then write a spec the crew can work from "
         "without needing to ask you anything. It's usually a few questions, fewer when a skill already says "
@@ -699,7 +699,7 @@ class BriefPurpose(Purpose):
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "Optional: the roles the user wants to do the work, as crew/role or the "
-                "role's name. The job's Lead briefs them for the work.",
+                "role's name. Ombro briefs them for the work.",
             },
             "title": {"type": "string", "description": "One line saying what the task is."},
             "details": {
@@ -935,7 +935,7 @@ class BriefPurpose(Purpose):
             except ProposalError:
                 raise
             warnings.append(
-                "the work goes to " + ", ".join(given) + "; the Lead may brief others only for side "
+                "the work goes to " + ", ".join(given) + "; Ombro may brief others only for side "
                 "tasks, and the report says who and why."
             )
         if meta.get("folders"):
@@ -1007,7 +1007,7 @@ def share_question(ui, name: str, may_write: bool) -> str | None:
 
 
 def start(home: Home, purpose: Purpose, crew: str, limits: Limits, **kwargs):
-    """Hold one interview with the Lead. kwargs go to Interview (ui, or ask, say and edit; client_factory…)."""
+    """Hold one interview with Ombro. kwargs go to Interview (ui, or ask, say and edit; client_factory…)."""
     from ombro.interview import Interview
     from ombro.settings import load_preferences
 

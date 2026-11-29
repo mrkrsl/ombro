@@ -35,7 +35,7 @@ class Event:
 
 @dataclass
 class LeadSaid(Event):
-    """The Lead's own words. `asks` is true when it is waiting for an answer."""
+    """Ombro's own words. `asks` is true when it is waiting for an answer."""
 
     kind: ClassVar[str] = "lead"
     text: str
@@ -64,7 +64,7 @@ class Note(Event):
 
 @dataclass
 class Failure(Event):
-    """Something went wrong. Shown on its own, never mistaken for the Lead."""
+    """Something went wrong. Shown on its own, never mistaken for Ombro."""
 
     kind: ClassVar[str] = "error"
     text: str
@@ -180,9 +180,9 @@ class JobEnded(Event):
     files: list[JobFile] = field(default_factory=list)
     waiting: int = 0
     live: bool = False  # a live job: its report opens in the chat
-    summary: str = ""  # the Lead's short paragraph from the report (its Summary)
+    summary: str = ""  # Ombro's short paragraph from the report (its Summary)
     again: str = ""  # restart or resume, for a job that didn't finish; "" otherwise
-    again_text: str = ""  # the Lead's offer to restart or resume it
+    again_text: str = ""  # Ombro's offer to restart or resume it
     offers: list[JobOffer] = field(default_factory=list)
     pass_on_text: str = ""  # something in the job someone in your circle may want to know, and the offer
     pass_on: list[JobOffer] = field(default_factory=list)  # Tell them / Not now
@@ -524,8 +524,8 @@ def parse_answer(f: Field, raw: Any) -> tuple[Any, str | None]:
 class SetAside(BaseException):
     """Raised by `UI.ask` when the user sent a new message instead of answering a question that
     may be set aside (`Field.aside`): the question goes unanswered, and the message is the
-    session's to send to the Lead next. Not an Exception, so that, like an interruption, it
-    passes the handlers that turn a tool's failure into an error for the Lead."""
+    session's to send to Ombro next. Not an Exception, so that, like an interruption, it
+    passes the handlers that turn a tool's failure into an error for Ombro."""
 
     def __init__(self, field: Field):
         super().__init__(field.label or field.name)
@@ -566,7 +566,7 @@ def field_prompt(f: Field) -> str:
 def render(event: Event) -> list[str]:
     """The lines the command line prints for an event."""
     if isinstance(event, LeadSaid):
-        return [f"Lead: {event.text}\n"] if event.asks else [f"\nLead: {event.text}\n"]
+        return [f"Ombro: {event.text}\n"] if event.asks else [f"\nOmbro: {event.text}\n"]
     if isinstance(event, Progress):
         return [f"\n[{event.text}]"]
     if isinstance(event, Failure):
@@ -574,7 +574,7 @@ def render(event: Event) -> list[str]:
     if isinstance(event, ChatCleared):
         return []
     if isinstance(event, PastTurn):
-        return [f"{'You' if event.who == 'you' else 'Lead'}: {event.text}"]
+        return [f"{'You' if event.who == 'you' else 'Ombro'}: {event.text}"]
     if isinstance(event, ModeChanged):
         if not event.text:
             return []

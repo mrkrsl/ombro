@@ -168,8 +168,8 @@ def test_command_line_prompts(f, expected):
 
 
 def test_command_line_rendering_of_events():
-    assert render(LeadSaid("Hi")) == ["\nLead: Hi\n"]
-    assert render(LeadSaid("Who?", asks=True)) == ["Lead: Who?\n"]
+    assert render(LeadSaid("Hi")) == ["\nOmbro: Hi\n"]
+    assert render(LeadSaid("Who?", asks=True)) == ["Ombro: Who?\n"]
     assert render(Progress("●○ 1 of 2 covered")) == ["\n[●○ 1 of 2 covered]"]
     assert render(Failure("The model call failed.")) == ["\nThe model call failed."]
     assert render(Note("Gaps:", items=["one"], spaced=True)) == ["\nGaps:", "  - one"]

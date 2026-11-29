@@ -114,7 +114,7 @@ def role_folder(home: Home, crew: str, role: str) -> Path:
     from ombro.roles import NAME
 
     if role == "lead":
-        raise RemoveError("The Lead can't be removed; there is one, above every crew.")
+        raise RemoveError("Ombro can't be removed; there is one, above every crew.")
     folder = home.roles_dir(crew) / role
     if crew not in home.crews() or not NAME.match(role) or not folder.is_dir():
         raise LookupError(f"no role {crew}/{role}")

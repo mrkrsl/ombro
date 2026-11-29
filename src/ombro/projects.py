@@ -27,7 +27,7 @@ MAX_PROJECTS = 30
 PROJECTS_BODY = """\
 <!--
 What you have on at the moment: one heading for each, with a sentence or two about it.
-The Lead is given these in every chat, and uses the one the conversation is about.
+Ombro is given these in every chat, and uses the one the conversation is about.
 A paused one is only named. Comments like this one are not sent to the model.
 -->
 """

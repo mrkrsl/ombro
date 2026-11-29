@@ -121,7 +121,7 @@ def _show_skill(a: outbox.Action, home: Home) -> None:
         print(f"  Adds      {v['adds']}")
     if v.get("jobs"):
         print(f"  Jobs      earlier jobs of its kind: {', '.join(v['jobs'])}")
-    print("  Declining it means the Lead won't suggest it again.")
+    print("  Declining it means Ombro won't suggest it again.")
     if v["flags"]:
         print(f"  Warning   signs of injected text in it: {', '.join(v['flags'])}. Read it closely.")
     if v["changed_since"] and a.status == "pending":

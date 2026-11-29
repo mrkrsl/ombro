@@ -14,7 +14,7 @@ A script is a list of entries, consumed in order. Each entry is a dict:
 or a callable taking (messages, tools) and returning such a dict.
 When the script runs out, calls fail with a ModelError.
 
-The Lead's optional skill call at the end of a job (it is offered
+Ombro's optional skill call at the end of a job (it is offered
 `skills__propose`) is answered `no_skill` without using an entry, unless the
 next entry answers it itself (skills__propose, skills__read or no_skill).
 """
@@ -217,7 +217,7 @@ def say(text: str, **extra) -> dict:
 
 
 def keep_notes(reason: str = "Nothing new to keep.", **extra) -> dict:
-    """The Lead's reply in the notes call at the end of a job that briefed a role."""
+    """Ombro's reply in the notes call at the end of a job that briefed a role."""
     return {"tool_calls": [{"name": "keep_notes", "arguments": {"reason": reason}}], **extra}
 
 

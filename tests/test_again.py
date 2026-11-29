@@ -156,4 +156,4 @@ def test_a_job_that_ends_unfinished_tells_the_lead_of_the_offer(job, home):
     e = job_ended(home, earlier.name)
     chat.job_ended(e.job_id, e.text, e.status, e.again_text, e.again)
     assert f"call offer_start with job '{earlier.name}'" in chat.pending_note
-    assert any(x.startswith("**Lead:** It hit its token limit") for x in chat.transcript.entries)
+    assert any(x.startswith("**Ombro:** It hit its token limit") for x in chat.transcript.entries)

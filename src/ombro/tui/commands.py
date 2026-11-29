@@ -216,7 +216,7 @@ def render_notice(e: JobEnded, app: "OmbroApp") -> Text:
         return Text(e.text, style=p.text)
     out.append(e.text, style=f"bold {p.text}")
     out.append(f"\n{e.brief}\n", style=p.muted)
-    if e.summary:  # the Lead's short paragraph
+    if e.summary:  # Ombro's short paragraph
         out.append(" ".join(e.summary.split()) + "\n", style=p.text)
     if e.files:
         out.append("Here's what it made:\n", style=p.text)
