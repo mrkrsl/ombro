@@ -776,7 +776,7 @@ describe("Settings › Your circle", () => {
     render(<Settings />);
     expect(await screen.findByText("river-amber-seven")).toBeInTheDocument();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Your Ombro", "People in your circle", "Folders for updates", "What arrived"]);
+    expect(headings).toEqual(["Your Ombro", "People in your circle", "Shared folders for updates", "What arrived"]);
     expect(screen.queryByText(/new update/)).not.toBeInTheDocument(); // updates are ambient: no counts
     expect(screen.getByLabelText("What Bob Smith cares about")).toHaveValue("Finance");
     expect(await screen.findByText("The deck is final.")).toBeInTheDocument();
@@ -808,15 +808,16 @@ describe("Settings › Your circle", () => {
     expect(note.compareDocumentPosition(people) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("offers Add a folder even with no folders yet, under its explanation", async () => {
+  it("offers to add a shared folder even with none yet, under its explanation", async () => {
     const empty = { ...circleView, folders: [], people: [], new: 0 };
     replies["/circle"] = empty;
     useStore.setState({ circle: empty });
     render(<Settings />);
-    expect(await screen.findByRole("heading", { name: "Folders for updates" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Shared folders for updates" })).toBeInTheDocument();
     expect(screen.getByText(/where each Ombro in your circle leaves its updates/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add a folder" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Add a folder" })).not.toBeInTheDocument();
+    expect(screen.getByText(/where each Ombro in your circle/)).toHaveClass("lede"); // as the page's own words
+    expect(screen.getByRole("button", { name: "Add a shared folder for updates" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Add a/ })).not.toBeInTheDocument();
   });
 
   it("says when an update was sent", () => {

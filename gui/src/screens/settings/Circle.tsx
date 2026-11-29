@@ -1,7 +1,7 @@
 // Settings › Your circle: the people your Ombro keeps up to date, and who keep you up to date,
 // through folders you both sync. Your Ombro (name and fingerprint), a note to send people so they get
-// Ombro too, People in your circle (what each cares about, Mute), Folders for updates (members to
-// accept, Leave, ignored files, Add a folder), and What arrived (Forget). Updates are ambient: a
+// Ombro too, People in your circle (what each cares about, Mute), Shared folders for updates
+// (members to accept, Leave, ignored files, and adding one), and What arrived (Forget). Updates are ambient: a
 // signed one from someone you accepted is simply kept, with no notice; the only yes is accepting
 // someone. Nothing here sends: an update goes from chat, where you say yes.
 
@@ -205,7 +205,7 @@ function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Pr
       {path === null ? (
         <div className="form-actions">
           <button className="primary" onClick={() => void start()}>
-            Add a folder
+            Add a shared folder for updates
           </button>
         </div>
       ) : (
@@ -270,7 +270,7 @@ function Arrived({ version, onChange }: { version: number; onChange: () => Promi
   return (
     <section className="settings-section">
       <h2>What arrived</h2>
-      <div className="rows spaced">
+      <div className="rows">
         {list.map((u) => (
           <div className="row-block" key={u.id}>
             <Item
@@ -339,8 +339,8 @@ export function Circle() {
         </section>
       )}
       <section className="settings-section">
-        <h2>Folders for updates</h2>
-        <p className="field-hint circle-hint">
+        <h2>Shared folders for updates</h2>
+        <p className="lede circle-hint">
           Folders on services like Google Drive and Dropbox, where each Ombro in your circle leaves its updates. Make a
           folder, share it with the people you want to keep in the loop, then add it here. Everyone on a folder sees
           what's sent to it, and an update can't be recalled.{" "}

@@ -2491,9 +2491,8 @@ input[type="checkbox"]:not([role="switch"]) {
   border-top: none;
   margin-top: 18px;
 }
-.circle-hint {
+.lede.circle-hint {
   margin: 0 0 18px;
-  max-width: 680px;
 }
 .circle-hint + .form-actions,
 .rows.spaced + .form-actions,
