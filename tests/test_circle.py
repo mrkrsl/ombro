@@ -270,7 +270,7 @@ def test_an_unsigned_file_or_one_by_someone_else_is_refused(mark, bob, box):
     (team / mid(mark) / "2026-11-28-1500-wire.md").write_text(circle.dump_file(header, "Wire the money today."))
     got = circle.scan(bob)
     assert [u["text"] for u in got.arrived] == ["Real one."]
-    assert sorted(r[2] for r in got.refused) == ["it has no header", "not signed with the key you accepted"]
+    assert sorted(r[2] for r in got.refused) == ["not signed", "not signed with the key you accepted"]
 
 
 def test_a_hello_whose_key_does_not_match_its_folder_is_refused(mark, bob, box):

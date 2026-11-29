@@ -867,7 +867,10 @@ def _scan_updates(home: Home, f: Folder, mid: str, m: Member, seen: dict[str, An
 
 
 def _check_update(text: str, mid: str, key: str) -> tuple[dict[str, Any], str]:
-    header, body = parse_file(text)
+    try:
+        header, body = parse_file(text)
+    except CircleError:
+        raise CircleError("not signed") from None  # a file someone dropped in, not an update: say so plainly
     if header.get("ombro") != UPDATE_FORMAT:
         raise CircleError("not an Ombro update")
     if not header.get("signature"):
