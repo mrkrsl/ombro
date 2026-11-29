@@ -130,7 +130,7 @@ describe("Settings › You", () => {
     replies["/memory"] = new ApiError(404, "404");
     useStore.setState({ remote: true, serverVersion: "0.5.2" });
     render(<Settings />);
-    expect(await screen.findAllByText(/The server runs Ombro 0\.5\.2, which doesn't have this yet/)).toHaveLength(1);
+    expect(await screen.findAllByText(/The server runs Ombro 0\.5\.2, which doesn't have additional features/)).toHaveLength(1);
     expect(screen.queryByText("404")).not.toBeInTheDocument();
     expect(screen.getByLabelText("What should Ombro call you?")).toBeInTheDocument(); // the rest of the page still works
   });
@@ -852,8 +852,11 @@ describe("Settings › Your circle", () => {
     useStore.setState({ circle: null, circleProblem: "", remote: true, serverVersion: "0.5.2" });
     render(<Settings />);
     expect(
-      await screen.findByText("The server runs Ombro 0.5.2, which doesn't have this yet. Update Ombro on the server to use it."),
-    ).toBeInTheDocument();
+      await screen.findByText(
+        "The server runs Ombro 0.5.2, which doesn't have additional features that would appear here yet. Update Ombro on the server to use it.",
+      ),
+    ).toHaveClass("notice"); // something to know, not an error
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   });
 

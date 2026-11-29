@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Client } from "../../api/serve";
 import { problemText, useStore } from "../../store/store";
+import { behind } from "../../where";
 
 export type Check = { blocked: string | null; warnings: string[] };
 
@@ -138,11 +139,21 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 export function Problem({ text }: { text: string }) {
-  return text ? (
+  const serverVersion = useStore((s) => s.serverVersion);
+  if (!text) return null;
+  // A server older than the app isn't an error: it's said as a notice, in blue.
+  if (text === behind(serverVersion)) {
+    return (
+      <p className="problem notice" role="status">
+        {text}
+      </p>
+    );
+  }
+  return (
     <p className="problem" role="alert">
       {text}
     </p>
-  ) : null;
+  );
 }
 
 /** "invented-fact-check" → "Invented fact check". */
