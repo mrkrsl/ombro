@@ -60,7 +60,7 @@ def test_a_crew_cannot_have_a_lead_of_its_own(home):
     (home.roles_dir("default") / "lead").mkdir()
     shutil.copy(home.lead_dir / "config.md", home.roles_dir("default") / "lead" / "config.md")
     shutil.copy(home.lead_dir / "soul.md", home.roles_dir("default") / "lead" / "soul.md")
-    with pytest.raises(RoleError, match="a crew has no Lead of its own"):
+    with pytest.raises(RoleError, match="a crew has no lead of its own"):
         crew_roles(home, "default", load_limits(home))
 
 
@@ -286,4 +286,4 @@ def test_the_chat_lead_is_the_one_lead(home):
 
     chat = Chat(home, ask=lambda p: "/quit", say=lambda t: None, client_factory=lambda spec: None)
     assert chat.lead.path == home.lead_dir
-    assert "one orchestrator above all the user's Ombro crews" in prompts.CHAT_RULES
+    assert "one orchestrator above all the user's crews" in prompts.CHAT_RULES

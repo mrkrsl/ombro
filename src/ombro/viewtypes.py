@@ -7,7 +7,7 @@ desktop app's TypeScript types can be generated from them (gui/scripts/schema.py
 
 from __future__ import annotations
 
-from typing import Any, NotRequired
+from typing import Any, Literal, NotRequired
 
 # Not typing's: pydantic (which reads these for the app's schema) refuses typing.TypedDict
 # before Python 3.12, and Ombro supports 3.11.
@@ -259,13 +259,48 @@ class Preferences(TypedDict):
     files: dict[str, str]
 
 
+class ProjectRow(TypedDict):
+    id: str  # kept across renames
+    name: str
+    about: str  # a sentence or two
+    paused: bool  # the Lead is only given its name
+
+
+class ProjectList(TypedDict):
+    """Settings › You › What's on your plate: the projects the user has on, in order."""
+
+    projects: list[ProjectRow]
+    file: str
+
+
+class MemoryLine(TypedDict):
+    key: str  # sent back unchanged, so the server knows which line it was
+    source: Literal["you", "jobs"]  # yours (a remember, or one you edited) or learnt from a job
+    text: str
+    date: str  # the day you added it (yours only), YYYY-MM-DD, or ""
+
+
+class CrewMemory(TypedDict):
+    crew: str
+    title: str
+    lines: list[MemoryLine]
+    size: int  # notes.md in characters
+    cap: int  # memory_notes_max_chars
+
+
+class MemoryView(TypedDict):
+    """Settings › You › What Ombro remembers: each crew's notes, line by line."""
+
+    crews: list[CrewMemory]
+
+
 class InstalledBrowser(TypedDict):
     name: str  # "Google Chrome"
     path: str
 
 
 class BrowserView(TypedDict):
-    """Settings › General › Browser: the choice, and what each would be."""
+    """Settings › Setup › Browser: the choice, and what each would be."""
 
     choice: str  # "auto", "off", or the path of one installed browser
     using: str | None  # what jobs and chat use now ("Google Chrome", "the browser container"), or None

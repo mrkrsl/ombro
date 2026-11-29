@@ -63,7 +63,7 @@ def test_the_lead_asks_a_crew_member_and_its_answer_comes_back_credited(home):
     out = chat.output
     assert "The researcher is on it: pulling comparables" in out
     assert f"From the researcher: {ANSWER}" in out
-    assert f"**Ombro:** From the researcher: {ANSWER}" in chat.transcript  # kept in the chat's record
+    assert f"**Note:** From the researcher: {ANSWER}" in chat.transcript  # kept in the chat's record
     # The Lead was told, with the next message, and asked to build on it.
     nxt = [call for call in chat.client.calls if any(t["function"]["name"] == "ask_crew" for t in call["tools"])][-1]
     user = [m for m in nxt["messages"] if m["role"] == "user"][-1]["content"]

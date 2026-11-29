@@ -76,8 +76,10 @@ export interface Api {
   job: JobRow;
   job_status: JobStatus;
   keys: KeyList;
+  memory: MemoryView;
   models: ModelList;
   preferences: Preferences;
+  projects: ProjectList;
   report: Report;
   role: RoleDetail;
   schedule: ScheduleRow;
@@ -172,7 +174,7 @@ export interface Brief {
   waiting: number;
 }
 /**
- * Settings › General › Browser: the choice, and what each would be.
+ * Settings › Setup › Browser: the choice, and what each would be.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "BrowserView".
@@ -417,6 +419,36 @@ export interface SignIn {
   status: string;
 }
 /**
+ * Settings › You › What Ombro remembers: each crew's notes, line by line.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "MemoryView".
+ */
+export interface MemoryView {
+  crews: CrewMemory[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "CrewMemory".
+ */
+export interface CrewMemory {
+  cap: number;
+  crew: string;
+  lines: MemoryLine[];
+  size: number;
+  title: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "MemoryLine".
+ */
+export interface MemoryLine {
+  date: string;
+  key: string;
+  source: "you" | "jobs";
+  text: string;
+}
+/**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "ModelList".
  */
@@ -492,6 +524,26 @@ export interface Preferences {
   theme: string;
   thinking: string;
   thinking_set: boolean;
+}
+/**
+ * Settings › You › What's on your plate: the projects the user has on, in order.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "ProjectList".
+ */
+export interface ProjectList {
+  file: string;
+  projects: ProjectRow[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "ProjectRow".
+ */
+export interface ProjectRow {
+  about: string;
+  id: string;
+  name: string;
+  paused: boolean;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -614,7 +666,7 @@ export interface EventMessage {
   type: "event";
 }
 /**
- * The Lead's own words. `asks` is true when it is waiting for an answer.
+ * Ombro's own words. `asks` is true when it is waiting for an answer.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "LeadSaid".
@@ -649,7 +701,7 @@ export interface Note {
   type: "note";
 }
 /**
- * Something went wrong. Shown on its own, never mistaken for the Lead.
+ * Something went wrong. Shown on its own, never mistaken for Ombro.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "Failure".

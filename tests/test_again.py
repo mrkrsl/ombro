@@ -46,7 +46,7 @@ def test_a_job_that_ran_out_of_tokens_is_offered_a_restart_with_twice_the_tokens
     assert plan["kind"] == "restart" and plan["raise"]["max_tokens"] == 4_000_000
     text, offers = again_offer("teapots-20261117-1000", plan)
     assert text.startswith("It hit its token limit (2M) before it finished. I can restart it on the same brief")
-    assert "Settings › General" in text
+    assert "Settings › Setup" in text
     assert [(o.label, o.command) for o in offers] == [
         ("Restart with 4M tokens", "/restart teapots-20261117-1000 more"),
         ("Restart as it was", "/restart teapots-20261117-1000"),
@@ -156,4 +156,4 @@ def test_a_job_that_ends_unfinished_tells_the_lead_of_the_offer(job, home):
     e = job_ended(home, earlier.name)
     chat.job_ended(e.job_id, e.text, e.status, e.again_text, e.again)
     assert f"call offer_start with job '{earlier.name}'" in chat.pending_note
-    assert any(x.startswith("**Lead:** It hit its token limit") for x in chat.transcript.entries)
+    assert any(x.startswith("**Ombro:** It hit its token limit") for x in chat.transcript.entries)

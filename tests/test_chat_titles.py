@@ -64,7 +64,7 @@ def test_a_past_chat_is_reopened_and_the_lead_gets_the_conversation_again(home):
     assert "reopened this chat" in said[-1][1] and said[-1][1].endswith("Which is the oldest?")
     body = mdfile.read(old)[1]
     assert body.count("**You (Chat):** Who makes teapots?") == 1 and "Which is the oldest?" in body
-    assert "Lead: There are three invented makers" in second.output  # shown again
+    assert "Ombro: There are three invented makers" in second.output  # shown again
     assert len(list((home.chats_dir).glob("*.md"))) == 1  # no empty chat is left behind
 
 
@@ -178,10 +178,10 @@ def test_a_reopened_chat_has_everything_said_in_it_the_brief_included(home):
         ),
     )
     body = mdfile.read(old)[1]
-    assert "**Lead:** This sounds like a task. I can brief it: Find teapot makers." in body  # the offer
-    assert "**Lead (Brief):**" in body and "Which invented town?" in body  # the brief's question…
+    assert "**Ombro:** This sounds like a task. I can brief it: Find teapot makers." in body  # the offer
+    assert "**Ombro (Brief):**" in body and "Which invented town?" in body  # the brief's question…
     assert "**You (Brief):** Lowtown, please." in body  # …and the answer
-    assert "**Ombro:** Your job stopped at its job_timeout limit" in body  # what came back
+    assert "**Note:** Your job stopped at its job_timeout limit" in body  # what came back
 
     second = ChatSession(home)
     second([fake.say("It stopped on time.")], ["/chats", "1", "What happened?"])
@@ -225,10 +225,10 @@ def test_a_reopened_chat_shows_a_finished_jobs_report_again(home, job):
     first = ChatSession(home)
     first([fake.say("Hi there.")], ["/rename Teapots", "Hello"])
     first.chat.jobs += [job_id, "invented-gone-1"]
-    first.chat.transcript.ombro(
+    first.chat.transcript.notice(
         f"Your job has finished. ('Teapots', job {job_id}; its report is jobs/{job_id}/report.md.)"
     )
-    first.chat.transcript.ombro(
+    first.chat.transcript.notice(
         "Your job has finished. ('Gone', job invented-gone-1; its report is jobs/invented-gone-1/report.md.)"
     )
     first.chat._save()
@@ -250,3 +250,24 @@ def test_a_reopened_chat_shows_a_proposed_brief_formatted():
     assert isinstance(shown, ProposalShown)
     assert shown.files[0].label == "specs/teapots.md" and shown.files[0].text.endswith("Count them.")
     assert past_proposal("Here's what I understand.") is None
+
+
+def test_a_chat_saved_before_the_lead_was_ombro_reads_with_the_labels_used_now():
+    from ombro.chat import LABELS, all_turns, current_labels, parse_entries
+
+    old = (
+        "# Teapots\n\n**You (Chat):** Find teapot makers\n\n**Lead:** I can brief that.\n\n"
+        "**Lead (Brief):** What counts as a maker?\n\n**Ombro:** The job 'Teapots' ended (completed)."
+    )
+    said = list(all_turns(parse_entries(current_labels({}, old))))
+    assert said == [
+        ("user", "Find teapot makers"),
+        ("lead", "I can brief that."),
+        ("lead", "What counts as a maker?"),
+        ("note", "The job 'Teapots' ended (completed)."),
+    ]
+    new = "**Ombro:** I can brief that.\n\n**Note:** The job ended."
+    assert list(all_turns(parse_entries(current_labels({"labels": LABELS}, new)))) == [
+        ("lead", "I can brief that."),
+        ("note", "The job ended."),
+    ]

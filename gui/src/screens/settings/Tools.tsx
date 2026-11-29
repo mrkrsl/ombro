@@ -162,7 +162,7 @@ function SearchForm({ now, picker, browserFound, onDone, onCancel }: {
                     ? "Brave Search sometimes turns away a browser that's automated, and it gives each result's site rather than the page."
                     : browserFound
                   ? "Crews search on the engine's own page, in the browser, as you would."
-                  : "No browser is set up yet, so this won't work until one is: choose one in Settings › General."
+                  : "No browser is set up yet, so this won't work until one is: choose one in Settings › Setup."
             }
           >
             <span className="form-row tight">
@@ -365,7 +365,7 @@ function ApiForm({ current, onDone, onCancel }: { current: ApiRow | null; onDone
           )}
         </span>
       </Field>
-      <Field label="What it's for" hint="A line or two. The Lead decides from this when the API helps a brief.">
+      <Field label="What it's for" hint="A line or two. Ombro decides from this when the API helps a brief.">
         <input className="text-input" value={about} onChange={(e) => setAbout(e.target.value)} />
       </Field>
       <Field label="How to use it (optional)" hint="Its paths and what they return, pasted from its docs. For example: GET /episodes?q=… searches episodes by title.">

@@ -27,8 +27,8 @@ def _home(require: bool = True) -> Home:
         raise CliError(f"No Ombro home at {home.root}. Run `ombro init` first.")
     if home.exists() and home.old_layout():
         raise CliError(
-            f"The Ombro home at {home.root} was made by an earlier Ombro, with a Lead in each crew. There is now "
-            "one Lead above every crew, and jobs, specs and schedules are kept outside the crews. Move that folder "
+            f"The Ombro home at {home.root} was made by an earlier Ombro, with a lead in each crew. There is now "
+            "one lead, Ombro, above every crew, and jobs, specs and schedules are kept outside the crews. Move that folder "
             "aside (keep its secrets/ folder if you want your keys) and run `ombro init` for a new home."
         )
     if home.exists():
@@ -487,10 +487,15 @@ def cmd_preferences(args) -> int:
             print("Models with their own level in models.md: " + ", ".join(f"{m['model']} ({m['level']})" for m in own))
         return 0
     if args.action == "edit":
+        from ombro import projects
         from ombro.interview import open_in_editor
         from ombro.ui import ConsoleUI
 
-        open_in_editor(home, [home.preferences_config, home.instructions], ConsoleUI(home=home))
+        plate = projects.path(home)
+        if not plate.is_file():
+            plate.parent.mkdir(parents=True, exist_ok=True)
+            plate.write_text(projects.PROJECTS_BODY, encoding="utf-8")
+        open_in_editor(home, [home.preferences_config, home.instructions, plate], ConsoleUI(home=home))
         load_preferences(home)  # read back, so a mistake shows now rather than at the next job
         print("Saved. They are used from the next chat, interview or job.")
         return 0
@@ -970,7 +975,7 @@ def cmd_role(args) -> int:
             lead_model = load_lead(home, load_limits(home)).model
         except SetupError:
             pass
-        print(f"The Lead, above every crew: {home.lead_dir} (model {lead_model})")
+        print(f"Ombro, the lead above every crew: {home.lead_dir} (model {lead_model})")
         for crew in crews:
             rows = _role_rows(home, crew)
             print(f"\nCrew {crew}:")
@@ -1020,12 +1025,12 @@ def cmd_role(args) -> int:
     if args.name == "lead":
         if action == "remove":
             raise CliError(
-                "The Lead cannot be removed; there is one, above every crew. Edit it with `ombro role edit lead`."
+                "Ombro cannot be removed; there is one, above every crew. Edit it with `ombro role edit lead`."
             )
         crew, folder = "", home.lead_dir
     else:
         crew, folder = _find_role(home, args.name, args.crew)
-    label = f"{crew}/{folder.name}" if crew else "the Lead"
+    label = f"{crew}/{folder.name}" if crew else "Ombro"
     if action == "edit":
         from ombro.interview import editor_command
         from ombro.roles import RoleError, load_role
@@ -1058,7 +1063,7 @@ def cmd_role(args) -> int:
                 else f"Give the kind, e.g. `ombro role kind {args.name} helper`."
             )
         if not crew:
-            raise CliError("The Lead keeps its name and kind.")
+            raise CliError("Ombro keeps its name and kind.")
         done = edit_role(
             home, crew, folder.name, **({"title": args.value} if action == "rename" else {"kind": args.value})
         )
@@ -1156,7 +1161,7 @@ def cmd_crew(args) -> int:
             raise CliError(f"A crew named {name} already exists.")
         ensure_crew(home, name, args.description or "", args.title or "")
         print(
-            f"Created crew {name} ({crew_title(home, name)}). The Lead can brief its roles once it has some: "
+            f"Created crew {name} ({crew_title(home, name)}). Ombro can brief its roles once it has some: "
             f"add them with `ombro role add --crew {name}`."
         )
         return 0
@@ -1198,7 +1203,7 @@ def cmd_limits(args) -> int:
     print(f"  each interview   {format_tokens(lim.interview_max_tokens)} tokens, {lim.interview_max_turns} answers")
     print(f"  each chat        {format_tokens(lim.chat_max_tokens)} tokens")
     print(
-        f"  notes.md         {lim.memory_notes_max_chars:,} characters; a job's Lead sees the last "
+        f"  notes.md         {lim.memory_notes_max_chars:,} characters; Ombro sees the last "
         f"{lim.memory_index_entries} index entries"
     )
     print(f"  per model call   {lim.max_output_tokens:,} output tokens")
@@ -1496,10 +1501,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("brief", help="interview about a task and save a confirmed spec")
     s.add_argument("text", nargs="*", help="the task in your own words (optional)")
-    s.add_argument("--crew", action="append", help="a crew to start from; repeat for several (the Lead proposes)")
+    s.add_argument("--crew", action="append", help="a crew to start from; repeat for several (Ombro proposes)")
     s.set_defaults(func=cmd_brief)
 
-    s = sub.add_parser("chat", help="talk with the Lead (read-only); /brief, /remember, /help inside")
+    s = sub.add_parser("chat", help="talk with Ombro (read-only); /brief, /remember, /help inside")
     s.add_argument(
         "--crew", help="the crew /remember and /brief use unless another is named (default from preferences)"
     )
@@ -1592,7 +1597,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_models)
 
-    s = sub.add_parser("model", help="which model the Lead or a role uses: show, or set one")
+    s = sub.add_parser("model", help="which model Ombro or a role uses: show, or set one")
     s.add_argument("who", nargs="?", help="lead, or crew/role")
     s.add_argument("name", nargs="?", help="the model's name in models.md")
     s.set_defaults(func=cmd_model)
@@ -1780,7 +1785,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_tools)
 
     s = sub.add_parser(
-        "folder", aliases=["folders"], help="folders shared with jobs and the Lead: list, add <path>, remove <name>"
+        "folder", aliases=["folders"], help="folders shared with jobs and Ombro: list, add <path>, remove <name>"
     )
     s.add_argument("action", nargs="?", choices=["list", "add", "remove"])
     s.add_argument("target", nargs="?", help="a folder's path (add) or a shared folder's name (remove)")

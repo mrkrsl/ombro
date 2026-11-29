@@ -1,4 +1,4 @@
-"""Interviews: the Lead's structured conversation with the user.
+"""Interviews: Ombro's structured conversation with the user.
 
 One mechanism with three uses (set-up, adding a role, briefing a task). The
 Lead asks questions in plain text and proposes the files it would write with
@@ -63,7 +63,7 @@ END_WORD = "/end"
 
 
 class ProposalError(ValueError):
-    """A proposal the harness refuses. The message goes back to the Lead."""
+    """A proposal the harness refuses. The message goes back to Ombro."""
 
 
 @dataclass
@@ -102,7 +102,7 @@ class Purpose:
     kind = ""
     title = ""
     intro = ""  # what the user is told as the interview starts; built from title and typical if empty
-    stopped = "I've stopped the interview. Nothing was written."  # what the Lead says when you stop it
+    stopped = "I've stopped the interview. Nothing was written."  # what Ombro says when you stop it
     proposal_intro = (
         "Here's what I've written. Have a read through. You can then choose one of the options "
         "at the end to save it, ask me to change it, or edit it yourself."
@@ -130,7 +130,7 @@ class Purpose:
         raise NotImplementedError
 
     def build(self, args: dict) -> Proposal:
-        """Turn the Lead's proposal into files. Raise ProposalError to refuse it."""
+        """Turn Ombro's proposal into files. Raise ProposalError to refuse it."""
         raise NotImplementedError
 
     def check(self, proposal: Proposal) -> Proposal:
@@ -195,7 +195,7 @@ class Transcript:
         self.entries: list[str] = []
 
     def lead(self, text: str) -> None:
-        self.entries.append(f"**Lead:** {text.strip()}")
+        self.entries.append(f"**Ombro:** {text.strip()}")
 
     def user(self, text: str) -> None:
         self.entries.append(f"**You:** {text.strip()}")
@@ -203,7 +203,7 @@ class Transcript:
     def note(self, text: str) -> None:
         self.entries.append(f"_{text.strip()}_")
 
-    def proposal(self, proposal: Proposal, heading: str = "Lead proposed") -> None:
+    def proposal(self, proposal: Proposal, heading: str = "Ombro proposed") -> None:
         parts = [f"**{heading}:**"]
         for f in proposal.files:
             parts += ["", f"`{f.label}`", "", "````markdown", f.text.rstrip(), "````"]
@@ -400,7 +400,7 @@ class Interview:
             if calls_without_answer >= MAX_CALLS_WITHOUT_ANSWER:
                 raise LimitReached(
                     "interview_steps",
-                    f"the Lead made {MAX_CALLS_WITHOUT_ANSWER} model calls in a row without a question for you",
+                    f"Ombro made {MAX_CALLS_WITHOUT_ANSWER} model calls in a row without a question for you",
                 )
             reply = self._model_call(messages, tools)
             calls_without_answer += 1
@@ -446,7 +446,7 @@ class Interview:
         if tc.name == "insufficient" and self.purpose.can_report_gaps:
             return self._insufficient(tc.arguments)
         if self.lookups is not None and tc.name in self.lookups.names:
-            self.transcript.note(f"Lead looked up {tc.name}: {json.dumps(tc.arguments, ensure_ascii=False)[:160]}")
+            self.transcript.note(f"Ombro looked up {tc.name}: {json.dumps(tc.arguments, ensure_ascii=False)[:160]}")
             return {**self.lookups.run(tc), "_lookup": True}, None
         return {"error": f"unknown tool {tc.name!r}"}, None
 
@@ -504,8 +504,8 @@ class Interview:
         if not gaps:
             return {"error": "list at least one gap"}, None
         self.gaps = gaps
-        self.ui.say("The Lead says the brief has gaps:", items=gaps, spaced=True)
-        self.transcript.note("The Lead reported gaps: " + "; ".join(gaps))
+        self.ui.say("Ombro says the brief has gaps:", items=gaps, spaced=True)
+        self.transcript.note("Ombro reported gaps: " + "; ".join(gaps))
         answer = self._answer(f"Answer them now, or type {END_WORD} to end the brief as insufficient")
         if answer is None:
             raise KeyboardInterrupt

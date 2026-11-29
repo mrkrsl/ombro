@@ -87,7 +87,7 @@ def edit_role(
     lead = role == "lead"
     if lead:
         if title is not None or kind is not None:
-            raise EditError("The Lead keeps its name and kind; only its model and soul change.")
+            raise EditError("Ombro keeps its name and kind; only its model and soul change.")
         folder = home.lead_dir
     else:
         folder = role_folder(home, crew, role)
@@ -100,7 +100,7 @@ def edit_role(
     if kind is not None and kind not in EDITABLE_KINDS:
         raise EditError(f"A crew member is a specialist or a helper, not {kind!r}.")
     if model is not None and model not in ("default", "cheap") and model not in load_models(home):
-        raise EditError(f"There's no model named {model!r}. See Settings › General for the models you have.")
+        raise EditError(f"There's no model named {model!r}. See Settings › Setup for the models you have.")
     if soul is not None and not soul.strip():
         raise EditError("The soul can't be empty: it's how they know what they do.")
 

@@ -241,7 +241,7 @@ export function Skills() {
       <h1 className="page-title">Skills</h1>
       <p className="lede">
         Skills are written instructions for a task you want your crews to do the same way each time. Write one
-        yourself here, paste one, add one from a file or a folder, or ask the Lead to make one from a job you've run.
+        yourself here, paste one, add one from a file or a folder, or ask Ombro to make one from a job you've run.
       </p>
       <Problem text={lib.problem} />
       {l && l.waiting.length > 0 && (

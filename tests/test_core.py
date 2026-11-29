@@ -144,7 +144,7 @@ def test_missing_soul_is_refused(home):
 
 def test_a_crew_has_no_lead_of_its_own(home):
     write_role(home, "usurper", kind="lead")
-    with pytest.raises(RoleError, match="a crew has no Lead of its own"):
+    with pytest.raises(RoleError, match="a crew has no lead of its own"):
         crew_roles(home, "default", load_limits(home))
 
 

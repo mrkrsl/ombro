@@ -42,18 +42,18 @@ ANSWER_WAIT = 15 * 60.0  # how long a consult waits for the user's yes before it
 BIGGER = "This is bigger than it looked:"  # how an answer begins when the work wants a brief
 
 CONSULT_NOTE = """\
-This is a consult, not a job. The Lead is in a chat with the user and has asked you this, so
+This is a consult, not a job. Ombro, the lead, is in a chat with the user and has asked you this, so
 the user is waiting for your answer while they talk. Keep it to a few minutes' work and a few
 steps. Do what was asked and no more.
 
 You may change files in the shared folders that are shared for writing (an edit, a short note,
-an update to a doc), and use your tools outside Ombro. What would wait for approval in a job,
+an update to a doc), and use your tools outside the app. What would wait for approval in a job,
 and anything that reaches people outside, is asked of the user in the chat first: call the tool
 with its reason, and you get their answer back.
 
 If the work turns out bigger than a few minutes (a long new document, many files, many steps),
 stop at once and don't start it: begin `summary` with "{bigger}" and say in a line or two what it
-would take, so the Lead can offer a brief.
+would take, so Ombro can offer a brief.
 
 Put your whole answer in `summary`, written for the user, in Markdown: what you found or did, as
 long as it needs and no longer, usually under 300 words. Name any file you changed. Leave
@@ -138,7 +138,7 @@ def make_folder(home: Home, chat_dir: Path, crew: str, request: str, limits: Lim
         **({"folders_left_out": left_out} if left_out else {}),
         "usage": {},
     }
-    mdfile.write(folder / "job.md", meta, "A consult from a chat: one crew member, asked by the Lead.\n")
+    mdfile.write(folder / "job.md", meta, "A consult from a chat: one crew member, asked by Ombro.\n")
     return folder
 
 

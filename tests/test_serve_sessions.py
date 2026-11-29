@@ -503,7 +503,7 @@ def test_a_new_crew_member_interview_is_a_chat_you_can_leave_and_come_back_to(se
 
     serve.http.delete(f"/sessions/{sid}")  # the window let it go, half-way
     body = mdfile.read(home.chats_dir / f"{view['chat']}.md")[1]
-    assert "**Lead (Role):** What should your invented teapot watcher look out for?" in body
+    assert "**Ombro (Role):** What should your invented teapot watcher look out for?" in body
 
     ws.send({"type": "subscribe", "all": True})
     again = serve.post("/sessions", {"chat": view["chat"]}, status=201)["session"]["id"]

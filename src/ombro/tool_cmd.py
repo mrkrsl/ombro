@@ -173,7 +173,7 @@ def describe(home: Home, tool: str) -> list[str]:
 
 
 def set_browser(home: Home, choice: str) -> None:
-    """Settings › General › Browser: "auto" (the first found), "off", the path of one installed
+    """Settings › Setup › Browser: "auto" (the first found), "off", the path of one installed
     browser, or ("Other…") the path of another Chromium-family browser on the machine Ombro runs
     on, which is started once to check Ombro can drive it. Written to tools.md as providers:
     browser:, keeping the rest of it."""
@@ -433,7 +433,7 @@ def api_flow(home: Home, ui: UI, action: str, name: str | None, given: dict, yes
     if asking:
         form["about"] = ui.text(
             "about",
-            "What it's for, in a line: the Lead decides from this when it helps",
+            "What it's for, in a line: Ombro decides from this when it helps",
             default=form.get("about") or None,
         )
         form["access"] = _choice(ui, "access", "What can it do?", API_CLASSES, form.get("access", "external"))

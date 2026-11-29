@@ -386,7 +386,7 @@ def for_job(home: Home, spec_meta: dict[str, Any] | None) -> tuple[list[dict[str
 
 
 def for_chat(home: Home) -> tuple[list[dict[str, str]], list[str]]:
-    """Every granted folder, with its own access, checked as a job's are: the Lead in
+    """Every granted folder, with its own access, checked as a job's are: Ombro in
     chat works across all of them, as the user would (it writes only with their yes)."""
     try:
         grants, _ = load(home)

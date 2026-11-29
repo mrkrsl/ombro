@@ -91,14 +91,15 @@ beforeEach(() => {
   calls = [];
   replies = { "/preferences": prefs, "/models": models, "/limits": { allowance: "moderate" }, "/crews": crews,
     "/folders": folders, "/tools": tools, "/skills": library, "/keys": { keys: [], sign_ins: [], file: "/x" },
-    "/browser": browser };
-  useStore.setState({ api: fakeApi(), settingsPage: "general", screen: "settings", remote: false });
+    "/browser": browser, "/projects": { projects: [], file: "/x" }, "/memory": { crews: [] } };
+  useStore.setState({ api: fakeApi(), settingsPage: "setup", screen: "settings", remote: false });
 });
 
 describe("the settings rules", () => {
   it("opens a command's page", () => {
     expect(screenFor("settings/crews")).toEqual({ screen: "settings", page: "crews" });
     expect(screenFor("settings")).toEqual({ screen: "settings", page: undefined });
+    expect(screenFor("settings/general")).toEqual({ screen: "settings", page: "setup" }); // an older server
     expect(screenFor("jobs")).toEqual({ screen: "jobs" });
   });
 
@@ -119,15 +120,98 @@ describe("the settings rules", () => {
   });
 });
 
-describe("Settings › General", () => {
-  it("saves your name and profile together", async () => {
+describe("Settings › You", () => {
+  beforeEach(() => useStore.setState({ settingsPage: "you" }));
+
+  it("saves your name and a few words about you together", async () => {
     replies["PUT /preferences"] = { ...prefs, name: "Ada L" };
     render(<Settings />);
+    expect(await screen.findByRole("heading", { name: "You and what you have on" })).toBeInTheDocument();
     const name = await screen.findByLabelText("What should Ombro call you?");
-    expect(screen.getByLabelText(/Your profile/)).toHaveValue("I run an invented bakery.");
+    expect(screen.getByLabelText("About you")).toHaveValue("I run an invented bakery.");
     await userEvent.type(name, " L");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     expect(sent("PUT", "/preferences")).toEqual({ name: "Ada L", instructions: "I run an invented bakery." });
+  });
+
+  it("has one blank thing on your plate ready, and saves what you add", async () => {
+    replies["PUT /projects"] = { projects: [], file: "/x" };
+    render(<Settings />);
+    expect(await screen.findByRole("heading", { name: "What's on your plate?" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Name")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument(); // nothing to pause yet
+    await userEvent.type(screen.getByLabelText("Name"), "Invented Shop");
+    await userEvent.type(screen.getByLabelText("About it"), "An invented e-commerce idea.");
+    await userEvent.click(screen.getByRole("button", { name: "Add another" }));
+    await userEvent.type(screen.getAllByLabelText("Name")[1], "Teapot survey");
+    await userEvent.click(screen.getAllByRole("button", { name: "Pause" })[1]);
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[1]);
+    expect(sent("PUT", "/projects")).toEqual({
+      projects: [
+        { id: "", name: "Invented Shop", about: "An invented e-commerce idea.", paused: false },
+        { id: "", name: "Teapot survey", about: "", paused: true },
+      ],
+    });
+  });
+
+  it("removes one, and never says projects", async () => {
+    replies["/projects"] = { projects: [
+      { id: "invented-shop", name: "Invented Shop", about: "Invented.", paused: false },
+      { id: "teapots", name: "Teapots", about: "Invented too.", paused: true },
+    ], file: "/x" };
+    render(<Settings />);
+    expect(await screen.findByDisplayValue("Teapots")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pick up again" })).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(screen.queryByDisplayValue("Invented Shop")).not.toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[1]);
+    expect(sent("PUT", "/projects")).toEqual({ projects: [{ id: "teapots", name: "Teapots", about: "Invented too.", paused: true }] });
+    expect(document.body.textContent?.toLowerCase()).not.toContain("project");
+  });
+
+  it("shows what each crew remembers, line by line, and saves only the crew that changed", async () => {
+    const lines = [
+      { key: "you:a", source: "you", text: "Cite invented sources.", date: "2026-11-11" },
+      { key: "jobs:b", source: "jobs", text: "Use UK spelling.", date: "" },
+    ];
+    replies["/memory"] = { crews: [
+      { crew: "default", title: "The Ombro crew", lines, size: 100, cap: 5000 },
+      { crew: "legal", title: "Legal Crew", lines: [], size: 30, cap: 5000 },
+    ] };
+    replies["PUT /memory/default"] = replies["/memory"];
+    render(<Settings />);
+    expect(await screen.findByRole("heading", { name: "What Ombro remembers" })).toBeInTheDocument();
+    expect(screen.getByText("You, 11 Nov")).toBeInTheDocument();
+    expect(screen.getByText("Learnt from a job")).toBeInTheDocument();
+    expect(screen.getByText("Nothing yet.")).toBeInTheDocument();
+    const fields = screen.getAllByLabelText("Something The Ombro crew remembers");
+    await userEvent.type(fields[1], " Always.");
+    const removes = screen.getAllByRole("button", { name: "Remove" });
+    await userEvent.click(removes[removes.length - 2]); // the first line
+    const saves = screen.getAllByRole("button", { name: "Save" });
+    await userEvent.click(saves[saves.length - 1]);
+    expect(sent("PUT", "/memory/default")).toEqual({
+      lines: [{ key: "jobs:b", source: "jobs", text: "Use UK spelling. Always.", date: "" }],
+      seen: ["you:a", "jobs:b"],
+    });
+    expect(calls.some(([, p]) => p === "/memory/legal")).toBe(false);
+  });
+
+  it("lists Setup last, apart from the day-to-day pages", async () => {
+    render(<Settings />);
+    const links = within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("button");
+    expect(links.map((l) => l.textContent?.trim())).toEqual(["You", "Crews", "Folders", "Tools", "Skills", "Setup"]);
+    expect(links[5]).toHaveClass("apart");
+    expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
+  });
+});
+
+describe("Settings › Setup", () => {
+  it("leaves your name and about you to the You page", async () => {
+    render(<Settings />);
+    expect(await screen.findByLabelText("Default model")).toBeInTheDocument();
+    expect(screen.queryByLabelText("What should Ombro call you?")).not.toBeInTheDocument();
   });
 
   it("names each model's provider in the default model list", async () => {
@@ -162,7 +246,7 @@ describe("Settings › General", () => {
   });
 });
 
-describe("Settings › General: thinking", () => {
+describe("Settings › Setup: thinking", () => {
   it("offers the five levels and saves the choice as a preference", async () => {
     render(<Settings />);
     const picker = await screen.findByLabelText("Thinking");
@@ -176,7 +260,7 @@ describe("Settings › General: thinking", () => {
   });
 });
 
-describe("Settings › General: the browser", () => {
+describe("Settings › Setup: the browser", () => {
   it("is one choice: automatic, a browser on this computer, or none", async () => {
     render(<Settings />);
     const picker = await screen.findByLabelText("Browser");
@@ -209,7 +293,7 @@ describe("Settings › General: the browser", () => {
   });
 });
 
-describe("Settings › General: the ChatGPT plan", () => {
+describe("Settings › Setup: the ChatGPT plan", () => {
   it("is a provider to choose, next to an OpenAI API key, and signs in in the browser", async () => {
     replies["/models"] = { ...models, presets: [
       { label: "OpenAI API (key)", endpoint: "https://api.openai.com/v1", key: "OPENAI_API_KEY", model: null }, ...models.presets] };
@@ -247,7 +331,7 @@ describe("Settings › General: the ChatGPT plan", () => {
   });
 });
 
-describe("Settings › General: known providers", () => {
+describe("Settings › Setup: known providers", () => {
   it("offers the providers not yet connected, and fills in the address and key name", async () => {
     replies["POST /models/providers"] = models;
     render(<Settings />);
@@ -292,7 +376,7 @@ describe("Settings › Crews", () => {
     expect(within(row).getByText("Model: local-model")).toBeInTheDocument();
     expect(screen.getByText("Model: invented-chat (the default)")).toBeInTheDocument();
     expect(screen.queryByText("The default crew.")).not.toBeInTheDocument(); // a crew's description isn't shown
-    expect(screen.queryByText(/Ombro Lead/)).not.toBeInTheDocument(); // the Lead isn't a crew member
+    expect(screen.queryByText("Ombro, the lead")).not.toBeInTheDocument(); // Ombro isn't a crew member
     await userEvent.click(screen.getByRole("button", { name: "Rename" }));
     const title = screen.getByLabelText("New title");
     await userEvent.clear(title);

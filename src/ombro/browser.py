@@ -1,7 +1,7 @@
 """A headless browser for roles: pages that need JavaScript, and simple interaction.
 
 Ombro drives a Chromium-family browser already on the machine (Chrome, Chromium, Edge, Brave,
-Vivaldi, Helium, or another chosen in Settings › General), headless, over the
+Vivaldi, Helium, or another chosen in Settings › Setup), headless, over the
 Chrome DevTools Protocol (CDP). Nothing is bundled. Locally the browser is started with a
 pipe (`--remote-debugging-pipe`), so it ends when Ombro does, even if the job is killed; a
 browser elsewhere (a container next to Ombro's) is reached by its address over a websocket.
@@ -184,7 +184,7 @@ class SubmitUncertain(BrowserError):
 
 def find_browser(settings: dict[str, Any] | None = None) -> dict[str, str] | None:
     """{"endpoint": url} for a browser elsewhere, {"path": p} for one on this machine, or None
-    (none found, or turned off in Settings › General)."""
+    (none found, or turned off in Settings › Setup)."""
     cfg = settings or {}
     if cfg.get("off") or os.environ.get("OMBRO_BROWSER") == "off":
         return None
@@ -202,7 +202,7 @@ def find_browser(settings: dict[str, Any] | None = None) -> dict[str, str] | Non
 
 
 def installed() -> list[dict[str, str]]:
-    """Every browser found on this machine, for the choice in Settings › General: name and path."""
+    """Every browser found on this machine, for the choice in Settings › Setup: name and path."""
     out, seen = [], set()
     for p in CANDIDATES:
         found = p if os.path.isabs(p) else shutil.which(p)
@@ -232,7 +232,7 @@ def program(path: str) -> str:
 
 
 def check_other(path: str, timeout: float = START_TIMEOUT) -> str:
-    """A browser not in the list, chosen in Settings › General ("Other…"): its program, once it
+    """A browser not in the list, chosen in Settings › Setup ("Other…"): its program, once it
     has been started headless and answered as a Chromium-family browser does. Raises BrowserError
     in words when it isn't one Ombro can drive (Firefox and Safari can't be: they don't speak CDP)."""
     found = program(path)
@@ -292,7 +292,7 @@ def available(settings: dict[str, Any] | None = None) -> dict[str, str] | None:
 def describe(settings: dict[str, Any] | None = None) -> str:
     """One line for status: which browser jobs would use."""
     if (settings or {}).get("off"):
-        return "turned off in Settings › General: web pages can't be read"
+        return "turned off in Settings › Setup: web pages can't be read"
     found = find_browser(settings)
     if found and "endpoint" in found and not answers(found["endpoint"]):
         return f"no browser answers at {found['endpoint']}"

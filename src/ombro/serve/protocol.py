@@ -202,6 +202,8 @@ class Api(TypedDict):
     spec: vt.SpecRow
     folders: vt.FolderList
     preferences: vt.Preferences
+    projects: vt.ProjectList
+    memory: vt.MemoryView
     tools: vt.ToolList
     browser: vt.BrowserView
     models: vt.ModelList

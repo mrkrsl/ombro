@@ -30,7 +30,7 @@ def test_the_lead_offers_brief_it_or_keep_chatting_and_brief_it_starts_from_the_
     assert any(a.startswith("[Brief]") for a in asked)  # the brief interview began
     interview = chat.client.calls[-1]["messages"]
     assert any(
-        "The task as the Lead wrote it in the chat" in str(m.get("content")) and TASK in str(m.get("content"))
+        "The task as Ombro wrote it in the chat" in str(m.get("content")) and TASK in str(m.get("content"))
         for m in interview
     )  # the brief starts from the Lead's task, not only its summary
     assert not list(home.jobs_dir.iterdir())  # nothing started yet

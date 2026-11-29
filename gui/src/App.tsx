@@ -64,7 +64,7 @@ export default function App() {
       if (action === "new") st.goHome();
       else if (action === "sidebar") st.toggleSidebar();
       else if (action === "inspector") st.toggleInspector();
-      else if (action === "settings") st.showSettings("general");
+      else if (action === "settings") st.showSettings("you");
       else if (action === "commands") {
         // The / menu, in the input: from a page, the chat or home screen comes back first.
         if (st.screen !== "home" && st.screen !== "chat") st.current ? st.show("chat") : st.goHome();

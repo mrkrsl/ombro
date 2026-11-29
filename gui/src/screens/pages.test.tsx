@@ -98,7 +98,7 @@ describe("approvals", () => {
     expect(screen.getByText(/Every invented job follows it/)).toBeInTheDocument();
     expect(screen.getByText("Earlier jobs of its kind:")).toBeInTheDocument();
     expect(screen.getByText(/invented-survey-20261101-0900/)).toBeInTheDocument();
-    expect(screen.getByText("If you decline it, the Lead won't suggest it again.")).toBeInTheDocument();
+    expect(screen.getByText("If you decline it, Ombro won't suggest it again.")).toBeInTheDocument();
     // Nothing ticked: the opened one's own buttons work all the same.
     const opened = within(document.querySelector(".approval-open") as HTMLElement);
     expect(opened.getByRole("button", { name: "Approve" })).toBeEnabled();

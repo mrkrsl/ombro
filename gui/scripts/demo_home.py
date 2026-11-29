@@ -302,6 +302,47 @@ def demo_api(home) -> None:
     keys.set_key(home, "PODCASTS_API_KEY", "demo-not-a-real-key")
 
 
+def demo_plate(home) -> None:
+    """What the demo has on, for the You page. Left alone once there is any, so edits stay."""
+    from ombro import projects
+
+    if projects.load(home):
+        return
+    projects.save(
+        home,
+        [
+            {
+                "name": "Gopher market study",
+                "about": "Sizing the market for gopher-proof garden products. Keep it UK-first.",
+            },
+            {"name": "Spotify campaign", "about": "A spring campaign for the podcast. Short, warm copy; no hype."},
+            {"name": "New office", "about": "Finding a small office in Bristol by March.", "paused": True},
+        ],
+    )
+
+
+def demo_memory(home) -> None:
+    """A few things the demo's crews remember, for the You page. Only where a crew's notes are empty."""
+    from ombro import memory
+
+    lines = {
+        "default": (["- 2026-11-20: Mark prefers short answers with the result first."], ["Use UK spelling."]),
+        "marketing": (
+            ["- 2026-11-18: Never post on social media without asking first."],
+            ["Podcast copy works best warm and under 80 words.", "Gopher studies: UK garden centres first."],
+        ),
+    }
+    for crew, (yours, theirs) in lines.items():
+        if crew not in home.crews():
+            continue
+        notes = memory.read_notes(home, crew)
+        if notes.your_entries() or notes.job_lines():
+            continue
+        for entry in yours:
+            notes = memory.with_your_entry(notes, entry)
+        memory.save_notes(home, crew, memory.with_from_jobs(notes, "\n".join(f"- {t}" for t in theirs)))
+
+
 def demo_skill_folder(root: Path) -> Path:
     """A skill folder outside the home, to try Settings › Skills › Add from a folder (and
     `ombro skills add`): its SKILL.md, a reference that is copied, and a script that isn't."""
@@ -341,6 +382,7 @@ def build(root: Path) -> None:
         "The demo profile's fake model.",
     )
     demo_providers(home)
+    demo_plate(home)
 
     print("crews and roles")
     ensure_crew(home, "marketing", "Research and campaigns.", "Marketing Crew")
@@ -510,6 +552,7 @@ def build(root: Path) -> None:
     )
 
     demo_skill_proposal(home)
+    demo_memory(home)
 
     print("chats")
     chat(
@@ -571,6 +614,8 @@ def main(argv: list[str]) -> int:
         demo_api(Home(root))
         demo_skill_proposal(Home(root))
         demo_unfinished_specs(Home(root))
+        demo_plate(Home(root))
+        demo_memory(Home(root))
     else:
         build(root)
     print(f"a skill folder to add: {demo_skill_folder(root)}")

@@ -69,7 +69,7 @@ def test_connections_group_models_and_say_who_uses_them(home):
     models.set_role_model(home, "default/researcher", "invented-pro")
     conn = next(c for c in models.connections(home) if c["endpoint"] == ENDPOINT)
     by = {m["name"]: m for m in conn["models"]}
-    assert by["invented-chat"]["default"] and "the Lead" in by["invented-chat"]["used_by"]
+    assert by["invented-chat"]["default"] and "Ombro" in by["invented-chat"]["used_by"]
     assert any(u.startswith("Researcher") or "researcher" in u.lower() for u in by["invented-pro"]["used_by"])
     assert models.current_model(home, "default/researcher") == "invented-pro"
 

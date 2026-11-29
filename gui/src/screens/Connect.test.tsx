@@ -14,7 +14,7 @@ vi.mock("../where", async (real) => ({ ...(await real<typeof import("../where")>
 
 import { useStore } from "../store/store";
 import { Connect } from "./Connect";
-import { WhereItRuns } from "./settings/General";
+import { WhereItRuns } from "./settings/Setup";
 import type { Where } from "../where";
 
 beforeEach(() => Object.values(where).forEach((f) => f.mockClear()));

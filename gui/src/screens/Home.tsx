@@ -32,7 +32,7 @@ export function Home() {
             {n(counts?.active ?? c.active_jobs, "active job")}
             {n(counts?.scheduled ?? c.scheduled_jobs, "scheduled job")}
             {n(counts?.waiting ?? c.waiting, "item to approve", "items to approve")}
-            <h3 style={{ marginTop: 36 }}>{summary.lead.title === "Lead" ? "Ombro Lead" : summary.lead.title}</h3>
+            <h3 style={{ marginTop: 36 }}>{["Lead", "Ombro"].includes(summary.lead.title) ? "Ombro, the lead" : summary.lead.title}</h3>
             {summary.crews.map((crew) => (
               <div key={crew.name}>
                 <h3>{crew.title}</h3>

@@ -134,7 +134,7 @@ CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens and tool calls, not by h
 RETIRED_LIMITS = ("budget_usd", "tool_cost_per_call")
 # Defaults that changed, which every home's limits.md was given when it was made: the old value,
 # left as it was, means the new default. (chat_history_chars: 30,000 until 16 Nov 2026; memory_notes_max_chars:
-# 10,000 until 23 Nov 2026, when a crew's notes filled it and the Lead's rewrite was refused twice.)
+# 10,000 until 23 Nov 2026, when a crew's notes filled it and Ombro's rewrite was refused twice.)
 CHANGED_DEFAULTS = {
     "chat_history_chars": (30_000, 200_000),
     "code_output_chars": (8_000, 30_000),
@@ -142,7 +142,7 @@ CHANGED_DEFAULTS = {
 }
 # The same for model calls per brief, by kind (17 Nov 2026: 15 calls left a specialist four to write a document
 # with after reading its sources, and the job split into six briefs; tokens and time bound a brief anyway).
-# 19 Nov 2026: the Lead 6 to 40 and a helper 20 to 30, so a job isn't cut short by its step count.
+# 19 Nov 2026: Ombro 6 to 40 and a helper 20 to 30, so a job isn't cut short by its step count.
 CHANGED_STEPS = {"lead": ((6,), 40), "specialist": ((15,), 40), "helper": ((8, 20), 30)}
 
 

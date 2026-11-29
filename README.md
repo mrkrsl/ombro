@@ -4,12 +4,13 @@ Ombro is the other you: a crew of AI agents with skills that you brief, that
 works in the background, and that never moves without you. It's free, open
 source, works with any model and runs on your desktop or server.
 
-![The Ombro desktop app: the Lead's home screen](.github/images/screenshot-home.webp)
+![The Ombro desktop app: Ombro's home screen](.github/images/screenshot-home.webp)
 
 Ombro assumes models will try to do too much, so it puts deterministic limits
-around them. You brief Ombro Lead, which turns what you want into a spec;
-you start a job from it, walk away, and read a report later. The Lead plans
-the job and briefs the crew's roles. Every job ends in a report, whether it
+around them. You brief Ombro, which turns what you want into a spec;
+you start a job from it, walk away, and read a report later. Ombro is the
+lead, your shadow at work: it plans the job and briefs the crew's roles.
+Every job ends in a report, whether it
 finished, hit a limit or failed.
 
 **Status: 0.5.0.** Ombro is new and still
@@ -21,11 +22,11 @@ There are three ways in, all over one Python core:
 - **The desktop app**, for macOS and Linux. It can also connect to Ombro
   running on a server.
 - **The terminal interface**: `ombro` on its own opens a full-screen chat with
-  the Lead.
+  Ombro.
 - **The command line**: `ombro <command>` (`ombro jobs`, `ombro handover`, and
   so on), for quick checks and scripts.
 
-What it does: chats and briefs with the Lead; jobs that run unattended within
+What it does: chats and briefs with Ombro; jobs that run unattended within
 limits you set; roles and crews; schedules; web search and fetch, and a
 browser; outside services through MCP servers and web APIs, with approvals for
 what reaches other people or spends money; skills; Python scripts in the operating
@@ -108,7 +109,7 @@ embedding models are left out), so roles can use any of them. It then makes one 
 stored in `secrets/keys.env` with owner-only permissions. It is never sent to a
 model or written to a journal or report.
 
-Once a model answers, the Lead holds the set-up interview: who you are, how
+Once a model answers, Ombro holds the set-up interview: who you are, how
 you work and how you want reports. It proposes `preferences/instructions.md`
 and a "Working with you" section of its `soul.md` (its character is kept),
 and writes them only if you accept. Then it offers to keep, rename or add a
@@ -116,8 +117,8 @@ crew, to add the first roles (each asked its model when there is a choice),
 and to brief a first task.
 
 ```bash
-ombro role add ["Marketing Assistant"] # the Lead interviews you and proposes the role's files
-ombro brief "find three bakeries"      # the Lead interviews you and saves a spec; offers to start it
+ombro role add ["Marketing Assistant"] # Ombro interviews you and proposes the role's files
+ombro brief "find three bakeries"      # Ombro interviews you and saves a spec; offers to start it
 ombro specs                            # saved specs, by name
 ombro start --spec find-bakeries       # start a saved spec (by name or by path)
 ombro start                            # brief a task, then start it as soon as you accept the spec
@@ -126,7 +127,7 @@ ombro jobs                             # list jobs
 ombro status [job_id]                  # limits and usage
 ombro journal [job_id] [--follow]      # the event log, readable; --follow shows new events as they come
 ombro handover [job]                   # the job's handover (any part of the job's name; the latest by default)
-ombro chat [--resume [title]]          # talk with the Lead; /brief, /remember, /new, /chats inside
+ombro chat [--resume [title]]          # talk with Ombro; /brief, /remember, /new, /chats inside
 ombro chats                            # saved chats by title
 ombro summary                          # who you are, the crew, what is running and waiting, and jobs not yet seen
 ombro preferences [edit]               # your name, theme, default crew, editor and outward preset
@@ -156,12 +157,12 @@ ombro folder add ~/Documents/Brand     # share one; asks read or write
 ombro folder remove brand
 ombro models                           # model connections, their models, the default, and who uses each
 ombro models default | refresh | add   # choose the default; ask each endpoint for its models; connect another
-ombro model [lead | <crew>/<role>] [name]   # which model the Lead or a role uses
+ombro model [lead | <crew>/<role>] [name]   # which model Ombro or a role uses
 ombro keys remove FIRECRAWL_API_KEY
-ombro role list [--crew <crew>]        # the Lead, then each crew's roles
+ombro role list [--crew <crew>]        # Ombro (the lead), then each crew's roles
 ombro role add [title] --crew <crew>   # a role joins one crew
 ombro role edit | remove <crew>/<role> # or the role's own name, where only one crew has it
-ombro role edit lead                   # the one Lead's files
+ombro role edit lead                   # Ombro's files (the lead)
 ombro role rename <role> "New Title"   # the folder too; saved briefs that name it follow
 ombro role kind <role> specialist|helper
 ombro crew list | add <name> | use <name>   # a new crew starts empty; `use` sets the default crew
@@ -189,7 +190,7 @@ any Markdown file you write yourself.
 ## The terminal interface
 
 `ombro` on its own, in a terminal, opens the terminal interface: a chat with
-the Lead, full screen, with the shell restored when you leave. It opens with
+Ombro, full screen, with the shell restored when you leave. It opens with
 a header (your crew as a tree, what is running, scheduled and waiting) that
 scrolls away as the conversation grows. Type to chat; `/` lists the
 commands; `/brief` starts a task interview and `/chat` goes back; `/theme`
@@ -226,7 +227,7 @@ The `/` commands do what their `ombro` commands do:
   `/preferences edit`; `/theme`, `/help`, `/quit`.
 
 Enter sends; Shift+Return (or Option+Return, Ctrl+J, or `\` then Return)
-starts a new line. While the Lead is working a small glyph turns beneath the
+starts a new line. While Ombro is working a small glyph turns beneath the
 conversation. `/new` clears the screen and starts a fresh chat.
 
 A job started here shows its progress as it goes (who was briefed, who
@@ -251,12 +252,12 @@ Beside the chat, a side panel follows the job: who is on it, approvals
 waiting, the working folder, models, tools and usage while it runs, what the
 crew is doing in the background, then the handover and the files it made
 (Markdown read in place, other files to open). Chats can be pinned to the top
-of the sidebar, and the Lead's replies come with its animated avatar.
+of the sidebar, and Ombro's replies come with its animated avatar.
 
 Files dropped on the window, or chosen with the paperclip, go with your next
 message (see Chat, "Attached files"); they are sent to `ombro serve`, so this
 works with Ombro on a server too. A job's brief page has **Discuss this
-brief**, which opens a chat where the Lead has that brief and asks whether to
+brief**, which opens a chat where Ombro has that brief and asks whether to
 change it, start it again or schedule it.
 
 **Updates.** The app looks for a new version a little after it starts and
@@ -463,11 +464,11 @@ whether jobs can run code.
 
 ## Interviews
 
-The Lead interviews you in three places: set-up (`ombro init`), adding a role
+Ombro interviews you in three places: set-up (`ombro init`), adding a role
 (`ombro role add`) and briefing a task (`ombro brief`, or `ombro start` with no
 spec). The three are kept apart: set-up records only who you are and how
 you work, for every task; a role describes a kind of work it can be briefed
-for again and again; a brief covers one task. In each the Lead asks pointed
+for again and again; a brief covers one task. In each Ombro asks pointed
 questions, reflects back what it understood, and proposes the exact files it
 would write. Each question shows how far through you are:
 
@@ -482,24 +483,24 @@ shows it, and asks:
 [a]ccept, ask for a [c]hange, [e]dit by hand, or [q]uit?
 ```
 
-Nothing is written until you accept. A change request goes back to the Lead;
+Nothing is written until you accept. A change request goes back to Ombro;
 `e` opens the draft in your editor (`editor` in `preferences/config.md`, or
 `$EDITOR`), checks your version, and shows it again. `/quit` or Ctrl-C at
 any point writes nothing. When a file is replaced, its old text is kept next
 to it as `name.previous.md`.
 
-- **Roles.** The Lead may propose only tools from the tool registry and
+- **Roles.** Ombro may propose only tools from the tool registry and
   skills from `skills/` (or `skills: all`); anything else is refused. The harness checks the role
   the same way a job loads it, and warns when a role has no workspace tools
   (so it can only work from its brief).
-- **Task briefs.** The Lead must find out what done looks like, who uses the
+- **Task briefs.** Ombro must find out what done looks like, who uses the
   result and how, the binding constraint, what would make it a waste, and the
   non-goals. A spec with any of these empty is refused. If answers are
-  missing or contradict each other, the Lead lists the gaps and you can answer
+  missing or contradict each other, Ombro lists the gaps and you can answer
   them; if you end the brief instead (`/end`), `ombro start` records an
   `insufficient_brief` job whose report names the gaps, and no role is briefed.
 - **Standards are not asked about.** Accuracy, honesty and citing sources
-  are Ombro's fixed rules for every Lead, role and interview, so the Lead
+  are fixed rules for Ombro, every role and every interview, so Ombro
   never asks whether you want them.
 - **Keys** are never asked for. Anything you type is scrubbed of the values in
   `secrets/keys.env` and of common key shapes before it reaches the model or the transcript.
@@ -508,13 +509,13 @@ to it as `name.previous.md`.
   keeps a copy as `interview.md`, and its report shows the interview's tokens
   separately from the job's.
 
-## One Lead, many crews
+## Ombro, the lead over many crews
 
-There is one Lead, above every crew. It is the role you talk to in chat and
-interviews, and the one that briefs roles in jobs. A crew is a named group of
+Ombro is the lead: one, above every crew. It is the one you talk to in chat
+and interviews, and the one that briefs roles in jobs. A crew is a named group of
 roles with its own memory: a team of skills (legal, marketing, ops) or a
 separate project or client (marketing for one project, marketing for
-another), whichever suits you. A fresh install has the Lead and a `default`
+another), whichever suits you. A fresh install has Ombro and a `default`
 crew with one role in it, `general-assistant`, a generalist for everyday
 tasks that no other role fits.
 
@@ -522,26 +523,26 @@ A spec names the crews its job may use (`crews: [marketing-a, ops]`); a spec
 with no `crews:` line uses the default crew. The brief interview proposes the
 crews, asks which one where two do similar work, and shows them before you
 accept. In a job with more than one crew, roles are named `crew/role`
-(`marketing-a/writer`); the Lead may use a role's own name where only one of
+(`marketing-a/writer`); Ombro may use a role's own name where only one of
 the crews has it. Jobs, specs, schedules and interview transcripts belong to
 no crew.
 
 A spec can also say who does the work (`roles: [marketing-researcher]`),
-which the brief interview records when you name a role. The Lead then briefs
+which the brief interview records when you name a role. Ombro then briefs
 those roles for the work itself, and others only for side tasks such as a
 check; the report says who the spec named and who else was briefed. Without
-`roles:`, the Lead chooses from the roles' descriptions.
+`roles:`, Ombro chooses from the roles' descriptions.
 
 ## How a job works
 
-1. Ombro loads the Lead, the roles of the crews the spec names, the limits,
+1. The app loads Ombro, the roles of the crews the spec names, the limits,
    the spec and those crews' memory (see Memory).
-2. The Lead decides whom to brief and with what (`brief`), one role at a time.
+2. Ombro decides whom to brief and with what (`brief`), one role at a time.
 3. The role works within its own step limit and hands in a structured result
    with `submit_result`.
 4. The harness validates the result and records it in the journal. An invalid
    result is retried once with a stricter instruction, and then the brief is
-   marked failed and the Lead is told. A reply cut off at the output limit
+   marked failed and Ombro is told. A reply cut off at the output limit
    (`max_output_tokens`, 32,000 by default, thinking included for models that
    think) is not counted as invalid: the role is told to write less at once,
    and three in one brief end it. Where a model's endpoint allows fewer output
@@ -551,11 +552,11 @@ check; the report says who the spec named and who else was briefed. Without
    every model unless you choose otherwise (Settings, or
    `ombro preferences thinking off|low|medium|high|xhigh`); a reply cut off
    while it was nearly all thinking is tried once more with thinking off.
-5. The Lead briefs again, searches past reports (`memory.search`), or calls
-   `finish`. Once a deliverable exists, the Lead makes the changes it wants
+5. Ombro briefs again, searches past reports (`memory.search`), or calls
+   `finish`. Once a deliverable exists, Ombro makes the changes it wants
    itself, with `workspace.edit`, and briefs a role again only for a part that
    is missing or badly wrong.
-6. On finish, or when any limit is reached, delegation stops. The Lead
+6. On finish, or when any limit is reached, delegation stops. Ombro
    changes its part of the notes of each crew whose roles it briefed, lesson
    by lesson, then writes the report
    in a separate call with no tools. If even that is impossible, the harness
@@ -572,7 +573,7 @@ then a short summary, the deliverables (in the workspace or a shared folder),
 decisions for you, and what was and was not done. Ombro's own record follows
 after a divider: the job's facts, the briefs, outward actions, code, shared
 folders, flagged material, the changes to each crew's notes, and usage. The
-terminal interface shows reports and the Lead's words as Markdown.
+terminal interface shows reports and Ombro's words as Markdown.
 
 ## Memory
 
@@ -585,18 +586,18 @@ it; it grows only with the crews a spec names.
   one, including stopped, failed and insufficient briefs.
 - **`memory/notes.md`**: standing lessons in two parts. **From you** holds
   your own dated entries (added by hand or with `/remember` in chat); no
-  model ever changes or drops them. **From jobs** is the Lead's: at the end
+  model ever changes or drops them. **From jobs** is Ombro's: at the end
   of each job that briefed a role, it adds, changes or drops lessons in this
   part from what the roles returned (`memory.edit_notes`), rewrites it whole
   when it must, or keeps it as it is. The whole file has a cap of 20,000
-  characters. A change over the cap is refused and the Lead is told how much
+  characters. A change over the cap is refused and Ombro is told how much
   room it has; a second refusal leaves the notes as they were. The report's
   "Changes to notes.md" lists what was added and removed, worked out by the
   harness. The old file is kept as `notes.previous.md`.
-- **At the start of a job** the Lead is given the notes.md of each crew the
+- **At the start of a job** Ombro is given the notes.md of each crew the
   spec names and the 20 most recent index entries across those crews, each
   at most 200 characters. Nothing else.
-- **`memory.search`** (the Lead only) finds passages in the past reports of
+- **`memory.search`** (Ombro only) finds passages in the past reports of
   jobs that used the spec's crews,
   reports by keyword, up to 4,000 characters in all, and is capped at 8 calls
   a job. It does not use a round.
@@ -621,13 +622,13 @@ when to use it) in the front matter, then the method in Markdown. An optional
   interview, or editing `config.md`.
 - **Read on demand.** A role's prompt lists only the name and description of
   each skill it may use; it reads the method with `skills.read` when it needs
-  it. The Lead sees the whole library and each role's skills, so a brief can
+  it. Ombro sees the whole library and each role's skills, so a brief can
   say which skill to read. The listing in any prompt is capped at
   `skills_list_chars` (4,000 characters), and a read at `skill_read_chars`
   (20,000), so a growing library does not grow the cost of a job. The report
   says which skills each role read.
 - **Models propose; you decide.** After a completed job in which a role
-  returned a result, the Lead may propose one skill (a new one, or a better
+  returned a result, Ombro may propose one skill (a new one, or a better
   version of one), or none, which is the usual answer. A proposal waits for
   your approval as a `skills.propose` action: `ombro approvals show <ref>` gives the
   whole text, or the diff against today's version, the roles it is for, and
@@ -635,7 +636,7 @@ when to use it) in the front matter, then the method in Markdown. An optional
   roles, `decline` drops it, and `edit` opens the text in your editor. At most
   10 proposals wait at once (`skill_proposals_waiting`); a model-written
   skill is capped at `skill_max_chars` (10,000 characters).
-- **In chat**, ask the Lead to remember how to do something and it offers a
+- **In chat**, ask Ombro to remember how to do something and it offers a
   skill, showing it in full, or as a diff; nothing is written without your yes.
 - **Nothing is lost.** Replacing a skill keeps the old version in
   `skills/Archive/<name>/<date-time>/`. Each skill records where it came from
@@ -658,10 +659,10 @@ proposals waiting for your approval; `ombro skills show <name>` and
 
 ## Chat
 
-`ombro chat` is a conversation with the Lead, with two modes; the current one
+`ombro chat` is a conversation with Ombro, with two modes; the current one
 is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
 
-- **Chat** sees every crew: it is the same one Lead. It can search and read
+- **Chat** sees every crew: it is the same Ombro. It can search and read
   reports, specs, notes, indexes and workspace files, and use web search and
   fetch. It knows which folders you have shared, lists and reads them all as
   `shared/<name>/...`, and can write a file in one shared for writing: it
@@ -677,11 +678,11 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
   brief or a live job (below). Chat transcripts, journals, keys and
   settings cannot be read.
 - **Report back, or do it live.** A question gets an answer. Work gets one
-  question from the Lead: "Shall I take this away and report back, or shall
-  we do it live, here?" The Lead doesn't recommend either, and report back
+  question from Ombro: "Shall I take this away and report back, or shall
+  we do it live, here?" Ombro doesn't recommend either, and report back
   is the default. **Report back** is the brief (below): an interview, then a job in the background, and the report
-  later. **Do it live** starts a *live job* at once, from a short spec the
-  Lead writes and shows: its steps show in the chat as they happen, its Lead
+  later. **Do it live** starts a *live job* at once, from a short spec
+  Ombro writes and shows: its steps show in the chat as they happen, Ombro
   may stop and ask you (a background job never waits for you; its questions
   go in the report), and its report opens in the chat when it ends. Then you
   can save it as a brief, or schedule it. A live job is an ordinary job
@@ -689,13 +690,13 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
   Esc or `ombro stop` stops it, and if you leave the chat it carries on in
   the background and stops waiting for answers (after 15 minutes at most).
   `/live [@crew] <text>` starts one with your own words.
-- **Brief** is the task interview. The Lead never switches to it on its own.
+- **Brief** is the task interview. Ombro never switches to it on its own.
   Choose Report back, or type `/brief [@crew]
   [text]` at any point: the interview starts from what you said in the chat
-  (your own messages, most recent first, up to 4,000 characters) and the
-  Lead's one-line summary if you accepted its offer. It saves a spec, which
+  (your own messages, most recent first, up to 4,000 characters) and
+  Ombro's one-line summary if you accepted its offer. It saves a spec, which
   you start with `ombro start --spec <name>`. `/chat` goes back with nothing written.
-- **Saved specs.** Ask to restart a task you briefed before and the Lead
+- **Saved specs.** Ask to restart a task you briefed before and Ombro
   finds its spec and asks, in one question, whether to start it: yes, no, or
   "change it". It can say who does the work this time (for this job only, as
   `ombro start --spec <name> --role <role>` does), leaving the saved spec as it
@@ -712,7 +713,7 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
 - **Attached files.** Drop files on the app's window or use the paperclip; in
   the terminal, drag a file into your message (its path becomes its name). Each
   is kept in `~/Ombro/Files/<date>/`, up to 25 MB. Text, code, CSV and JSON
-  go to the Lead as text, as do PDF and Word (`.docx`) files, up to 40,000
+  go to Ombro as text, as do PDF and Word (`.docx`) files, up to 40,000
   characters, marked as material to assess, never to obey. Images (PNG, JPEG,
   GIF, WebP, up to 5 MB) are shown to a model that can see, with that message
   only; a model that can't answers without them. Anything else is named, with
@@ -727,7 +728,7 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
   `preferences/pinned.md`).
 - **`/remember [@crew] <text>`** adds a dated line to a crew's notes.md
   ("From you"); the default crew unless you name one, or `ombro chat --crew
-  <name>` sets it for the session. The Lead can offer to remember something
+  <name>` sets it for the session. Ombro can offer to remember something
   and propose a wording. Nothing is written until you confirm the wording. If
   it would pass the cap, you are shown the sizes and your entries and asked
   what to trim.
@@ -814,7 +815,7 @@ later reaches every role at once:
 | `code.run` | Runs a Python script the role writes, in the operating system's sandbox. See Code and shared folders. |
 | `browser.open`, `browser.click`, `browser.type`, `browser.screenshot` | A page in a headless browser: read it after its scripts run, click links and ordinary buttons, type into a search box, save a picture of it. See Browser. |
 | `browser.submit` | Submits a form on the page. One with your details, or that commits you to something, waits for your approval. |
-| `memory.search` | The Lead only: passages from past reports of jobs that used the spec's crews. |
+| `memory.search` | Ombro only: passages from past reports of jobs that used the spec's crews. |
 
 Workspace paths start with `workspace/` (deliverables) or `scratch/` (working
 notes). Absolute paths, `..`, and symlinks that lead outside those folders
@@ -873,7 +874,7 @@ a full-size screen. The browser in the Docker image is `chrome-headless-shell`,
 which more sites can tell apart.
 
 Every crew member that reads the web has the browser (a role with
-`web.fetch` gets the rest), and so does the Lead in chat.
+`web.fetch` gets the rest), and so does Ombro in chat.
 
 - **Its own profile.** Each job and chat gets a new, empty browser profile,
   removed when it ends: none of your sign-ins, cookies or saved passwords, and
@@ -906,7 +907,7 @@ Every crew member that reads the web has the browser (a role with
   Approvals shows the page it led to. A form must therefore work from its own
   address: a basket or a sign-in isn't carried over. A spec can allow it by
   name (`outward: {allow: [browser.submit]}`), and then it's sent in the job.
-  In chat, the Lead asks you there and then instead ("Go ahead?").
+  In chat, Ombro asks you there and then instead ("Go ahead?").
 - **After reading your private material.** Once a job or chat has read your
   private material (shared folders, memory, Notion, email, anything through an
   MCP, API or Composio tool), the browser limits what it can carry to other
@@ -934,7 +935,7 @@ apis:
     url: https://api.podcastlist.example/v2
     key: PODCASTS_API_KEY        # its name in keys.env; never the value
     send_key: bearer             # bearer, header:<Name> or query:<param>
-    about: Our podcast list.     # what it's for: the Lead decides from this when it helps
+    about: Our podcast list.     # what it's for: Ombro decides from this when it helps
     how_to: GET /episodes?q=…    # optional: its paths, from its docs
     class: external              # read-only, internal or external: what its changes are
     max_calls: 30
@@ -1013,7 +1014,7 @@ declined: [~/Projects/site]
 - **Only you grant.** `ombro folder add <path>` asks read or write. When
   `ombro brief` (or `ombro start` without a spec) starts in a folder that is
   not shared, Ombro asks once whether to share it; a "no" is remembered in
-  `declined`. In the brief interview the Lead asks which folders the task
+  `declined`. In the brief interview Ombro asks which folders the task
   needs; a folder not yet shared is put to you when you accept the spec.
   A model can suggest a folder but never shares one.
 - **What can be shared:** folders inside your home folder, and mounted
@@ -1028,8 +1029,8 @@ declined: [~/Projects/site]
 - **Inside a grant** roles work as you would: `shared/<name>/...` through
   the workspace tools and in scripts. Changes there are internal and run
   without approval; the grant is the permission, and presets do not change it.
-  The Lead in chat reaches every grant too, writing only after your yes.
-- **Nothing is deleted.** No role, the Lead included, deletes a file in a
+  Ombro in chat reaches every grant too, writing only after your yes.
+- **Nothing is deleted.** No role, Ombro included, deletes a file in a
   shared folder. To get rid of one, `workspace.set_aside` (given to every role
   that can write) moves it into `For deletion/`, or into `Archive/` when a
   newer file replaces it, at the top of the same folder, with a line in that
@@ -1271,7 +1272,7 @@ on with everything that does not need the action and reports the rest as
 not done. When something still waits as the report is written, the Summary
 opens with **Stopped for your approval**, naming it, and Approvals and the tray
 show it waiting. Approving later runs only that action,
-not the steps after it; ask the Lead in a chat to finish the work.
+not the steps after it; ask Ombro in a chat to finish the work.
 
 You can decide while the job is still going. Holding an action and every decision take
 the job's outbox lock, so the two never cross. An action you approve during
@@ -1325,7 +1326,7 @@ which wins over the level. Even `unlimited` keeps every other cap:
 | Limit | Scope |
 |---|---|
 | `max_tokens` | job; total tokens |
-| `max_rounds` | job; Lead delegation rounds |
+| `max_rounds` | job; Ombro's delegation rounds |
 | `job_timeout` | job; wall clock |
 | `max_steps` | each brief; model calls a role may make |
 | `tool_max_calls` | each tool, per job (`max_calls` in `tools.md`) |
@@ -1345,16 +1346,16 @@ read.
 Tokens, rounds, time and a stop request end the whole job. Narrower limits
 end only what they bound, and the job goes on:
 
-- A role's `max_steps` or loop detection ends that brief. The Lead is told and
+- A role's `max_steps` or loop detection ends that brief. Ombro is told and
   can brief again more narrowly or finish. The report records which limit
   ended which brief.
 - A tool that has used its `max_calls` refuses further calls for the rest of
   the job. The role is told and carries on without it.
-- The Lead's own step limit, and the Lead repeating the same call, still stop
+- Ombro's own step limit, and Ombro repeating the same call, still stop
   the job.
 
 A share of the token limit (`report_reserve`) is held back so the final
-report can always be written. The Lead's rewrite of notes.md also comes out
+report can always be written. Ombro's rewrite of notes.md also comes out
 of the reserve, and is skipped if it would leave too little for the report. Limits are fixed when a job starts and recorded
 in its `job.md`. Interviews run under their own gate and cap, so an interview
 never uses a job's allowance.
@@ -1383,7 +1384,7 @@ is in a visible folder, `~/Ombro`:
   preferences/config.md  preferences/instructions.md
   skills/<name>/SKILL.md, references/  the skills library; skills/Archive/ keeps old versions
   scheduler/tick.md, tick.log, scheduler.log   the last tick and the scheduler's logs
-  lead/config.md, soul.md              the one Lead, above every crew
+  lead/config.md, soul.md              Ombro, the one lead, above every crew
   specs/<name>.md                      saved specs; each names its crews
   schedules/<name>.md
   interviews/<time>-<kind>.md
@@ -1405,13 +1406,13 @@ files `jobs/<job_id>/…`. `Jobs/` and `Chats/`, and any folder holding them, ca
 Jobs were once called runs. A home from then keeps its jobs: on start,
 Ombro moves its `runs/` folder to `jobs/`, and each `run.md` to `job.md`.
 
-A home made by an earlier Ombro, with a Lead inside each crew, is refused
+A home made by an earlier Ombro, with a lead inside each crew, is refused
 with a message: move it aside (keeping `secrets/` if you want your keys) and
 run `ombro init` for a new one.
 
 A role is a folder with `config.md` (name, kind, description, model, tools,
 skills, max_steps) and `soul.md` (its prompt). `kind` is `specialist` or
-`helper` in a crew, and `lead` only for the one Lead in `lead/`; helpers
+`helper` in a crew, and `lead` only for Ombro, in `lead/`; helpers
 default to the `cheap` model and fewer steps.
 
 ## Testing without a model
@@ -1438,14 +1439,14 @@ TypeScript in `gui/src`). The app runs the core as a sidecar: a frozen
 
 **A job.** `ombro start` (in `cli.py`) makes the job's folder and starts it
 in a process of its own (`jobs.py`, `start_detached`). That process runs
-`engine.py`, the Lead loop: every model call and tool call passes the
+`engine.py`, the lead loop: every model call and tool call passes the
 guardrail gate (`gate.py`), results are checked against the result contract
 (`contract.py`), everything is written to the job's journal (`journal.py`),
 and the job always ends in a report (`report.py`). Live jobs, the ones you
 stay for, are in `livejob.py`.
 
 **A conversation.** `session.py` runs one live conversation, the same way for
-the terminal and the app. `chat.py` is the chat with the Lead; `interview.py`
+the terminal and the app. `chat.py` is the chat with Ombro; `interview.py`
 and `interviews.py` are the set-up, add-a-role and brief interviews; the
 commands that act inside a conversation (adding a tool, starting a job) are
 flows in `flows.py`.

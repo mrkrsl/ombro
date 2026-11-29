@@ -72,11 +72,11 @@ export function matching(commands: CommandView[], text: string): CommandView[] {
 
 /** What happens to each kind of attached file, on its chip. */
 const CHIP_HELP: Record<Attachment["kind"], string> = {
-  text: "Its text goes to the Lead with your message",
-  pdf: "Its text goes to the Lead with your message",
-  word: "Its text goes to the Lead with your message",
-  image: "Shown to the Lead if its model can see images; a brief from this chat gets the file",
-  other: "The Lead can't read this here; a brief from this chat gets the file",
+  text: "Its text goes to Ombro with your message",
+  pdf: "Its text goes to Ombro with your message",
+  word: "Its text goes to Ombro with your message",
+  image: "Shown to Ombro if its model can see images; a brief from this chat gets the file",
+  other: "Ombro can't read this here; a brief from this chat gets the file",
 };
 
 /** A file being dragged over the window (not text, or a link). */
@@ -406,8 +406,8 @@ export function Composer({ conversation }: { conversation: Conversation | null }
           </div>
           {/* No usage line here: what a chat costs is small; briefed work is where the spend is. */}
           <span className="hint">/ for commands</span>
-          <span className="model" title="The model the Lead uses in this chat. A job's crew may use others: see the inspector.">
-            {summary?.model ? `Lead: ${modelLabel(summary.model, models)}` : "No model"}
+          <span className="model" title="The model Ombro uses in this chat. A job's crew may use others: see the inspector.">
+            {summary?.model ? `Ombro: ${modelLabel(summary.model, models)}` : "No model"}
           </span>
         </div>
       </div>

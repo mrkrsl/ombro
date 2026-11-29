@@ -214,7 +214,7 @@ def test_a_proposal_waits_in_the_outbox_and_approving_makes_it_live(job, home):
     decisions = job.report.split("## Decisions for you")[1].split("##")[0]
     assert f"ombro approvals show {a.ref}" in decisions and "a new skill, kettle-survey" in decisions
     assert "None: nothing was done outside the job" in job.report.split("## Outward actions")[1].split("##")[0]
-    assert "Proposed by the Lead: a new skill, kettle-survey" in job.report
+    assert "Proposed by Ombro: a new skill, kettle-survey" in job.report
 
     done = outbox.approve(home, a)
     assert done.status == "executed"

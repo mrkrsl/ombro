@@ -6,7 +6,7 @@ characters, and nothing else. Everything older is reached by search.
 
 - index.md: one line per job, written by the harness, never the model.
 - notes.md: two parts. "From you" is the user's and is never changed by the
-  model. "From jobs" is the Lead's, rewritten at the end of a job. Both count
+  model. "From jobs" is Ombro's, rewritten at the end of a job. Both count
   towards one cap, and a write over it is refused.
 - search: keyword scoring over the sections of past reports. Chat transcripts
   are never searched or read.
@@ -57,7 +57,7 @@ def _rel(home: Home, path: Path) -> str:
 @dataclass
 class Notes:
     """notes.md in its parts. `from_you` is kept exactly as found, so a rewrite
-    of the Lead's part can never change a character of the user's."""
+    of Ombro's part can never change a character of the user's."""
 
     preamble: str = NOTES_TITLE
     from_you: str = "\n"
@@ -111,7 +111,7 @@ def _write_notes(home: Home, crew: str, notes: Notes) -> None:
 
 
 def clean_from_jobs(text: str) -> str:
-    """The Lead's part as it is written: no headings, ends with one newline."""
+    """Ombro's part as it is written: no headings, ends with one newline."""
     text = str(text or "").replace("\r\n", "\n").strip("\n")
     for ln in text.splitlines():
         if re.match(r"^\s{0,3}#{1,6}\s", ln) or ln.strip().lower() in ("from you", "from jobs"):
@@ -127,7 +127,7 @@ def with_from_jobs(notes: Notes, text: str) -> Notes:
 
 
 def lessons(from_jobs: str) -> list[str]:
-    """The Lead's part as its lessons: one per list item (a line starting "- " or "* ", with any lines
+    """Ombro's part as its lessons: one per list item (a line starting "- " or "* ", with any lines
     under it), or one per line where it is not a list."""
     items: list[str] = []
     for line in from_jobs.splitlines():
@@ -152,7 +152,7 @@ def edit_from_jobs(
     drop: list | None = None,
     replace: list | None = None,
 ) -> tuple[Notes, Notes]:
-    """Change the Lead's part lesson by lesson rather than writing it all again (23 Nov 2026: a rewrite of
+    """Change Ombro's part lesson by lesson rather than writing it all again (23 Nov 2026: a rewrite of
     full notes after every job cost minutes, and ran out of room). Lessons to drop or replace are named by
     their text as it is. Returns (old, new); raises NotesError, changing nothing, if one isn't found or the
     file would pass its cap."""
@@ -185,7 +185,7 @@ def edit_from_jobs(
 
 
 def replace_from_jobs(home: Home, crew: str, text: str, cap: int) -> tuple[Notes, Notes]:
-    """Replace the Lead's part. Returns (old, new). Raises NotesError over the cap."""
+    """Replace Ombro's part. Returns (old, new). Raises NotesError over the cap."""
     old = read_notes(home, crew)
     new = with_from_jobs(old, text)
     if new.size > cap:
@@ -200,7 +200,7 @@ def replace_from_jobs(home: Home, crew: str, text: str, cap: int) -> tuple[Notes
 
 
 def notes_diff(old: Notes, new: Notes) -> tuple[list[str], list[str]]:
-    """(added, removed) lines of the Lead's part, worked out by the harness."""
+    """(added, removed) lines of Ombro's part, worked out by the harness."""
     before, after = old.job_lines(), new.job_lines()
     added = [ln for ln in after if ln not in before]
     removed = [ln for ln in before if ln not in after]
@@ -241,6 +241,82 @@ def add_your_entry(home: Home, crew: str, entry: str, cap: int) -> Notes:
 def save_notes(home: Home, crew: str, notes: Notes) -> None:
     """Write notes the user chose (for example after trimming their own entries)."""
     _write_notes(home, crew, notes)
+
+
+# ---------------------------------------------------------------------------
+# notes.md line by line, for Settings › You › What Ombro remembers
+
+_DATED = re.compile(r"^\s{0,3}[-*]\s+(\d{4}-\d\d-\d\d):\s*(.*)$", re.S)
+
+
+@dataclass
+class NoteLine:
+    key: str  # how the app names it when it sends the lines back: its source and its text as found
+    source: str  # "you" (a remember, or a lesson you edited) or "jobs" (learnt by the Lead)
+    text: str  # on one line, without the dash or the date
+    date: str  # the day you added it (yours only), YYYY-MM-DD, or ""
+    raw: str  # as it is in the file, so a line left alone is written back exactly
+
+    def row(self) -> dict[str, str]:
+        return {"key": self.key, "source": self.source, "text": self.text, "date": self.date}
+
+
+def note_lines(notes: Notes) -> list[NoteLine]:
+    """Your entries, then the Lead's lessons, one line each."""
+    found: list[NoteLine] = []
+    seen: Counter[str] = Counter()
+
+    def key(source: str, raw: str) -> str:
+        k = f"{source}:{_key(raw)}"
+        seen[k] += 1
+        return k if seen[k] == 1 else f"{k}#{seen[k]}"
+
+    for raw in notes.your_entries():
+        m = _DATED.match(raw)
+        text = m.group(2) if m else re.sub(r"^\s{0,3}[-*]\s+", "", raw)
+        found.append(NoteLine(key("you", raw), "you", " ".join(text.split()), m.group(1) if m else "", raw))
+    for item in lessons(notes.from_jobs):
+        found.append(NoteLine(key("jobs", item), "jobs", " ".join(item.split()), "", item))
+    return found
+
+
+def edit_lines(home: Home, crew: str, rows: list[dict], seen: list[str], cap: int, today: date | None = None) -> Notes:
+    """Save the lines as the person left them on the You page. A line left as it was stays where it is;
+    an edited one becomes theirs, dated today (so the Lead never rewrites it); an empty one is removed.
+    Lines in the file the page never showed (a job's lesson written meanwhile) are kept. Raises
+    NotesError, writing nothing, if the notes would pass their cap."""
+    old = read_notes(home, crew)
+    current = note_lines(old)
+    by_key = {ln.key: ln for ln in current}
+    yours: list[str] = []
+    theirs: list[str] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            raise NotesError("Each line is a piece of text.")
+        text = " ".join(str(r.get("text") or "").split())
+        if not text:
+            continue
+        if len(text) > REMEMBER_MAX_CHARS:
+            raise NotesError(f"One line is long: keep each under {REMEMBER_MAX_CHARS} characters.")
+        was = by_key.get(str(r.get("key") or ""))
+        if was and was.text == text:
+            (yours if was.source == "you" else theirs).append(was.raw)
+        else:
+            yours.append(remember_entry(text, today))
+    known = set(seen)
+    for ln in current:
+        if ln.key not in known:
+            (yours if ln.source == "you" else theirs).append(ln.raw)
+    you = ("\n" + "\n".join(yours) + "\n\n") if yours else "\n"
+    new = Notes(old.preamble, you, clean_from_jobs("\n".join(f"- {i}" for i in theirs)))
+    if new.size > cap:
+        raise NotesError(
+            f"That's more than this crew can keep: its notes are capped at {cap:,} characters, and these "
+            f"come to {new.size:,}. Shorten or remove some lines."
+        )
+    if new.render() != old.render():
+        _write_notes(home, crew, new)
+    return new
 
 
 # ---------------------------------------------------------------------------

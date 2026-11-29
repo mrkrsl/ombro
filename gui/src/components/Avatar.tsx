@@ -139,7 +139,7 @@ export function ReplyAvatar({ id, seed, moving, quiet = false }: { id: string; s
         intro={INTROS}
         idle={NEWEST_IDLE}
         palette={palette}
-        label="Ombro Lead"
+        label="Ombro"
       />
     </span>
   );
@@ -174,7 +174,7 @@ export function ThinkingAvatar({ title, background = false }: { title: string; b
       face="calm"
       palette={palette}
       think={{ texts }}
-      label={background ? "A job from this chat is working in the background" : "The Lead is thinking"}
+      label={background ? "A job from this chat is working in the background" : "Ombro is thinking"}
     />
   );
 }

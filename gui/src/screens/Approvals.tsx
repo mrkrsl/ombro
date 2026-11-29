@@ -148,7 +148,7 @@ function Detail({ d }: { d: ApprovalDetail }) {
               <b>Earlier jobs of its kind:</b> {skill.jobs.join(", ")}.{" "}
             </>
           ) : null}
-          <span className="muted">If you decline it, the Lead won't suggest it again.</span>
+          <span className="muted">If you decline it, Ombro won't suggest it again.</span>
         </p>
       )}
       <div className="what-it-does">

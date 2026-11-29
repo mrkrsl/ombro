@@ -1,10 +1,11 @@
-// Settings › General: what to call you and your profile; model providers (add, edit,
-// delete); the default model, the token usage limit and the approval mode; the theme.
+// Settings › Setup: how Ombro is set up to run. Where it runs, model providers (add, edit,
+// delete), the default model, the token usage limit, thinking, the browser, the approval mode,
+// the theme and the version.
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { BrowserView, Connection, ModelList, Preferences, ProviderPreset } from "../../api/types";
 import { useStore, type ThemeChoice } from "../../store/store";
-import { Field, Item, Problem, RemovePanel, useAction, useRemoval, useView, type Check } from "./common";
+import { Field, Item, Problem, RemovePanel, Saved, useAction, useRemoval, useView, type Check } from "./common";
 import { ServerForm } from "../Connect";
 import { describe, forgotten, useKept, useThisComputer } from "../../where";
 import { appVersion, catchSignIn, chooseBrowser, openLink } from "../../platform";
@@ -40,58 +41,6 @@ const THEMES: [ThemeChoice, string][] = [
   ["dark", "Dark"],
 ];
 
-function Saved({ when }: { when: number }) {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (!when) return;
-    setShown(true);
-    const t = setTimeout(() => setShown(false), 2000);
-    return () => clearTimeout(t);
-  }, [when]);
-  return shown ? <span className="saved">Saved</span> : null;
-}
-
-function About() {
-  const { run, problem, busy } = useAction();
-  const prefs = useView<Preferences>("/preferences");
-  const [name, setName] = useState<string | null>(null);
-  const [profile, setProfile] = useState<string | null>(null);
-  const [saved, setSaved] = useState(0);
-  const p = prefs.data;
-  if (!p) return <Problem text={prefs.problem} />;
-  const nameNow = name ?? p.name;
-  const profileNow = profile ?? p.instructions;
-  return (
-    <section className="settings-section">
-      <Field label="What should Ombro call you?">
-        <input className="text-input short" value={nameNow} onChange={(e) => setName(e.target.value)} maxLength={60} />
-      </Field>
-      <Field label="Your profile" hint="Who you are and how you like to work. The Lead reads this before every chat.">
-        <textarea className="text-area" rows={8} value={profileNow} onChange={(e) => setProfile(e.target.value)} />
-      </Field>
-      <div className="form-actions">
-        <button
-          className="primary"
-          disabled={busy || (nameNow === p.name && profileNow === p.instructions)}
-          onClick={async () => {
-            const next = await run((api) => api.put<Preferences>("/preferences", { name: nameNow, instructions: profileNow }));
-            if (next) {
-              prefs.set(next);
-              setName(null);
-              setProfile(null);
-              setSaved(Date.now());
-              void useStore.getState().refresh(); // the greeting uses the name
-            }
-          }}
-        >
-          Save
-        </button>
-        <Saved when={saved} />
-      </div>
-      <Problem text={problem} />
-    </section>
-  );
-}
 
 const OTHER = "other";
 const PLAN = "chatgpt"; // the ChatGPT plan in the Provider picker, and where an address would go
@@ -455,7 +404,7 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
   return (
     <>
     <section className="settings-section">
-      <Field label="Default model" hint="The Lead and every crew member without a model of its own use it.">
+      <Field label="Default model" hint="Ombro and every crew member without a model of its own use it.">
         <span className="form-row tight">
           <select
             aria-label="Default model"
@@ -814,12 +763,11 @@ export function Version() {
   );
 }
 
-export function General() {
+export function Setup() {
   const models = useView<ModelList>("/models");
   return (
     <>
-      <h1 className="page-title">General settings</h1>
-      <About />
+      <h1 className="page-title">Setup</h1>
       <WhereItRuns />
       {models.data ? (
         <>

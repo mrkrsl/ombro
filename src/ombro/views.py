@@ -38,7 +38,7 @@ def _when(ts: float) -> str:
 
 
 def crews(home: Home) -> vt.Crews:
-    """The Lead, then every crew with its roles, by title. A role that cannot be
+    """Ombro, then every crew with its roles, by title. A role that cannot be
     loaded is listed with its problem rather than left out."""
     from ombro.roles import RoleError, load_lead, load_role
 
@@ -48,7 +48,7 @@ def crews(home: Home) -> vt.Crews:
         lead = load_lead(home, limits)
         lead_view: vt.LeadView = {"name": "lead", "title": lead.title, "model": lead.model, "path": str(home.lead_dir)}
     except SetupError as e:
-        lead_view = {"name": "lead", "title": "Lead", "model": None, "path": str(home.lead_dir), "problem": str(e)}
+        lead_view = {"name": "lead", "title": "Ombro", "model": None, "path": str(home.lead_dir), "problem": str(e)}
     out: list[vt.CrewRow] = []
     names = home.crews()
     for crew in sorted(names, key=lambda c: (c != default, crew_title(home, c).lower())):
@@ -541,7 +541,7 @@ def model_list(home: Home) -> vt.ModelList:
     from ombro import models
 
     connections: list[vt.Connection] = models.connections(home)  # type: ignore[assignment]
-    presets: list[vt.ProviderPreset] = [dict(p) for p in models.PRESETS]  # type: ignore[misc]
+    presets: list[vt.ProviderPreset] = [dict(p) for p in models.PRESETS]
     return {
         "connections": connections,
         "default": load_lead_model(home),
@@ -661,20 +661,21 @@ def pin_chat(home: Home, name: str, on: bool) -> list[vt.ChatRow]:
 
 
 def chat(home: Home, name: str) -> vt.ChatDetail:
-    """One saved chat: its title, the jobs it started, and its turns (yours and the Lead's)."""
-    from ombro.chat import parse_entries, turns
+    """One saved chat: its title, the jobs it started, and its turns (yours and Ombro's)."""
+    from ombro.chat import current_labels, parse_entries, turns
 
     path = home.chats_dir / f"{name}.md"
     if "/" in name or not path.is_file():
         raise LookupError(f"no chat called {name!r}")
-    _, body = mdfile.read(path)
+    meta, body = mdfile.read(path)
     row = next((c for c in chat_list(home) if c["name"] == name), None)
     if row is None:
         raise LookupError(f"the chat {name!r} can't be read")
     return {
         **row,
         "turns": [
-            {"who": "you" if who == "user" else "lead", "text": text} for who, text in turns(parse_entries(body))
+            {"who": "you" if who == "user" else "lead", "text": text}
+            for who, text in turns(parse_entries(current_labels(meta, body)))
         ],
     }
 
@@ -705,6 +706,31 @@ def preferences(home: Home) -> vt.Preferences:
         "thinking_set": bool(p.thinking),
         "files": {"config": str(home.preferences_config), "instructions": str(home.instructions)},
     }
+
+
+def project_list(home: Home) -> vt.ProjectList:
+    from ombro import projects
+
+    return {"projects": [p.row() for p in projects.load(home)], "file": str(projects.path(home))}
+
+
+def crew_memory(home: Home) -> vt.MemoryView:
+    from ombro import memory
+
+    cap = load_limits(home).memory_notes_max_chars
+    out: list[vt.CrewMemory] = []
+    for crew in home.crews():
+        notes = memory.read_notes(home, crew)
+        out.append(
+            {
+                "crew": crew,
+                "title": crew_title(home, crew),
+                "lines": [ln.row() for ln in memory.note_lines(notes)],
+                "size": notes.size,
+                "cap": cap,
+            }
+        )
+    return {"crews": out}
 
 
 # ---------------------------------------------------------------------------
@@ -774,7 +800,7 @@ def since_last(home: Home) -> vt.SinceLast:
 
 
 def load_lead_model(home: Home) -> str | None:
-    """The model the Lead talks with, as models.md names it (e.g. deepseek-chat)."""
+    """The model Ombro talks with, as models.md names it (e.g. deepseek-chat)."""
     from ombro.roles import load_lead
     from ombro.settings import load_models
 
