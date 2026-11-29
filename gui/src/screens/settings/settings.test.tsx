@@ -2,7 +2,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "../../api/serve";
+import { ApiError, type Client } from "../../api/serve";
 import type { CircleView, Crews as CrewsView, FolderList, ModelList, Preferences, ServerRow, ToolList } from "../../api/types";
 import { sentWhen } from "../../store/circle";
 import { screenFor, useStore } from "../../store/store";
@@ -12,6 +12,7 @@ import { usedBy, type Library } from "./Skills";
 import { approvalTitle } from "../../store/approvals";
 import { sendKey, signInText } from "./Tools";
 import { shortPath } from "./common";
+import { folderSlug } from "./Circle";
 
 const readSkillFolder = vi.hoisted(() => vi.fn());
 vi.mock("../../platform", async (original) => ({ ...(await original<typeof import("../../platform")>()), readSkillFolder }));
@@ -123,6 +124,16 @@ describe("the settings rules", () => {
 
 describe("Settings › You", () => {
   beforeEach(() => useStore.setState({ settingsPage: "you" }));
+
+  it("says once that a server without these pages needs updating, not 404 twice", async () => {
+    replies["/projects"] = new ApiError(404, "404");
+    replies["/memory"] = new ApiError(404, "404");
+    useStore.setState({ remote: true, serverVersion: "0.5.2" });
+    render(<Settings />);
+    expect(await screen.findAllByText(/The server runs Ombro 0\.5\.2, which doesn't have this yet/)).toHaveLength(1);
+    expect(screen.queryByText("404")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("What should Ombro call you?")).toBeInTheDocument(); // the rest of the page still works
+  });
 
   it("saves your name and a few words about you together", async () => {
     replies["PUT /preferences"] = { ...prefs, name: "Ada L" };
@@ -818,6 +829,32 @@ describe("Settings › Your circle", () => {
     expect(screen.getByText(/where each Ombro in your circle/)).toHaveClass("lede"); // as the page's own words
     expect(screen.getByRole("button", { name: "Add a shared folder for updates" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Add a/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps a folder's name as typed, and sends the short name commands use", async () => {
+    replies["POST /circle/folders"] = {};
+    render(<Settings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a shared folder for updates" }));
+    await userEvent.type(screen.getByLabelText(/^Folder/), "/Users/ada/Dropbox/Launch");
+    const name = screen.getByLabelText(/^Name/);
+    await userEvent.type(name, "Launch Team");
+    expect(name).toHaveValue("Launch Team"); // not lowered as you type
+    expect(screen.getByText(/Commands call it launch-team\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add it" }));
+    expect(sent("POST", "/circle/folders")).toEqual({ path: "/Users/ada/Dropbox/Launch", name: "launch-team" });
+    expect(folderSlug("  Anne ")).toBe("anne");
+    expect(folderSlug("Bob & Anne's")).toBe("bob-anne-s");
+    expect(folderSlug("")).toBe("");
+  });
+
+  it("says a server without Your circle needs updating, instead of loading for ever", async () => {
+    replies["/circle"] = new ApiError(404, "404");
+    useStore.setState({ circle: null, circleProblem: "", remote: true, serverVersion: "0.5.2" });
+    render(<Settings />);
+    expect(
+      await screen.findByText("The server runs Ombro 0.5.2, which doesn't have this yet. Update Ombro on the server to use it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   });
 
   it("says when an update was sent", () => {

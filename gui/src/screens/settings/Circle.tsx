@@ -188,12 +188,24 @@ function FolderBlock({ f, onChange }: { f: CircleFolder; onChange: () => Promise
   );
 }
 
+/** A folder's name as typed ("Anne", "Launch team"), as the short name the circle keeps: lower case,
+ * with - between words, as `ombro circle` commands use it. "" leaves serve to name it after the folder. */
+export function folderSlug(typed: string): string {
+  return typed
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+|-+$/g, "")
+    .slice(0, 31)
+    .replace(/-+$/, "");
+}
+
 function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Promise<void> }) {
   const { run, problem, busy } = useAction();
   const remote = useStore((s) => s.remote);
   const picker = inTauri && !remote;
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const slug = folderSlug(name);
   const [yours, setYours] = useState("");
   async function start() {
     if (!picker) return setPath("");
@@ -211,19 +223,26 @@ function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Pr
       ) : (
         <div className="inline-form">
           {picker ? (
-            <p className="chosen-path">
-              {shortPath(path)}{" "}
+            <div className="chosen-path">
+              <p>{shortPath(path)}</p>
               <button className="text-button" onClick={() => void start()}>
                 Choose another
               </button>
-            </p>
+            </div>
           ) : (
             <Field label="Folder" hint={remote ? "The folder's full path on the server." : "The full path, such as /Users/you/Dropbox/Marketing."}>
               <input className="text-input" value={path} onChange={(e) => setPath(e.target.value)} />
             </Field>
           )}
-          <Field label="Its name in your circle" hint="Short, such as marketing or bob. Left empty, it's named after the folder.">
-            <input className="text-input short" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} maxLength={31} />
+          <Field
+            label="Name"
+            hint={
+              slug && slug !== name.trim()
+                ? `For a person, such as Bob, or a group, such as Marketing. Commands call it ${slug}.`
+                : "For a person, such as Bob, or a group, such as Marketing. Left empty, it's named after the folder."
+            }
+          >
+            <input className="text-input short" value={name} onChange={(e) => setName(e.target.value)} maxLength={31} />
           </Field>
           {needName && (
             <Field label="Your name" hint="So the people in your circle know who this is.">
@@ -236,7 +255,7 @@ function AddFolder({ needName, onAdded }: { needName: boolean; onAdded: () => Pr
               disabled={busy || !path.trim() || (needName && !yours.trim())}
               onClick={async () => {
                 const done = await run((api) =>
-                  api.post("/circle/folders", { path: path.trim(), name: name.trim(), ...(needName ? { your_name: yours.trim() } : {}) }),
+                  api.post("/circle/folders", { path: path.trim(), name: slug, ...(needName ? { your_name: yours.trim() } : {}) }),
                 );
                 if (done) {
                   setPath(null);
@@ -300,6 +319,7 @@ function Arrived({ version, onChange }: { version: number; onChange: () => Promi
 
 export function Circle() {
   const circle = useStore((s) => s.circle);
+  const circleProblem = useStore((s) => s.circleProblem);
   const name = useStore((s) => s.prefs?.name ?? "");
   const [version, setVersion] = useState(0);
   const reload = async () => {
@@ -309,7 +329,16 @@ export function Circle() {
   useEffect(() => {
     void useStore.getState().loadCircle();
   }, []);
-  if (!circle) return <p className="muted">Loading…</p>;
+  if (!circle) {
+    return circleProblem ? (
+      <>
+        <h1 className="page-title">Your circle</h1>
+        <Problem text={circleProblem} />
+      </>
+    ) : (
+      <p className="muted">Loading…</p>
+    );
+  }
   const me = circle.me;
   return (
     <>

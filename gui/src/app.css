@@ -2227,10 +2227,15 @@ input[type="checkbox"]:not([role="switch"]) {
   font-weight: 500;
 }
 
+/* A folder picked with the system's picker, and a way to pick another on its own line below. */
 .chosen-path {
+  margin: 0 0 18px;
+}
+.chosen-path p {
+  margin: 0 0 6px;
   font-weight: 600;
   color: var(--strong);
-  margin: 0 0 18px;
+  overflow-wrap: anywhere;
 }
 
 .note-line {

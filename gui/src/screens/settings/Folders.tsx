@@ -94,12 +94,12 @@ export function Folders() {
         <div className="inline-form">
           <h3>Share a folder</h3>
           {picker ? (
-            <p className="chosen-path">
-              {shortPath(path)}{" "}
+            <div className="chosen-path">
+              <p>{shortPath(path)}</p>
               <button className="text-button" onClick={() => void start()}>
                 Choose another
               </button>
-            </p>
+            </div>
           ) : (
             <Field
               label="Folder"
