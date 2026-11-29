@@ -463,3 +463,68 @@ class SinceLast(TypedDict):
     finished: int
     waiting: int
     jobs: list[UnseenJob]
+
+
+# -- Your circle -------------------------------------------------------------------
+
+
+class CircleMe(TypedDict, total=False):
+    name: str
+    key: str
+    fingerprint: str
+    id: str
+
+
+class CircleMember(TypedDict):
+    id: str
+    name: str
+    state: str  # waiting, accepted, ignored or muted
+    key_changed: bool  # a later hello.md has another key: not trusted until accepted again
+    fingerprint: str
+
+
+class CircleFolder(TypedDict):
+    name: str
+    path: str
+    reachable: bool
+    members: list[CircleMember]
+    refused: dict[str, int]  # why: how many files
+
+
+class CirclePerson(TypedDict):
+    id: str
+    name: str
+    folders: list[str]
+    state: str
+    about: str
+    fingerprint: str
+    new: int
+
+
+class CircleView(TypedDict):
+    me: CircleMe
+    folders: list[CircleFolder]
+    people: list[CirclePerson]
+    new: int  # updates arrived since you last looked
+
+
+class CircleUpdate(TypedDict):
+    id: str
+    sent: str
+    text: str
+    source: str | None
+    muted: bool
+    name: str
+    # `from` (the sender's member id) is also sent; it is a Python keyword, so it is not typed here.
+
+
+class CircleRoute(TypedDict):
+    folders: list[str]
+    to: list[str]
+    also: str  # "Marketing also reaches Carl, who sees this too.", or ""
+
+
+class CircleSent(TypedDict):
+    id: str
+    written: list[str]
+    failed: dict[str, str]

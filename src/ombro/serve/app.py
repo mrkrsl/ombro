@@ -185,6 +185,7 @@ class Serve:
         self.watcher = JobWatcher(home)
         self.owners: dict[str, str] = {}  # job id: the session that started it
         self.poll_seconds = poll_seconds
+        self.circle_looked = 0.0  # when serve last looked in your circle's folders by itself
         self.last_counts: dict[str, Any] | None = None
         self._poller: asyncio.Task | None = None
         self._scheduler: asyncio.Task | None = None  # installing the scheduler service at start
@@ -237,6 +238,20 @@ class Serve:
                 self.owners.pop(e.job_id, None)
         if changed or self.last_counts is None:
             self.send_counts()
+        self.look_in_circle()
+
+    def look_in_circle(self) -> None:
+        """Every so often, what's new in your circle's folders: arrivals tell every window."""
+        import time
+
+        from ombro import circle
+        from ombro.serve.circle_routes import SCAN_SECONDS, scan_and_tell
+
+        if time.monotonic() - self.circle_looked < SCAN_SECONDS:
+            return
+        self.circle_looked = time.monotonic()
+        if circle.active(self.home):
+            scan_and_tell(self)
 
     def counts(self) -> dict[str, Any]:
         s = views.summary(self.home)
@@ -893,6 +908,7 @@ def build_app(
     """For the app: one `token`, made for this launch. For a service: `devices` (pairing.Devices),
     whose paired tokens are accepted, `POST /pair` to pair a new one, and the `hosts` it answers to."""
     from ombro.serve.files import file_routes
+    from ombro.serve.circle_routes import circle_routes
     from ombro.serve.settings_routes import settings_routes
 
     allowed = origins(dev)
@@ -926,6 +942,7 @@ def build_app(
         *file_routes(s),
         *_action_routes(s),
         *settings_routes(s),
+        *circle_routes(s),
         *_session_routes(s),
         *_views(s),
     ]

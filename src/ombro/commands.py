@@ -65,7 +65,10 @@ COMMANDS = [
 
 # Typed but not listed: other names for listed commands, and /setup.
 ALIASES = {"/folders": "/folder", "/q": "/quit", "/exit": "/quit", "/report": "/handover"}
-UNLISTED = [Command("/setup", "set Ombro up again", "flow")]
+UNLISTED = [
+    Command("/setup", "set Ombro up again", "flow"),
+    Command("/pass-on", "pass on an update a job suggested (its buttons send this)", "chat"),
+]
 
 _BY_NAME = {c.name: c for c in COMMANDS + UNLISTED}
 

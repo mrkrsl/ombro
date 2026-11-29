@@ -1,14 +1,17 @@
-// The sidebar: the wordmark, New, the chats, then Jobs, Approvals, Scheduled and Settings.
+// The sidebar: the wordmark, New, the chats, then what's new in your circle (if anything), Jobs,
+// Approvals, Scheduled and Settings.
 
-import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Check, Orbit, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
+import { quietLine } from "../store/circle";
 import { useStore } from "../store/store";
 import { Logo } from "./Logo";
 import { clampSidebar, SIDEBAR_DEFAULT, Splitter } from "./Splitter";
 
 export function Sidebar() {
-  const { chats, counts, summary, screen, chatOn, current, goHome, openChat, deleteChat, pinChat, show, toggleSidebar, resumeSetup, running, setSizes } =
+  const { chats, counts, summary, screen, chatOn, current, goHome, openChat, deleteChat, pinChat, show, toggleSidebar, resumeSetup, running, setSizes, circle, showSettings } =
     useStore();
+  const quiet = quietLine(circle); // "2 updates from Bob": no badge, it just opens Your circle
   // Set-up in progress, to come back to from a page (not while its welcome waits on the home screen).
   const setup = useStore((s) =>
     s.welcome
@@ -83,6 +86,11 @@ export function Sidebar() {
         ))}
       </ul>
       <div className="sidebar-foot">
+        {quiet && (
+          <button className="nav quiet" onClick={() => showSettings("circle")}>
+            <Orbit size={22} /> {quiet}
+          </button>
+        )}
         <button className="nav" onClick={() => show("jobs")} aria-current={screen === "jobs" ? "page" : undefined}>
           <BriefcaseBusiness size={22} /> Jobs{c && c.active ? ` (${c.active})` : ""}
         </button>

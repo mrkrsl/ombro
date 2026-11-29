@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import contract, folders, material, mdfile, memory, outbox, outward, prompts, report, jobs
+from ombro import contract, folders, keys, material, mdfile, memory, outbox, outward, prompts, report, jobs
 from ombro import skills as skills_mod
 from ombro import journal as journal_mod
 from ombro import carry as carry_mod
@@ -577,6 +577,12 @@ class Engine:
         except Exception as e:  # never leave a job without a report
             self.journal.write(
                 "harness", "skills", f"the skill step failed: {type(e).__name__}: {e}", outcome="skipped"
+            )
+        try:
+            self._circle_step(status)
+        except Exception as e:  # never leave a job without a report
+            self.journal.write(
+                "harness", "circle", f"the circle step failed: {type(e).__name__}: {e}", outcome="skipped"
             )
         self._report(status)
         jobs.update_job(
@@ -1758,6 +1764,87 @@ class Engine:
                 reader="lead",
             )
         return {"ok": True, "staged": action.ref, **({"note": "already staged"} if duplicate else {})}
+
+    # -- your circle -------------------------------------------------------
+
+    CIRCLE_MAX_OUTPUT = 800
+
+    def _circle_step(self, status: str) -> None:
+        """One small Lead call: is anything in this job worth passing on to someone in the user's circle?
+        Never sends. A suggestion goes in the report (one line) and the job's record, and the chat the
+        job was started from offers it once. Skipped with no circle, a failed job, offers paused, or too
+        little of the token limit left."""
+        from ombro import circle
+
+        def record(outcome: str, note: str, **extra: Any) -> None:
+            self.journal.write(
+                "lead" if outcome in ("suggested", "none") else "harness",
+                "circle",
+                note,
+                outcome=outcome,
+                **extra,
+            )
+
+        listing = circle.people_listing(self.home) if circle.active(self.home) else ""
+        if not listing:
+            return  # no circle, or nobody accepted: nothing to consider and nothing to say
+        if status == "failed":
+            return record("skipped", "the job failed, so nothing from it was considered for your circle")
+        if circle.paused(self.home):
+            return record("skipped", "you said no to the last three offers, so none are made this week")
+        if self.lead is None or self.lead.model not in self.models:
+            return record("skipped", "the Lead could not be loaded")
+        self.gate.enter_report_phase("circle")
+        facts = report.gather_facts(self.home, self.job_dir, status)
+        messages: list[dict] = [
+            {"role": "system", "content": prompts.circle_suggest_system(self.lead, self.today)},
+            {
+                "role": "user",
+                "content": prompts.circle_suggest_input(
+                    listing, circle.declined_text(self.home), report.narrative_input(facts)
+                ),
+            },
+        ]
+        report_worst = (
+            estimate_tokens([{"role": "user", "content": report.narrative_input(facts)}])
+            + 2_000
+            + self.limits.report_max_output_tokens
+        )
+        worst = estimate_tokens(messages, prompts.CIRCLE_SUGGEST_TOOLS) + self.CIRCLE_MAX_OUTPUT
+        if (
+            self.limits.max_tokens is not None
+            and self.gate.usage.counted_tokens + worst + report_worst > self.limits.max_tokens
+        ):
+            return record(
+                "skipped", "not enough of the token limit was left to consider your circle and still write the report"
+            )
+        try:
+            reply = self._model_call(
+                self.lead, messages, prompts.CIRCLE_SUGGEST_TOOLS, max_output=self.CIRCLE_MAX_OUTPUT, thinking_off=True
+            )
+        except (LimitReached, ModelError) as e:
+            return record("skipped", f"the circle call could not be made: {e}")
+        except KeyboardInterrupt:
+            return record("skipped", "the circle call was interrupted")
+        tc = reply.tool_calls[0] if reply.tool_calls else None
+        if tc is None or tc.name != "circle__suggest" or not isinstance(tc.arguments, dict):
+            why = str((tc.arguments or {}).get("reason") or "") if tc and isinstance(tc.arguments, dict) else ""
+            return record("none", _short(why or "nothing worth passing on", 300))
+        args = tc.arguments
+        kind, why = str(args.get("kind") or ""), " ".join(str(args.get("why") or "").split())
+        to = [str(t) for t in (args.get("to") or []) if str(t).strip()] if isinstance(args.get("to"), list) else []
+        text, _ = keys.scrub(self.home, circle.normal_body(str(args.get("text") or "")))
+        problem = circle.body_problem(text)
+        if kind not in circle.KINDS or not why or problem:
+            return record("none", f"the suggestion was left out: {problem or 'it had no proper kind or why'}")
+        try:
+            r = circle.route(self.home, to)
+        except circle.CircleError as e:
+            return record("none", f"the suggestion was left out: {e}")
+        names = [p.name for p in r.to]
+        suggestion = {"to": [p.id for p in r.to], "names": names, "text": text, "kind": kind, "why": why}
+        jobs.update_job(self.job_dir, circle_suggestion=suggestion)
+        record("suggested", f"{', '.join(names)} may want to know: {_short(text, 200)}", **suggestion)
 
     # -- report ------------------------------------------------------------
 

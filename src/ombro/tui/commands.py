@@ -234,13 +234,15 @@ def render_notice(e: JobEnded, app: "OmbroApp") -> Text:
         ),
     )
     out.append(f"  (or type /handover {e.job_id})", style=p.muted)
-    if e.offers:  # one that didn't finish: the Lead's offer, and a click for each way to carry on
-        out.append(f"\n{e.again_text}\n", style=p.text)
-        for i, o in enumerate(e.offers):
+    for text, offers in ((e.again_text, e.offers), (e.pass_on_text, e.pass_on)):
+        if not offers:  # restart or resume one that didn't finish; pass something on to your circle
+            continue
+        out.append(f"\n{text}\n", style=p.text)
+        for i, o in enumerate(offers):
             out.append("  " if i else "", style=p.muted)
             out.append(
                 o.label,
                 Style(color=p.text, underline=True, bold=True, meta={"@click": f"app.run_command({o.command!r})"}),
             )
-        out.append(f"  (or type {e.offers[0].command})", style=p.muted)
+        out.append(f"  (or type {offers[0].command})", style=p.muted)
     return out

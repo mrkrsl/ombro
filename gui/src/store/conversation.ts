@@ -106,6 +106,10 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       const again: Line[] = e.offers?.length
         ? [{ key: `${key}-again`, kind: "again", text: e.again_text ?? "", offers: e.offers }]
         : [];
+      // Something in it someone in your circle may want to know: offered once, with Tell / Not now.
+      const passOn: Line[] = e.pass_on?.length
+        ? [{ key: `${key}-pass-on`, kind: "again", text: e.pass_on_text ?? "", offers: e.pass_on }]
+        : [];
       const said: Line[] =
         e.status === "completed" && !waiting
           ? []
@@ -114,6 +118,7 @@ function eventLines(e: CoreEvent, key: string): Line[] {
         ...said,
         { key: `${key}-report`, kind: "livereport", jobId: e.job_id, live: !!e.live },
         ...again,
+        ...passOn,
       ];
     }
     case "open_page":

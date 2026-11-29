@@ -761,6 +761,17 @@ class Chat:
         line = f"{text} ('{jobs.job_name(job_id)}', job {job_id}; its handover is jobs/{job_id}/report.md.)"
         self.transcript.ombro(line)
         self.pending_note += f"[Ombro note: {line}]\n"
+        try:
+            s = jobs.read_job(jobs.find_job(self.home, job_id))[0].get("circle_suggestion")
+        except (jobs.JobNotFound, LookupError, OSError):
+            s = None
+        if isinstance(s, dict) and s.get("text") and not s.get("answered"):
+            who = ", ".join(s.get("names") or [])
+            self.transcript.ombro(f"{who} may want to know: {s['text']} (offered with Tell / Not now)")
+            self.pending_note += (
+                f"[Ombro note: the job suggested {who} may want to know this, and the user has been offered it "
+                f"with buttons: {s['text']!r}. Don't offer it again yourself.]\n"
+            )
         if again_text:
             self.transcript.lead(again_text)
             self.pending_note += (
@@ -1178,6 +1189,8 @@ class Chat:
             )
         elif word == "/update":
             self._update_command(rest)
+        elif word == "/pass-on":
+            self._pass_on(rest)
         elif word == "/remember":
             crew, rest = self._crew_arg(rest)
             if crew:
@@ -2528,6 +2541,46 @@ class Chat:
         if result.get("status") == "sent":
             self.pending_note += (
                 f"[Ombro note: the user sent this update to {', '.join(result['to'])}: {result['text']}]\n"
+            )
+
+    def _pass_on(self, rest: str) -> None:
+        """/pass-on <job> [no]: the buttons on a job's end, offering what its Lead thought someone in your
+        circle may want to know. Answered once; a yes shows the wording to confirm, as any offer does."""
+        job_id, _, answer = rest.strip().partition(" ")
+        try:
+            job_dir = jobs.find_job(self.home, job_id)
+            meta = jobs.read_job(job_dir)[0]
+        except (jobs.JobNotFound, LookupError, OSError):
+            self.ui.say(f"There's no job {job_id!r}.")
+            return
+        s = meta.get("circle_suggestion")
+        if not isinstance(s, dict) or not s.get("text"):
+            self.ui.say("That job didn't suggest anything to pass on.")
+            return
+        if s.get("answered"):
+            self.ui.say("You've already answered that one. You can still ask me to tell someone any time.")
+            return
+        jobs.update_job(job_dir, circle_suggestion={**s, "answered": True})
+        names = list(s.get("names") or s.get("to") or [])
+        if answer.strip().lower() in ("no", "n", "not now"):
+            self.update_said_no = True
+            circle_mod.offered(
+                self.home, str(s.get("kind")), names, str(s["text"]), accepted=False, today=self.today_date
+            )
+            self.transcript.note(f"Not passed on, from job {job_id}: {_short(str(s['text']), 300)}")
+            self.ui.say("Nothing was sent.")
+            return
+        result = self._update(
+            str(s["text"]),
+            list(s.get("to") or names),
+            kind=str(s.get("kind")),
+            why=str(s.get("why") or ""),
+            offered=True,
+        )
+        if result.get("status") == "sent":
+            self.pending_note += (
+                f"[Ombro note: from job {job_id}, the user sent this update to {', '.join(result['to'])}: "
+                f"{result['text']}]\n"
             )
 
     def _offer_update(self, args: dict) -> dict[str, Any]:

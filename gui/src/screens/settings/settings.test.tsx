@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "../../api/serve";
-import type { Crews as CrewsView, FolderList, ModelList, Preferences, ServerRow, ToolList } from "../../api/types";
+import type { CircleView, Crews as CrewsView, FolderList, ModelList, Preferences, ServerRow, ToolList } from "../../api/types";
+import { quietLine, sentWhen } from "../../store/circle";
 import { screenFor, useStore } from "../../store/store";
 import { crewName } from "./Crews";
 import { Settings } from "./Settings";
@@ -198,11 +199,13 @@ describe("Settings › You", () => {
     expect(calls.some(([, p]) => p === "/memory/legal")).toBe(false);
   });
 
-  it("lists Setup last, apart from the day-to-day pages", async () => {
+  it("lists the pages in three groups, Setup last", async () => {
     render(<Settings />);
     const links = within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("button");
-    expect(links.map((l) => l.textContent?.trim())).toEqual(["You", "Crews", "Folders", "Tools", "Skills", "Setup"]);
-    expect(links[5]).toHaveClass("apart");
+    expect(links.map((l) => l.textContent?.trim())).toEqual([
+      "You", "Your circle", "Crews", "Folders", "Tools", "Skills", "Setup",
+    ]);
+    expect(links.filter((l) => l.classList.contains("apart")).map((l) => l.textContent?.trim())).toEqual(["Crews", "Setup"]);
     expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
   });
 });
@@ -742,5 +745,72 @@ describe("Settings › Crews: the default", () => {
     await userEvent.click(screen.getByRole("button", { name: "Make default" }));
     expect(sent("PUT", "/crews/legal/default")).toEqual({});
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Make default" })).toHaveLength(1));
+  });
+});
+
+const circleView: CircleView = {
+  me: { name: "Ada Lovelace", key: "ed25519:x", fingerprint: "river-amber-seven", id: "ada-7f3a" },
+  folders: [
+    { name: "marketing", path: "/Users/ada/Dropbox/Marketing", reachable: true, refused: { "not signed": 2 }, members: [
+      { id: "bob-91c2", name: "Bob Smith", state: "accepted", key_changed: false, fingerprint: "tea-lamp-ox" },
+      { id: "anne-04de", name: "Anne Lee", state: "waiting", key_changed: false, fingerprint: "elm-fig-jar" },
+    ] },
+  ],
+  people: [
+    { id: "bob-91c2", name: "Bob Smith", folders: ["marketing"], state: "accepted", about: "Finance", fingerprint: "tea-lamp-ox", new: 2 },
+    { id: "anne-04de", name: "Anne Lee", folders: ["marketing"], state: "waiting", about: "", fingerprint: "elm-fig-jar", new: 0 },
+  ],
+  new: 2,
+};
+
+describe("Settings › Your circle", () => {
+  beforeEach(() => {
+    replies["/circle"] = circleView;
+    replies["/circle/updates"] = [
+      { id: "u1", from: "bob-91c2", name: "Bob Smith", sent: "2026-11-28T14:02:11Z", text: "The deck is final.", source: null, muted: false },
+    ];
+    useStore.setState({ settingsPage: "circle", circle: circleView });
+  });
+
+  it("shows you, the people, the folders, what arrived and what was refused", async () => {
+    render(<Settings />);
+    expect(await screen.findByText("river-amber-seven")).toBeInTheDocument();
+    expect(screen.getByText("2 new updates")).toBeInTheDocument();
+    expect(screen.getByLabelText("What Bob Smith cares about")).toHaveValue("Finance");
+    expect(await screen.findByText("The deck is final.")).toBeInTheDocument();
+    expect(screen.getByText(/2 files in marketing were ignored: not signed\./)).toBeInTheDocument();
+    expect(screen.getByText(/An update can't be recalled/)).toBeInTheDocument();
+    await waitFor(() => expect(calls.some(([m, p]) => m === "POST" && p === "/circle/viewed")).toBe(true));
+  });
+
+  it("accepts someone waiting, saves what a person cares about, and forgets an update", async () => {
+    render(<Settings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(sent("PUT", "/circle/folders/marketing/members/anne-04de")).toEqual({ state: "accept" });
+    const about = screen.getByLabelText("What Bob Smith cares about");
+    await userEvent.clear(about);
+    await userEvent.type(about, "Investors");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(sent("PUT", "/circle/people/bob-91c2")).toEqual({ about: "Investors" });
+    await userEvent.click(await screen.findByRole("button", { name: "Forget" }));
+    expect(calls.some(([m, p]) => m === "DELETE" && p === "/circle/updates/u1")).toBe(true);
+  });
+
+  it("offers a note to copy, at the top while there are no folders", async () => {
+    const empty = { ...circleView, folders: [], people: [], new: 0 };
+    replies["/circle"] = empty;
+    useStore.setState({ circle: empty });
+    render(<Settings />);
+    const lines = screen.getAllByText(/need Ombro too/);
+    expect(lines).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+  });
+
+  it("says what's new in a quiet line", () => {
+    expect(quietLine(circleView)).toBe("2 updates from Bob");
+    expect(quietLine({ ...circleView, new: 0 })).toBe("");
+    const two = { ...circleView, new: 3, people: circleView.people.map((p) => ({ ...p, new: 1 })) };
+    expect(quietLine(two)).toBe("3 updates from Bob and Anne");
+    expect(sentWhen("2026-11-28T14:02:11Z", new Date("2026-11-29T10:00:00Z"))).toBe("yesterday");
   });
 });

@@ -1336,3 +1336,15 @@ def active(home: Home) -> bool:
         return bool(load(home).folders)
     except SetupError:
         return False
+
+
+def people_listing(home: Home) -> str:
+    """The people an update can go to, one line each with what they care about, or "" if nobody."""
+    try:
+        everyone = [p for p in people(load(home)).values() if p.state in ("accepted", "muted")]
+    except SetupError:
+        return ""
+    return "\n".join(
+        f"- {p.name} (`{p.id}`): {p.about or '(no note on what they care about: suggest only if named)'}"
+        for p in everyone
+    )
