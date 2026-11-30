@@ -137,9 +137,12 @@ describe("the Jobs page", () => {
   const job: JobRow = { job_id: "invented-20261117-0900", name: "Invented", crews: ["default"], status: "completed",
     active: false, brief: "An invented brief", source: "chat", created_at: null, started_at: null,
     finished_at: "2026-11-17T09:10:00Z", limit_hit: null, total_tokens: 10, waiting: 0, seen_at: "2026-11-17T09:11:00Z",
-    path: "/jobs/invented-20261117-0900", chat: null, cleared_at: null };
+    has_report: true, path: "/jobs/invented-20261117-0900", chat: null, cleared_at: null };
   const running: JobRow = { ...job, job_id: "busy-20261117-0930", name: "Busy", status: "running", active: true,
-    finished_at: null, seen_at: null };
+    finished_at: null, seen_at: null, has_report: false };
+  const fresh: JobRow = { ...job, job_id: "fresh-20261117-1000", name: "Fresh", seen_at: null };
+  const failed: JobRow = { ...job, job_id: "failed-20261117-1005", name: "Failed", status: "failed", seen_at: null,
+    has_report: false };
   const gone: JobRow = { ...job, job_id: "old-20261116-0800", name: "Old", cleared_at: "2026-11-17T10:00:00Z" };
 
   it("offers Job details for running jobs too, and the handover and Clear only for finished ones", async () => {
@@ -156,10 +159,48 @@ describe("the Jobs page", () => {
     await userEvent.click(within(busy).getByRole("button", { name: "Job details" }));
     const done = screen.getByText("Invented").closest(".item") as HTMLElement;
     const names = within(done).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names).toEqual(["View handover", "Job details", "Files", "Clear"]);
+    expect(names).toEqual(["Invented", "View", "Job details", "Files", "Clear"]);
     await userEvent.click(within(done).getByRole("button", { name: "Clear" }));
     expect(briefs).toEqual(["busy-20261117-0930"]);
     expect(cleared).toEqual(["invented-20261117-0900"]);
+  });
+
+  it("lists newly completed, running and past jobs under their own headings", () => {
+    useStore.setState({ jobs: [fresh, running, job, failed] });
+    render(<Jobs />);
+    const lists = screen.getAllByRole("heading", { level: 2 }).map((h) => [
+      h.textContent,
+      within(h.parentElement as HTMLElement).getAllByText(/^(Fresh|Busy|Invented|Failed)$/).map((n) => n.textContent),
+    ]);
+    // A job that ended without a handover has nothing to see, so it goes straight to Past Jobs.
+    expect(lists).toEqual([
+      ["Newly completed", ["Fresh"]],
+      ["Running", ["Busy"]],
+      ["Past Jobs", ["Invented", "Failed"]],
+    ]);
+  });
+
+  it("opens a finished job's handover from its name, as View does", async () => {
+    const read: string[] = [];
+    useStore.setState({ jobs: [running, job], readHandover: async (id: string) => { read.push(id); } });
+    render(<Jobs />);
+    await userEvent.click(screen.getByRole("button", { name: "Invented" }));
+    await userEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(read).toEqual(["invented-20261117-0900", "invented-20261117-0900"]);
+    expect(screen.queryByRole("button", { name: "Busy" })).toBeNull();
+  });
+
+  it("hides a list with no jobs", () => {
+    useStore.setState({ jobs: [job] });
+    render(<Jobs />);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Past Jobs"]);
+  });
+
+  it("says Save to this computer on a remote server", () => {
+    useStore.setState({ jobs: [job], remote: true });
+    render(<Jobs />);
+    expect(screen.getByRole("button", { name: "Save to this computer" })).toBeInTheDocument();
+    useStore.setState({ remote: false });
   });
 
   it("offers to discuss a brief in a new chat", async () => {

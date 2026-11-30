@@ -38,4 +38,20 @@ describe("the sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pin this chat" }));
     expect(pinChat).toHaveBeenCalledWith("Invented plan", true);
   });
+
+  it("counts running and newly completed jobs, with a check while any are new", () => {
+    const jobs = (active: number, unseen: number) => {
+      useStore.setState({ chats: [], running: [], counts: { type: "counts", active, running: [], scheduled: 0, waiting: 0, unseen, crews_ready: 1 } });
+      const { unmount } = render(<Sidebar />);
+      const nav = screen.getByRole("button", { name: /^Jobs/ });
+      const out = [nav.textContent?.replace("Newly completed", "").trim(), !!screen.queryByLabelText("Newly completed")];
+      unmount();
+      return out;
+    };
+    expect(jobs(0, 0)).toEqual(["Jobs", false]);
+    expect(jobs(1, 0)).toEqual(["Jobs (1)", false]);
+    expect(jobs(1, 1)).toEqual(["Jobs (2)", true]);
+    expect(jobs(0, 1)).toEqual(["Jobs (1)", true]);
+    useStore.setState({ counts: null });
+  });
 });

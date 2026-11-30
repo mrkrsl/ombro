@@ -167,6 +167,7 @@ export interface Brief {
   created_at: string | null;
   crews: string[];
   finished_at: string | null;
+  has_report: boolean;
   job_id: string;
   limit_hit: string | null;
   name: string;
@@ -433,6 +434,7 @@ export interface JobRow {
   created_at: string | null;
   crews: string[];
   finished_at: string | null;
+  has_report: boolean;
   job_id: string;
   limit_hit: string | null;
   name: string;
@@ -458,6 +460,7 @@ export interface JobStatus {
   crews: string[];
   finished_at: string | null;
   folders: unknown[];
+  has_report: boolean;
   interview_usage: {
     [k: string]: unknown;
   };
@@ -653,6 +656,7 @@ export interface Report {
   crews: string[];
   deliverables: Deliverable[];
   finished_at: string | null;
+  has_report: boolean;
   job_id: string;
   limit_hit: string | null;
   name: string;

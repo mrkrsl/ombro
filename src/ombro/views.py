@@ -116,6 +116,7 @@ def job_row(job_dir: Path) -> vt.JobRow:
         "total_tokens": jobs.usage(meta).get("total_tokens", 0),
         "waiting": outbox.waiting_count(job_dir),
         "seen_at": meta.get("seen_at"),
+        "has_report": (job_dir / "report.md").is_file(),
         "path": str(job_dir),
         "name": jobs.job_name(job_dir.name),
         "chat": meta.get("chat"),
@@ -788,7 +789,7 @@ def summary(home: Home) -> vt.Summary:
 
 def is_unseen(row: vt.JobRow) -> bool:
     """Finished, with a report, and not yet seen: the Jobs page's "new" and the menu bar's alert."""
-    return row["status"] != "running" and not row["seen_at"] and Path(row["path"], "report.md").is_file()
+    return row["status"] != "running" and not row["seen_at"] and row["has_report"]
 
 
 def since_last(home: Home) -> vt.SinceLast:

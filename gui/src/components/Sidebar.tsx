@@ -1,6 +1,6 @@
 // The sidebar: the wordmark, New, the chats, then Jobs, Approvals, Scheduled and Settings.
 
-import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Check, CircleCheck, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
 import { useStore } from "../store/store";
 import { Logo } from "./Logo";
@@ -17,8 +17,16 @@ export function Sidebar() {
   );
   const onSetup = !!setup && current === setup.id && (screen === "chat" || screen === "home");
   const c = counts ?? (summary
-    ? { active: summary.counts.active_jobs, waiting: summary.counts.waiting, scheduled: summary.counts.scheduled_jobs }
+    ? {
+        active: summary.counts.active_jobs,
+        waiting: summary.counts.waiting,
+        scheduled: summary.counts.scheduled_jobs,
+        unseen: summary.counts.unseen_jobs,
+      }
     : null);
+  // Jobs counts the running ones and the finished ones whose handover hasn't been opened; a check
+  // shows while there are any of the latter.
+  const jobsCount = c ? c.active + c.unseen : 0;
   return (
     <nav className="sidebar" aria-label="Ombro">
       <Splitter
@@ -84,7 +92,12 @@ export function Sidebar() {
       </ul>
       <div className="sidebar-foot">
         <button className="nav" onClick={() => show("jobs")} aria-current={screen === "jobs" ? "page" : undefined}>
-          <BriefcaseBusiness size={22} /> Jobs{c && c.active ? ` (${c.active})` : ""}
+          <BriefcaseBusiness size={22} /> Jobs{jobsCount ? ` (${jobsCount})` : ""}
+          {c && c.unseen > 0 && (
+            <CircleCheck size={18} className="jobs-new" aria-label="Newly completed" role="img">
+              <title>Newly completed</title>
+            </CircleCheck>
+          )}
         </button>
         <button className="nav" onClick={() => show("approvals")} aria-current={screen === "approvals" ? "page" : undefined}>
           <Check size={22} /> Approvals{c ? ` (${c.waiting})` : ""}

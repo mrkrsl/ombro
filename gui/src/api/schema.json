@@ -440,6 +440,9 @@
             }
           ]
         },
+        "has_report": {
+          "type": "boolean"
+        },
         "job_id": {
           "type": "string"
         },
@@ -517,6 +520,7 @@
         "total_tokens",
         "waiting",
         "seen_at",
+        "has_report",
         "path",
         "chat",
         "cleared_at",
@@ -2119,6 +2123,9 @@
             }
           ]
         },
+        "has_report": {
+          "type": "boolean"
+        },
         "job_id": {
           "type": "string"
         },
@@ -2193,6 +2200,7 @@
         "total_tokens",
         "waiting",
         "seen_at",
+        "has_report",
         "path",
         "chat",
         "cleared_at"
@@ -2288,6 +2296,9 @@
             "tsType": "unknown"
           },
           "type": "array"
+        },
+        "has_report": {
+          "type": "boolean"
         },
         "interview_usage": {
           "additionalProperties": true,
@@ -2401,6 +2412,7 @@
         "total_tokens",
         "waiting",
         "seen_at",
+        "has_report",
         "path",
         "chat",
         "cleared_at",
@@ -3200,6 +3212,9 @@
             }
           ]
         },
+        "has_report": {
+          "type": "boolean"
+        },
         "job_id": {
           "type": "string"
         },
@@ -3290,6 +3305,7 @@
         "total_tokens",
         "waiting",
         "seen_at",
+        "has_report",
         "path",
         "chat",
         "cleared_at",

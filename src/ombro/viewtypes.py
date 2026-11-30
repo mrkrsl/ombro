@@ -83,6 +83,7 @@ class JobRow(TypedDict):
     total_tokens: int
     waiting: int
     seen_at: str | None
+    has_report: bool  # its handover (report.md) has been written
     path: str
     chat: str | None  # the id of the chat that started it
     cleared_at: str | None  # cleared from the app's Jobs list (hidden, not deleted)
