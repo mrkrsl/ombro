@@ -2549,3 +2549,33 @@ input[type="checkbox"]:not([role="switch"]) {
 .rows.spaced + .inline-form {
   margin-top: 18px;
 }
+
+/* Jobs: Newly completed, Running and Past Jobs, each only when it has jobs. */
+.jobs-section {
+  margin-bottom: 32px;
+}
+
+.jobs-section h2 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--strong);
+  margin: 0 0 10px;
+}
+
+/* The sidebar's Jobs: a check while a finished job's handover is unopened. */
+.nav .jobs-new {
+  color: var(--accent);
+  margin-left: -6px;
+}
+
+/* A job's name on the Jobs page opens its handover: a button that looks like plain text. */
+.item-name-link {
+  all: unset;
+  cursor: pointer;
+}
+
+.item-name-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

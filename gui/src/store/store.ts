@@ -21,7 +21,7 @@ import type {
   SpecRow,
   Summary,
 } from "../api/types";
-import { isMac, notify, openFile, openLink, revealFile, whenVisible } from "../platform";
+import { isMac, notify, openFile, openLink, revealFile } from "../platform";
 import { readCopy, saveCopy, saveFolder } from "../copies";
 import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
 import { SHORTCUTS, shortcutText } from "../shortcuts";
@@ -604,13 +604,9 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         if (screen === "jobs") {
           const rows = await api.get<JobRow[]>("/jobs");
+          // Looking at the Jobs page doesn't see its jobs: a finished job stays new until its
+          // handover is opened (View here, or the chat's right panel).
           set({ jobs: rows.slice().reverse() });
-          // Looking at the Jobs page sees its finished jobs: their "new" stays for this visit, and
-          // the menu bar's "job completed" and alert clear.
-          if (rows.some((j) => !j.seen_at && !j.active && j.status !== "running"))
-            whenVisible(() => {
-              if (get().screen === "jobs") void api.post("/jobs/seen").catch(() => undefined);
-            });
         }
         if (screen === "approvals") set({ approvals: await api.get<ApprovalRow[]>("/approvals") });
         if (screen === "scheduled") {
