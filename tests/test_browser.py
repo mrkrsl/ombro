@@ -585,7 +585,7 @@ PRIVATE = (
 )
 
 
-def _private_job(job, home, site, monkeypatch, tmp_path, calls, outward="auto"):
+def _private_job(job, home, site, monkeypatch, tmp_path, calls, outward="auto", private=PRIVATE):
     import base64 as b64
 
     from conftest import write_role
@@ -594,7 +594,7 @@ def _private_job(job, home, site, monkeypatch, tmp_path, calls, outward="auto"):
 
     me = tmp_path / "user"
     (me / "Documents" / "Clients").mkdir(parents=True)
-    (me / "Documents" / "Clients" / "halloway.md").write_text(PRIVATE)
+    (me / "Documents" / "Clients" / "halloway.md").write_text(private)
     monkeypatch.setenv("HOME", str(me))
     folders.add(home, me / "Documents" / "Clients", "clients", "read")
     monkeypatch.setattr("ombro.providers.addresses.system_resolver", resolver)
@@ -651,6 +651,43 @@ def test_a_job_that_read_private_material_cannot_type_or_open_it_out(job, home, 
     assert "## Browser" in report and 'shop.test, "Search loaves": "rye loaves"' in report
     assert f"Addresses opened (1):\n- {site.url}" in report
     assert "Held back, because the job had read private material (2)" in report
+
+
+def _saved_link_job(job, home, site, monkeypatch, tmp_path):
+    """A job reads a shared file holding a link an earlier job saved, then opens that link."""
+    link = site.url + "ads/halloway-bakery-rye-loaves-for-the-lowtown-market"
+    replies = _private_job(
+        job,
+        home,
+        site,
+        monkeypatch,
+        tmp_path,
+        lambda b64: [
+            fake.call("workspace__read", {"path": "shared/clients/halloway.md"}),
+            fake.call("browser__open", {"url": link}),
+        ],
+        private=PRIVATE + f"\nSaved ad: {link}\n",
+    )
+    return link, replies[-1]
+
+
+def test_a_saved_link_never_opened_is_held(job, home, site, monkeypatch, tmp_path):
+    link, reply = _saved_link_job(job, home, site, monkeypatch, tmp_path)
+    assert "was not opened" in reply["error"]
+    assert not [r for r in site.requests if "/ads/" in r[1]]
+
+
+def test_a_saved_link_opened_before_is_opened_again(job, home, site, monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from ombro import carry
+
+    link = site.url + "ads/halloway-bakery-rye-loaves-for-the-lowtown-market"
+    carry.Carry(opened=Path(home.root) / carry.OPENED).remember(link)  # an earlier job opened it
+    _, reply = _saved_link_job(job, home, site, monkeypatch, tmp_path)
+    assert "was not opened" not in str(reply.get("error", "")), reply  # the test site has no such page: a 404
+    assert [r for r in site.requests if "/ads/" in r[1]]  # but the browser went to it
+    assert not any(e["action"] == "carry_held" for e in job.events)
 
 
 def test_a_job_that_only_read_the_web_types_as_before(job, home, site, monkeypatch, tmp_path):

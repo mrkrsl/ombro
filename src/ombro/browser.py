@@ -1250,6 +1250,8 @@ def browser_tools(browser: Browser) -> list[Tool]:
         p = page(ctx)
         p.open(url, ctx.timeout)
         ctx.record("browser", f"opened {_short(url, 160)}", url=url, kind="opened")
+        if ctx.carry is not None:
+            ctx.carry.remember(url)  # a later job may open it again (ombro.carry)
         return _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT))
 
     def click(args: dict, ctx: ToolContext) -> dict[str, Any]:

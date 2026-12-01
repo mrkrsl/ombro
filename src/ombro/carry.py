@@ -11,6 +11,13 @@ Notion, email, a spreadsheet) every site it types into or opens is someone else'
   material the job has read: a long run of its words, or an encoded copy, is held back, and
   the role is told why.
 
+An address Ombro has opened before, in any job or chat, is opened again without these checks:
+the site already has it from this person, so opening it again carries nothing new. A job may keep
+the links it finds in a shared folder (a list of job ads, say), and a later job that reads the
+folder can go back to them. An address a role builds with private words in it can't have been
+opened before, because it would have been held the first time. The record is one-way hashes in
+`run/opened`, not a readable history.
+
 Only then does the user decide: a held form waits in Approvals (in chat, the user is asked).
 Text typed and addresses opened are recorded, for the report.
 
@@ -22,10 +29,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import ipaddress
 import re
 import threading
 import unicodedata
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
@@ -37,6 +46,8 @@ ENCODED_MIN = 32  # an unbroken encoded-looking segment this long, in an address
 RUN_WORDS = 6  # this many words in a row from private material is a run
 TOKEN_MIN = 12  # a single unspaced token this long (an id, a key, an account number) counts on its own
 KEEP_MAX = 4_000_000  # characters of private material kept to check against, per job
+OPENED = "run/opened"  # in the home: a hash for each address opened, one a line
+OPENED_MAX = 20_000  # hashes kept; the oldest go first
 
 # Native tools whose results are the user's own material. Every outward tool (MCP, API, Composio) is too.
 PRIVATE_TOOLS = {"memory.search", "memory.read", "memory.list", "folders.read", "folders.list", "circle.search"}
@@ -121,10 +132,24 @@ def _decodings(text: str, depth: int = 2) -> list[str]:
     return out
 
 
-class Carry:
-    """One per job (and one per chat): the private material it has read, and what it has typed where."""
+def opened_key(url: str) -> str:
+    """The hash an address is remembered by: scheme and host in lower case, the path and query as
+    they are, no #fragment (the page's own, never sent to the site)."""
+    p = urlsplit(url.strip())
+    plain = f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}" + (f"?{p.query}" if p.query else "")
+    return hashlib.sha256(plain.encode("utf-8")).hexdigest()[:32]
 
-    def __init__(self) -> None:
+
+_opened_lock = threading.Lock()  # one file per home, shared by every job and chat in this process
+
+
+class Carry:
+    """One per job (and one per chat): the private material it has read, and what it has typed where.
+    `opened` is the home's record of addresses opened before (OPENED); None keeps no record."""
+
+    def __init__(self, opened: Path | None = None) -> None:
+        self._opened_file = opened
+        self._opened: set[str] | None = None  # read from the file at the first check
         self._lock = threading.Lock()
         self.sources: list[str] = []
         self._runs: dict[int, int] = {}  # hash of RUN_WORDS words in a row -> index in sources
@@ -153,6 +178,46 @@ class Carry:
             for w in words:
                 if _long_token(w):
                     self._tokens.setdefault(w, i)
+
+    # -- addresses opened before ---------------------------------------------------
+
+    def _opened_set(self) -> set[str]:
+        if self._opened is None:
+            keys: set[str] = set()
+            if self._opened_file is not None:
+                try:
+                    keys = {x.strip() for x in self._opened_file.read_text(encoding="utf-8").split()}
+                except (OSError, UnicodeDecodeError):
+                    pass
+            self._opened = keys
+        return self._opened
+
+    def opened_before(self, url: str) -> bool:
+        """Whether Ombro has opened this address before, in any job or chat."""
+        with self._lock:
+            return opened_key(url) in self._opened_set()
+
+    def remember(self, url: str) -> None:
+        """An address that was opened: recorded, so a later job may open it again."""
+        key = opened_key(url)
+        with self._lock:
+            known = self._opened_set()
+            if key in known:
+                return
+            known.add(key)
+        f = self._opened_file
+        if f is None:
+            return
+        try:
+            with _opened_lock:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                with f.open("a", encoding="utf-8") as out:
+                    out.write(key + "\n")
+                if f.stat().st_size > OPENED_MAX * 33 * 1.25:  # a quarter over: keep the newest
+                    lines = f.read_text(encoding="utf-8").split()
+                    f.write_text("\n".join(lines[-OPENED_MAX:]) + "\n", encoding="utf-8")
+        except OSError:
+            pass  # the record is a convenience: a job never fails for want of it
 
     def what(self) -> str:
         names = self.sources[:3]
@@ -198,8 +263,9 @@ class Carry:
             self.typed[where] = self.typed.get(where, 0) + max(0, n)
 
     def address(self, url: str) -> list[str]:
-        """Why opening `url` is held back, or []. Nothing when the job has read no private material."""
-        if not self.private:
+        """Why opening `url` is held back, or []. Nothing when the job has read no private material,
+        or when Ombro has opened this address before."""
+        if not self.private or self.opened_before(url):
             return []
         parts = urlsplit(url)
         why = []

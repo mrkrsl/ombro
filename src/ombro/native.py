@@ -787,6 +787,8 @@ def web_fetch_tool(provider: FetchProvider) -> Tool:
         _with_record_dir(provider, ctx)
         page = provider.fetch(url, int(args.get("max_chars") or FETCH_DEFAULT_CHARS), ctx.timeout)
         ctx.record("browser", f"fetched {url[:160]}", url=url, kind="opened")
+        if ctx.carry is not None:
+            ctx.carry.remember(url)  # a later job may open it again (ombro.carry)
         page["note"] = WEB_NOTE
         if page.get("truncated"):
             page["note"] += " The page was cut short."
