@@ -2579,3 +2579,13 @@ input[type="checkbox"]:not([role="switch"]) {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* A new reply typing itself out (components/Typing.tsx): every word laid out, each shown in its turn. */
+.typing [data-tw] {
+  opacity: 0;
+}
+
+.typing [data-tw].tw-on {
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}

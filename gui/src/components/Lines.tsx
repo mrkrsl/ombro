@@ -1,7 +1,7 @@
 // The conversation's lines: the Lead's words, yours, Ombro's notes, progress, and the way to each
 // delivered job's handover.
 
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
@@ -10,6 +10,7 @@ import { useStore } from "../store/store";
 import { whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { ReplyAvatar } from "./Avatar";
+import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
 
 /** The Lead's own words: what gets an avatar beside it. */
 const spoken = (l: Line | undefined) => l?.kind === "lead" || l?.kind === "again";
@@ -28,34 +29,57 @@ export function Lines({ lines, chat = "", busy = false }: { lines: Line[]; chat?
       break;
     }
   }
+  // What was already here when this chat was shown never types: only replies arriving while you watch.
+  const shown = useRef<{ chat: string; keys: Set<string> } | null>(null);
+  if (shown.current?.chat !== chat) shown.current = { chat, keys: new Set(lines.map((l) => l.key)) };
+  const typing = (l: Line) =>
+    l.kind === "lead" && !l.past && !l.key.startsWith("local-") && !shown.current!.keys.has(l.key) && !hasTyped(`${chat}:${l.key}`);
   return (
     <div className="lines" role="log" aria-live="polite">
       {lines.map((l, i) =>
         turns[i] ? (
           <div key={l.key} className="turn">
             <ReplyAvatar id={`${chat}:${l.key}`} seed={l.kind === "lead" || l.kind === "again" ? l.text : l.key} moving={i === newest && !busy} quiet={busy} />
-            <LineView line={l} />
+            <LineView line={l} typing={typing(l) ? `${chat}:${l.key}` : ""} />
           </div>
         ) : (
-          <LineView key={l.key} line={l} />
+          <LineView key={l.key} line={l} typing={typing(l) ? `${chat}:${l.key}` : ""} />
         ),
       )}
     </div>
   );
 }
 
-function LineView({ line }: { line: Line }) {
+/** The Lead's words: typing themselves out if `typing` names a new reply, else shown whole. */
+function LeadWords({ text, typing }: { text: string; typing: string }) {
+  // Decided once, when the reply arrives: it types, or it never does.
+  const [id] = useState(() => (typing && typingOn() ? typing : ""));
+  const [, setDone] = useState(false);
+  if (!id || hasTyped(id)) return <Markdown className="line lead" text={text} />;
+  return (
+    <TypedMarkdown
+      className="line lead"
+      text={text}
+      onDone={() => {
+        markTyped(id);
+        setDone(true);
+      }}
+    />
+  );
+}
+
+function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
   const show = useStore((s) => s.show);
   const feedOn = useStore((s) => s.prefs?.background_feed !== false);
   switch (line.kind) {
     case "lead":
       return line.items?.length ? (
         <div className="line-with-items">
-          <Markdown className="line lead" text={line.text} />
+          <LeadWords text={line.text} typing={typing} />
           <Items items={line.items} />
         </div>
       ) : (
-        <Markdown className="line lead" text={line.text} />
+        <LeadWords text={line.text} typing={typing} />
       );
     case "you":
       return <div className="line you">{line.text}</div>;
