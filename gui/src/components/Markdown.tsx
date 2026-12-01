@@ -1,14 +1,26 @@
 // The Lead's words and reports are Markdown. Links open outside the window.
 
-import ReactMarkdown from "react-markdown";
+import type { Ref } from "react";
+import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useStore } from "../store/store";
 
-export function Markdown({ text, className = "" }: { text: string; className?: string }) {
+export function Markdown({
+  text,
+  className = "",
+  rehypePlugins,
+  boxRef,
+}: {
+  text: string;
+  className?: string;
+  rehypePlugins?: Options["rehypePlugins"];
+  boxRef?: Ref<HTMLDivElement>;
+}) {
   return (
-    <div className={`markdown ${className}`}>
+    <div ref={boxRef} className={`markdown ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={rehypePlugins}
         components={{
           a: ({ href, children }) => (
             <a
