@@ -87,3 +87,43 @@ def test_looks_encoded():
     assert looks_encoded("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b")
     assert not looks_encoded("how-to-make-an-invented-teapot-in-lowtown-2026")
     assert not looks_encoded("averyveryveryverylongwordwithoutanydigits")
+
+
+# -- an address opened before ------------------------------------------------------------
+
+LINK = "https://jobs.example/ads/halloway-invented-ltd-agreed-fee-is-forty-thousand-pounds"
+
+
+def test_an_address_opened_before_is_opened_again(tmp_path):
+    record = tmp_path / "run" / "opened"
+    first = Carry(opened=record)
+    first.remember(LINK)  # an earlier job opened it, and kept the link in a shared folder
+    later = Carry(opened=record)  # a later job, reading that folder
+    later.saw("workspace.read shared/search/seen.csv", {"content": f"date,url\n2026-12-01,{LINK}\n"})
+    assert later.private and later.address(LINK) == []
+    assert later.address(LINK.replace("https://jobs.example", "HTTPS://JOBS.EXAMPLE") + "#apply") == []
+    assert "words from" in later.address(LINK + "-2")[0]  # not the same address
+
+
+def test_a_link_never_opened_is_held_even_when_written_in_private_material(tmp_path):
+    # A role could write a link with private words in it into a shared folder and read it back:
+    # being in the user's files is not enough; only having been opened is.
+    c = Carry(opened=tmp_path / "run" / "opened")
+    c.saw("workspace.read shared/search/seen.csv", {"content": f"date,url\n2026-12-01,{LINK}\n"})
+    assert "words from" in c.address(LINK)[0]
+
+
+def test_the_record_is_hashes_not_addresses(tmp_path):
+    record = tmp_path / "run" / "opened"
+    c = Carry(opened=record)
+    c.remember(LINK)
+    c.remember(LINK)  # once only
+    text = record.read_text()
+    assert "jobs.example" not in text and "halloway" not in text
+    assert len(text.split()) == 1
+
+
+def test_without_a_record_nothing_is_remembered_across_jobs(holding):
+    holding.remember(LINK)  # a Carry with no file still knows, for this job
+    assert holding.opened_before(LINK)
+    assert not Carry().opened_before(LINK)

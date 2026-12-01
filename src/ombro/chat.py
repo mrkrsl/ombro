@@ -466,7 +466,8 @@ class Chat:
         self.pending_note = ""
         self.transcript = Transcript()
         self.scope = None  # outward.Scope: what this chat made and what you said yes to (see _act)
-        self.carry = carry_mod.Carry()  # private material read in this chat, against what the browser carries
+        # private material read in this chat, against what the browser carries
+        self.carry = carry_mod.Carry(opened=Path(self.home.root) / carry_mod.OPENED)
         self.refused: list[str] = []
         self.remembered: list[dict[str, str]] = []
         self.specs: list[str] = []

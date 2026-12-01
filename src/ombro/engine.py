@@ -145,7 +145,8 @@ class Engine:
         self.crews = jobs.job_crews(meta)
         self.limits = Limits.from_dict(meta["limits"])  # fixed when the job was created
         self.scope = outward.Scope()  # what the job made and what waits, so related calls are one piece of work
-        self.carry = carry_mod.Carry()  # private material read in the job, against what the browser carries out
+        # private material read in the job, against what the browser carries out
+        self.carry = carry_mod.Carry(opened=Path(home.root) / carry_mod.OPENED)
         self.clock = clock
         self.journal = Journal(self.job_dir / "journal.jsonl", echo=echo)
         # Tool settings, like limits, were fixed when the job was created.
