@@ -98,3 +98,24 @@ def test_discover_asks_once_and_keeps_the_answer(home):
     assert context.discover(home, spec, Client()) == 256_000
     assert context.discover(home, spec, Client()) == 256_000
     assert len(asked) == 1
+
+
+def test_gemini_is_asked_in_its_own_api_and_only_at_googles_address():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host == "generativelanguage.googleapis.com":
+            assert request.headers["x-goog-api-key"] == "k" and "key=" not in str(request.url)
+            return httpx.Response(200, json={"name": "models/gemini-invented", "inputTokenLimit": 1_048_576})
+        return httpx.Response(200, json={"data": [{"id": "gemini-invented"}]})
+
+    def size(endpoint: str):
+        c = OpenAICompatibleClient(endpoint, "gemini-invented", lambda: "k", transport=httpx.MockTransport(handler))
+        return c.context_tokens()
+
+    assert size("https://generativelanguage.googleapis.com/v1beta/openai") == 1_048_576
+    assert seen[-1] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-invented"
+    # An address that only contains Google's name is asked as any other provider.
+    assert size("https://generativelanguage.googleapis.com.invalid/v1") is None
+    assert seen[-1] == "https://generativelanguage.googleapis.com.invalid/v1/models"

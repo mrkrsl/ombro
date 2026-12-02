@@ -327,7 +327,7 @@ class OpenAICompatibleClient:
         key = self.key_getter()
         try:
             with httpx.Client(transport=self.transport, timeout=httpx.Timeout(timeout)) as http:
-                if "generativelanguage.googleapis.com" in self.host:
+                if (urlparse(self.endpoint).hostname or "").lower() == "generativelanguage.googleapis.com":
                     name = self.model.removeprefix("models/")
                     resp = http.get(
                         f"https://generativelanguage.googleapis.com/v1beta/models/{name}",
