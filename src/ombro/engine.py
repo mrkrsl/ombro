@@ -489,6 +489,26 @@ class Engine:
             )
         self._folders_before = {}
 
+    def _stage_run_again(self) -> None:
+        """Steps that were the user's and that no one came for (browser.hand_over waited and gave up):
+        one Run again in Approvals, which runs the job again, and the step is theirs again then."""
+        missed: list[dict[str, Any]] = []
+        for line in (self.job_dir / "journal.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("action") == "missed_step" and ev.get("do"):
+                missed.append(ev)
+        if not missed:
+            return
+        steps = list(dict.fromkeys(f"{e['do']} on {e.get('site') or 'the page'}" for e in missed))
+        left = "; then ".join(steps)
+        a, _ = outbox.stage_run_again(
+            self.job_dir, left=left, page=str(missed[-1].get("url") or ""), role=str(missed[-1].get("role") or "")
+        )
+        self.journal.write("harness", "staged", f"{a.ref}: run the job again, for you to {left}", ref=a.ref)
+
     def _check_sign_ins(self) -> None:
         """Before any work: the signed-in sites the job was given are opened, so a sign-in that has
         run out is the user's to fix now (they are asked, and the job waits), not twenty minutes in."""
@@ -614,6 +634,10 @@ class Engine:
             self.journal.write(
                 "harness", "circle", f"the circle step failed: {type(e).__name__}: {e}", outcome="skipped"
             )
+        try:
+            self._stage_run_again()
+        except Exception as e:  # never leave a job without a report
+            self.journal.write("harness", "warning", f"the run-again offer couldn't be made: {type(e).__name__}: {e}")
         self._report(status)
         jobs.update_job(
             self.job_dir,

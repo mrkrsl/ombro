@@ -69,7 +69,7 @@ def start_saved_spec(home: Home, spec: str, roles: list[str] | None = None, *, c
 
 UNFINISHED = ("stopped_by_limit", "stopped", "failed")
 COPY_CAP = 500 * 1024**2  # the earlier job's files are copied in up to this much; beyond it, pointed at
-AGAIN_DONE = {"restart": "restarted", "resume": "resumed"}
+AGAIN_DONE = {"restart": "restarted", "resume": "resumed", "again": "run again"}
 RAISE = {"max_tokens": "tokens", "job_timeout": "time"}  # the limits a carried-on job may be given twice of
 
 
@@ -185,12 +185,16 @@ def carry_on_note(
         lines.append("- It left no files in its workspace.")
     if scratch:
         lines.append("- Its working files are in scratch/earlier/.")
+    if plan.get("next"):
+        lines.append(f"- {plan['next']}")
     if left:
         lines.append(f"- Some of its files were too big to copy; they are still in {workspace}.")
     return "\n".join(lines) + "\n"
 
 
-def start_again(home: Home, job_id: str, *, more: bool = False, chat: str | None = None) -> str:
+def start_again(
+    home: Home, job_id: str, *, more: bool = False, chat: str | None = None, plan: dict[str, Any] | None = None
+) -> str:
     """Restart or resume a job that didn't finish, as a new job: the same brief and permissions, the
     earlier job's files copied in, and a note to build on them rather than redo them. `more` gives the
     limit that stopped it twice the room. Returns the new job's id."""
@@ -206,7 +210,8 @@ def start_again(home: Home, job_id: str, *, more: bool = False, chat: str | None
     try:
         jobs.reap_dead_jobs(home)
         meta, _ = jobs.read_job(job_dir)
-        plan = again_plan(meta)
+        # A plan given (a step the user missed, from Approvals) runs a finished job again too.
+        plan = plan or again_plan(meta)
         if plan is None:
             raise StartError(
                 f"job {job_dir.name} "

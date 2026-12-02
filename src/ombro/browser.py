@@ -2185,6 +2185,9 @@ def browser_tools(browser: Browser) -> list[Tool]:
                 "before you carry on."
             )
             return out
+        if outcome == "timeout":
+            # A job leaves a Run again in Approvals for it at its end (Engine._stage_run_again).
+            ctx.record("missed_step", f"no one came to {do} on {site}", do=do, site=site, url=here)
         why = {
             "timeout": f"The user didn't do it within {_minutes(getattr(ctx.limits, 'browser_wait', None) or WAIT_DEFAULT)}.",
             "stopped": "The job is stopping.",
@@ -2192,8 +2195,8 @@ def browser_tools(browser: Browser) -> list[Tool]:
         }[outcome]
         return {
             "done": False,
-            "note": f"{why} The page closes when the job ends. Say in did_not_do what's left for "
-            f"the user: {do}, on {site}.",
+            "note": f"{why} The page closes when the job ends, and the user is offered a run again in "
+            f"Approvals. Say in did_not_do what's left for the user: {do}, on {site}.",
         }
 
     tools = [

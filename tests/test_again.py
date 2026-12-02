@@ -157,3 +157,39 @@ def test_a_job_that_ends_unfinished_tells_the_lead_of_the_offer(job, home):
     chat.job_ended(e.job_id, e.text, e.status, e.again_text, e.again)
     assert f"call offer_start with job '{earlier.name}'" in chat.pending_note
     assert any(x.startswith("**Ombro:** It hit its token limit") for x in chat.transcript.entries)
+
+
+# -- a step that was the user's, when no one came -----------------------------------------------
+
+
+def test_a_step_no_one_came_for_leaves_a_run_again_that_starts_the_job_again(job, home, detached):
+    from ombro import outbox
+    from ombro.journal import Journal
+
+    earlier = stopped_job(job, home, status="completed", limit=None)
+    Journal(earlier / "journal.jsonl").write(
+        "researcher",
+        "missed_step",
+        "no one came to press Post on forum.invalid",
+        do="press Post",
+        site="forum.invalid",
+        url="https://forum.invalid/submit",
+    )
+    job.engine._stage_run_again()
+    [a] = outbox.waiting(home)
+    assert a.tool == outbox.RUN_AGAIN_TOOL and a.arguments == {
+        "left": "press Post on forum.invalid",
+        "page": "https://forum.invalid/submit",
+    }
+    assert "no one was there to press Post on forum.invalid" in a.meta["reason"]
+    done = outbox.approve(home, a)
+    assert done.status == "executed" and len(detached) == 1
+    new = jobs.find_job(home, detached[0])
+    meta, _ = jobs.read_job(new)
+    assert meta["again"] == "again" and meta["again_of"] == earlier.name
+    spec = (new / "spec.md").read_text()
+    # The same brief, building on the last run, and the step is handed to the user again.
+    assert "Find three invented teapot makers" in spec or "teapot" in spec
+    assert "no one was there to press Post on forum.invalid" in spec
+    assert "hand it to the user (browser.hand_over): press Post on forum.invalid" in spec
+    assert (new / "workspace" / "makers.md").is_file()
