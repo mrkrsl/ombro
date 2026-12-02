@@ -230,6 +230,18 @@ def tools(site, tmp_path):
     b.close()
 
 
+@pytest.fixture
+def hidden(site, tmp_path):
+    """The tools with a hidden browser where no one can see it (a server's, say), even when the
+    tests are run in real windows: there is no one to ask, so nothing waits."""
+    b = browser_mod.Browser({**site.settings, "window": "headless"}, resolver=resolver)
+    by_name = {t.name: t for t in browser_mod.browser_tools(b)}
+    (tmp_path / "workspace").mkdir()
+    ctx = ToolContext(tmp_path, "researcher", timeout=20)
+    yield by_name, ctx
+    b.close()
+
+
 def test_a_page_is_read_as_a_person_sees_it(tools, site):
     t, ctx = tools
     out = t["browser.open"].handler({"url": site.url}, ctx)
@@ -372,8 +384,8 @@ def test_fields_inside_web_components_are_seen_typed_into_and_pressed(tools, sit
     assert "Saved: Spelt / Spelt on Mondays." in done["text"]
 
 
-def test_a_captcha_is_left_to_the_user_and_an_invisible_one_is_not_a_captcha(tools, site):
-    t, ctx = tools
+def test_a_captcha_is_left_to_the_user_and_an_invisible_one_is_not_a_captcha(hidden, site):
+    t, ctx = hidden
     out = t["browser.open"].handler({"url": site.url + "robot"}, ctx)
     assert out["needs_user"] == "a CAPTCHA (reCAPTCHA) on shop.test"
     assert "never tries to solve" in out["note"] and "did_not_do" in out["note"]
@@ -395,6 +407,21 @@ class _Waiting:
         ctx.paused = lambda s: setattr(self, "paused", self.paused + s)
         ctx.limits = type("L", (), {"browser_wait": wait, "fetch_max_query": 200})()
         return self
+
+
+def _once_asked(w: "_Waiting", fn) -> threading.Thread:
+    """The user does it once Ombro has asked them, as a person would (a real window loads more slowly)."""
+
+    def run():
+        deadline = time.time() + 20
+        while not w.said and time.time() < deadline:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        fn()
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
 
 
 def _later(seconds: float, fn) -> threading.Thread:
@@ -422,7 +449,7 @@ def test_a_captcha_waits_for_the_user_and_carries_on_when_it_is_solved(real, sit
     w = _Waiting().attach(ctx)
     page = lambda: b.pages["researcher"]  # noqa: E731
     # The user solves it a second later: the challenge goes and the page moves on.
-    _later(1.0, lambda: page().eval("document.title = 'Testing'; document.body.innerHTML = '<p>Invented forum</p>'"))
+    _once_asked(w, lambda: page().eval("document.title = 'Testing'; document.body.innerHTML = '<p>Invented forum</p>'"))
     out = t["browser.open"].handler({"url": site.url + "robot"}, ctx)
     assert w.said == [
         "I need you to solve the CAPTCHA on shop.test. It's open in Helium: switch to it, and I'll carry on when it's done."
@@ -483,8 +510,8 @@ def test_stopping_ends_a_wait_at_once(real, site):
     assert out["done"] is False and "stopping" in out["note"] and time.monotonic() - started < 3
 
 
-def test_a_headless_browser_has_no_one_to_hand_over_to(tools, site):
-    t, ctx = tools
+def test_a_headless_browser_has_no_one_to_hand_over_to(hidden, site):
+    t, ctx = hidden
     t["browser.open"].handler({"url": site.url}, ctx)
     with pytest.raises(ToolInputError, match="headless"):
         t["browser.hand_over"].handler({"do": "press Pay"}, ctx)
@@ -683,7 +710,7 @@ def test_a_job_start_asks_the_user_to_sign_in_to_a_site_it_needs_and_isnt_signed
     b.signed_in = ["shop.test"]
     w = _Waiting().attach(ctx)
     page = lambda: b.pages[browser_mod.SIGN_IN_CHECK]  # noqa: E731
-    _later(2.5, lambda: page().eval("document.cookie = 'session=ada'; location.reload()"))
+    _once_asked(w, lambda: page().eval("document.cookie = 'session=ada'; location.reload()"))
     left = browser_mod.check_sign_ins(b, ctx, address=lambda s: site.url + "front")
     assert left == []
     assert w.said == [
@@ -705,7 +732,7 @@ def test_a_job_start_carries_on_at_once_when_its_sites_are_signed_in(real, site)
 
 
 def test_a_job_start_reports_a_site_signed_out_when_no_one_can_be_asked(site, tmp_path):
-    b = browser_mod.Browser(site.settings, resolver=resolver)  # headless, not serving: no one to ask
+    b = browser_mod.Browser({**site.settings, "window": "headless"}, resolver=resolver)  # no one to ask
     try:
         ctx = ToolContext(tmp_path, "researcher", timeout=20)
         w = _Waiting().attach(ctx)
