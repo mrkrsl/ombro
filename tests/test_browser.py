@@ -7,6 +7,7 @@ is exercised, not switched off. Skipped where no Chrome, Chromium, Edge or Brave
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
@@ -466,7 +467,7 @@ def test_the_user_finishes_a_step_and_the_job_carries_on(real, site):
     assert (
         left["done"] is False
         and "press Pay, on shop.test" in left["note"]
-        and "left as it is in Helium" in left["note"]
+        and "closes when the job ends" in left["note"]
     )
 
 
@@ -629,6 +630,29 @@ def test_only_this_account_can_read_the_browser_folders(lasting, home):
         pass
     for path in (browser_mod.profiles_dir(home), lasting.folder(home)):
         assert path.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_killed_jobs_profile_is_removed_but_a_running_ones_is_kept(site, tmp_path):
+    # A job killed outright: its browser quits with it, but its profile folder stays, with copies of
+    # signed-in cookies in it. The next browser to start removes it, and never one still in use.
+    running = browser_mod.Browser(site.settings, resolver=resolver, profiles=tmp_path)
+    running._start(20)
+    killed = tmp_path / "ombro-browser-killed"
+    killed.mkdir()
+    (killed / browser_mod.IN_USE).write_text("")
+    old = tmp_path / "ombro-browser-older"
+    old.mkdir()
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    fresh = tmp_path / "ombro-browser-just-made"
+    fresh.mkdir()
+    b = browser_mod.Browser(site.settings, resolver=resolver, profiles=tmp_path)
+    try:
+        b._start(20)
+        assert not killed.exists() and not old.exists() and fresh.exists()
+        assert os.path.isdir(running.profile)
+    finally:
+        b.close()
+        running.close()
 
 
 def test_the_lasting_profile_is_one_browser_at_a_time(lasting, home):

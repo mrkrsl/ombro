@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import fcntl
 import itertools
 import json
 import os
@@ -635,6 +636,7 @@ class Browser:
         self._front: str | None = None  # macOS: the app in front when the browser started
         self._spare: str | None = None  # a real window's first tab, used for the first page
         self.user_quit = False  # the user quit the window: it isn't opened again (see _start)
+        self._in_use: Any = None  # the lock that says this job's profile is in use (_hold)
         self.handed: dict[str, float] = {}  # pages the user finished a step on (hand_over), and when
         found = find_browser(self.settings) or {}
         # What the user calls it, when Ombro asks them to switch to it: "Helium", "Google Chrome".
@@ -672,7 +674,9 @@ class Browser:
                 self.proxy = Proxy(self.resolver, dial_to=self.dial)
                 if self.profiles is not None:
                     private_dir(self.profiles)
+                    _sweep_profiles(self.profiles)
                 self.profile = tempfile.mkdtemp(prefix="ombro-browser-", dir=self.profiles)
+                self._in_use = _hold(Path(self.profile))
                 flags = FLAGS if self.window == "headless" else (*(f for f in FLAGS if f != HEADLESS), *KEEP_RUNNING)
                 if self.window == "real":
                     self._front = _front_app()
@@ -817,6 +821,9 @@ class Browser:
         if self.profile:
             shutil.rmtree(self.profile, ignore_errors=True)
             self.profile = None
+        if self._in_use is not None:
+            self._in_use.close()
+            self._in_use = None
         if self._refreshed:
             from ombro import signedin
 
@@ -825,6 +832,37 @@ class Browser:
             except signedin.SignedInError:
                 pass  # the profile is busy (a sign-in window open): it keeps what it had
             self._refreshed = []
+
+
+IN_USE = ".ombro-in-use"  # in a job's profile: locked while its browser runs
+STALE_AFTER = 3600.0  # a job profile with no lock (an older Ombro, or one just made) left this long is stale
+
+
+def _hold(profile: Path) -> Any:
+    """Lock the job's profile as in use for as long as this process holds the file."""
+    f = open(profile / IN_USE, "w")
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return f
+
+
+def _sweep_profiles(profiles: Path) -> None:
+    """Remove job profiles left by a job that was killed outright: its browser quit with it (its pipe
+    closed), but the folder stayed, with copies of signed-in sites' cookies under the fixed key."""
+    for d in profiles.glob("ombro-browser-*"):
+        lock = d / IN_USE
+        try:
+            if not lock.exists():
+                if time.time() - d.stat().st_mtime > STALE_AFTER:
+                    shutil.rmtree(d, ignore_errors=True)
+                continue
+            with open(lock, "a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue  # another job's browser is running in it
+            shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 QUIT_NOTE = (
@@ -2154,7 +2192,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
         }[outcome]
         return {
             "done": False,
-            "note": f"{why} The page is left as it is in {browser.name}. Say in did_not_do what's left for "
+            "note": f"{why} The page closes when the job ends. Say in did_not_do what's left for "
             f"the user: {do}, on {site}.",
         }
 
