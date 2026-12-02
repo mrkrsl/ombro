@@ -72,8 +72,8 @@ def browsers() -> list[str]:
 
 
 def _password(name: str) -> bytes:
-    """The browser's own key: from the Keychain (macOS asks the user first), or Linux's keyring or
-    Chromium's fixed one."""
+    """The browser's own key: from the Keychain on macOS (it asks the user first), or from the
+    desktop's keyring on Linux (secret-tool), for cookies a Linux browser locked with it (v11)."""
     if sys.platform == "darwin":
         r = subprocess.run(
             ["/usr/bin/security", "find-generic-password", "-w", "-s", BROWSERS[name][2]],
@@ -91,11 +91,17 @@ def _password(name: str) -> bytes:
             text=True,
             timeout=30,
         )
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip().encode()
     except OSError:
-        pass
-    return b"peanuts"  # Chromium's key without a keyring
+        raise BringOverError(
+            f"{name} keeps its sign-ins locked with your desktop's keyring, and Ombro reads it with "
+            "secret-tool, which isn't installed (on Ubuntu or Debian: sudo apt install libsecret-tools)"
+        ) from None
+    if r.returncode != 0 or not r.stdout.strip():
+        raise BringOverError(f"{name}'s key isn't in your desktop's keyring (is the keyring unlocked?)")
+    return r.stdout.strip().encode()
+
+
+FIXED = b"peanuts"  # Chromium's key on Linux when there's no keyring (cookies marked v10)
 
 
 def _decrypt(blob: bytes, key: bytes, hashed: bool) -> str:
@@ -139,13 +145,22 @@ def read(name: str, site: str, password: Callable[[str], bytes] = _password) -> 
             db.close()
     if not rows:
         return []
-    raw = password(name)
-    key = hashlib.pbkdf2_hmac("sha1", raw, SALT, 1003 if sys.platform == "darwin" else 1, 16)
+    keys: dict[bytes, bytes] = {}
+
+    def key_for(blob: bytes) -> bytes:
+        # macOS: always the Keychain's. Linux: v10 is Chromium's fixed key, v11 the keyring's.
+        kind = b"keyring" if sys.platform == "darwin" or blob[:3] == b"v11" else b"fixed"
+        if kind not in keys:
+            raw = password(name) if kind == b"keyring" else FIXED
+            keys[kind] = hashlib.pbkdf2_hmac("sha1", raw, SALT, 1003 if sys.platform == "darwin" else 1, 16)
+        return keys[kind]
+
     out = []
     for host, cname, blob, cpath, expires, secure, httponly, samesite in rows:
+        blob = bytes(blob)
         c: dict[str, Any] = {
             "name": cname,
-            "value": _decrypt(bytes(blob), key, version >= 24),
+            "value": _decrypt(blob, key_for(blob), version >= 24),
             "domain": host,
             "path": cpath or "/",
             "secure": bool(secure),
