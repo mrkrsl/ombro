@@ -301,6 +301,9 @@ PROGRESS = {
     "asked": "asked you",
     "answered": "answered",
     "unanswered": "had no answer, so carried on",
+    "needs_you": "needs you",
+    "user_done": "carried on after you",
+    "user_away": "waited for you, without an answer",
 }
 
 
@@ -342,6 +345,9 @@ def job_progress(job_id: str, ev: dict) -> JobProgress | None:
         str(ev.get("action")),
         " ".join(str(ev.get("note") or "").split()),
         line,
+        str(ev.get("browser") or ""),
+        int(ev.get("pid") or 0),
+        str(ev.get("live") or ""),
     )
 
 

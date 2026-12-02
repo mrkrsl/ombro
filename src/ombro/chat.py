@@ -48,12 +48,14 @@ from ombro.ui import (
     Field,
     LeadSaid,
     ModeChanged,
+    NeedsYou,
     Note,
     Option,
     ProposalShown,
     SetAside,
     Usage,
 )
+from ombro import signedin as signedin_mod
 from ombro.journal import utc_now
 from ombro.roles import load_lead
 from ombro.settings import (
@@ -152,6 +154,7 @@ NATIVE_TOOLS = {
     "browser__type": "browser.type",
     "browser__screenshot": "browser.screenshot",
     "browser__submit": "browser.submit",
+    "browser__hand_over": "browser.hand_over",
     "code__run": "code.run",
 }
 NOT_NOW = r"(?i)(not now|no|n|nope|not yet|later)[.!]?"  # a choice's "not now", typed; other words set it aside
@@ -454,7 +457,8 @@ class Chat:
         if registry is None:
             from ombro.native import native_registry
 
-            registry = native_registry(home, load_tool_settings(home))
+            # In chat the user is here, and the final press asks them: every signed-in site is signed in.
+            registry = native_registry(home, load_tool_settings(home), signed_in=signedin_mod.sites_here(home))
         self.registry = registry
         self._lookups: dict[str, Any] | None = None  # wire name: Tool, made on the first model call
         self._loaded: set[str] = set()  # wire names of the outside services' tools Ombro has loaded
@@ -544,9 +548,11 @@ class Chat:
     # -- titles ------------------------------------------------------------
 
     def set_title(self, title: str, by: str) -> bool:
-        """Give the chat a title, and its file a name to match. A title you set stays."""
+        """Give the chat a title, and its file a name to match. Once it has a real title (Ombro's, a
+        brief's, or yours) it keeps it, however the talk drifts: only the stand-in from its first words
+        is replaced, or you rename it."""
         title = " ".join(str(title or "").replace("\n", " ").split()).strip("\"'“”‘’ .:#*")[:70].strip()
-        if not title or (self.titled_by == "you" and by != "you"):
+        if not title or (self.title and self.titled_by not in ("", "first words") and by != "you"):
             return False
         self.title, self.titled_by = title, by
         from ombro.jobs import job_slug
@@ -1240,6 +1246,10 @@ class Chat:
         user accepted an offer to brief."""
         self.gate._seen.clear()  # loop detection counts repeats within one message
         self.gate.begin_turn()  # the time limit is per message: a chat left open overnight has not used it
+        b = getattr(getattr(self, "registry", None), "browser", None)
+        if b is not None and b.user_quit:  # closed by the user earlier: a new message may need it again
+            b.close()  # what's left of it (its proxy, its profile folder)
+            b.user_quit = False
         self._take_landed()
         self.exchanges.append([{"role": "user", "content": self.pending_note + text}])
         self.pending_note = ""
@@ -1393,7 +1403,8 @@ class Chat:
             }, None
         key = tc.raw_arguments if tc.arguments is None else json.dumps(tc.arguments, sort_keys=True)
         try:
-            self.gate.check_tool_call("lead", internal or name, key, brief=True, capped=internal is not None)
+            capped = internal is not None and not self._on_allowed_site(internal, tc.arguments)
+            self.gate.check_tool_call("lead", internal or name, key, brief=True, capped=capped)
         except (BriefLimit, ToolRefused) as e:
             self.transcript.note(f"Refused {internal or name}: {e.detail}")
             return {"error": f"{e.detail}. Answer with what you have."}, None
@@ -1477,6 +1488,24 @@ class Chat:
             self._code_reason = sandbox.unavailable_reason()
         return bool(self._code_reason)
 
+    def _on_allowed_site(self, tool: str, args: Any) -> bool:
+        """A browser call on one of the user's allowed sites (Permissive): as many as the work needs."""
+        if not tool.startswith("browser."):
+            return False
+        b = getattr(getattr(self, "registry", None), "browser", None)
+        if b is None or not b.web.allowed:
+            return False
+        from ombro.carry import site_of
+
+        url = str((args or {}).get("url") or "") if isinstance(args, dict) else ""
+        if not url:
+            p = b.pages.get("lead")
+            try:
+                url = str(p.eval("location.href") or "") if p is not None and not p.closed else ""
+            except Exception:  # noqa: BLE001 - no page: counted as usual
+                url = ""
+        return bool(url) and b.web.allowed(site_of(url))
+
     def _work_context(self, tool: str = "") -> ToolContext:
         """Where Ombro's own work in chat goes: a folder of the chat's own (its workspace/ and
         scratch/, for screenshots and scripts), with the shared folders, under the chat's limits."""
@@ -1495,6 +1524,14 @@ class Chat:
             limits=self.limits,
             carry=self.carry,
             ask=self._carry_ask,
+            tell=lambda text: self._lead_says(text, level="lead"),
+            needs=lambda d: self.ui.post(NeedsYou(**d)) if hasattr(self.ui, "post") else None,
+            paused=self.gate.pause,
+            # Esc stops Ombro's reply, and with it a wait for you in the browser.
+            cancelled=lambda: (
+                bool(getattr(self.ui, "stop_requested", False))
+                or bool(getattr(getattr(self.ui, "live", None), "closed", False))
+            ),
         )
 
     def _carry_ask(self, what: str, items: list[str]) -> bool:
@@ -3014,7 +3051,7 @@ class Chat:
                 meta, body = mdfile.read(spec_path)
                 meta["inputs"] = list(dict.fromkeys([*(meta.get("inputs") or []), *self.attached]))
                 mdfile.write(spec_path, meta, body)
-            if spec_path.is_file():  # the chat takes the spec's title, unless you named it
+            if spec_path.is_file():  # an untitled chat takes the spec's title; a titled one keeps its own
                 self.set_title(jobs.first_line(mdfile.read(spec_path)[1], 70) or name, "spec")
             self.ui.say(f"Spec saved as {name!r}. Start it with:  ombro start --spec {name}", spaced=True, level="done")
             self.transcript.note(f"Brief mode ended: spec {name!r} saved (transcript {outcome.transcript}).")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
@@ -66,6 +67,30 @@ def page(port: int) -> str:
 </body></html>"""
 
 
+# A page built from web components, as many large sites' are: the title field, the post editor (a
+# contenteditable, not a field) and the button live inside shadow roots.
+COMPONENTS = """<!doctype html><html><head><title>Invented Forum</title></head><body>
+<h1>New post</h1>
+<post-composer></post-composer>
+<p id="out"></p>
+<script>
+customElements.define('post-composer', class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({mode: 'open'});
+    r.innerHTML = '<label>Title <input id="title" name="title"></label>' +
+      '<rich-editor></rich-editor><button id="save">Save draft</button><button disabled>Preview</button>';
+    r.getElementById('save').addEventListener('click', () => {
+      const body = r.querySelector('rich-editor').shadowRoot.querySelector('[contenteditable]').innerText;
+      document.getElementById('out').textContent = 'Saved: ' + r.getElementById('title').value + ' / ' + body;
+    });
+  }
+});
+customElements.define('rich-editor', class extends HTMLElement {
+  constructor() { super(); this.attachShadow({mode: 'open'}).innerHTML =
+    '<div contenteditable="true" role="textbox" aria-label="Post body"></div>'; }
+});
+</script></body></html>"""
+
+
 # An invented search engine's results page: results with headings, one through the engine's own
 # redirect, the engine's own links (left out), and a footer (left out).
 RESULTS = """<html><body><header><a href="/account">Sign in to Invented Search</a></header>
@@ -110,6 +135,43 @@ class Site:
                         '<html><body><form action="/search" method="get"><input type="hidden" name="lang" value="en">'
                         '<input name="query" type="text"><button>Go</button></form></body></html>'
                     )
+                elif self.path.startswith("/login"):
+                    self._send(
+                        "<html><head><title>Sign in</title></head><body><form method=post action=/session>"
+                        "<label>Email <input name=email></label><label>Password <input type=password name=pw></label>"
+                        "<button>Sign in</button></form></body></html>"
+                    )
+                elif self.path.startswith("/whoami"):
+                    # What a signed-in site sees: the cookies it was sent. It refreshes its session as it goes.
+                    sent = self.headers.get("Cookie") or "nothing"
+                    data = f"<html><body><p>Cookies: {sent}</p></body></html>".encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.send_header("Set-Cookie", "session=refreshed; Path=/; Max-Age=86400")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                elif self.path.startswith("/front"):
+                    # A site's front page: signed out, it offers to log in at the top.
+                    signed_in = "session=" in (self.headers.get("Cookie") or "")
+                    top = "<a href=/account>Ada</a>" if signed_in else "<a href=/login>Log in</a>"
+                    self._send(
+                        f"<html><body><header>{top}</header><p>Invented forum: today's threads.</p></body></html>"
+                    )
+                elif self.path.startswith("/robot"):
+                    self._send(
+                        "<html><head><title>Prove your humanity</title></head><body><h1>Prove your humanity</h1>"
+                        '<iframe src="https://www.google.com/recaptcha/api2/anchor?k=invented&size=normal" '
+                        'width="304" height="78"></iframe></body></html>'
+                    )
+                elif self.path.startswith("/quiet"):
+                    self._send(
+                        "<html><body><p>An ordinary page with an invisible CAPTCHA, as many have.</p>"
+                        '<iframe src="https://www.google.com/recaptcha/api2/anchor?k=invented&size=invisible" '
+                        'width="256" height="60"></iframe></body></html>'
+                    )
+                elif self.path.startswith("/components"):
+                    self._send(COMPONENTS)
                 elif self.path.startswith("/checked"):
                     self._send("<html><body><p>Please confirm you are not a robot to continue.</p></body></html>")
                 else:
@@ -205,8 +267,12 @@ def test_pages_see_an_ordinary_browser_not_a_headless_one(site):
     assert "Headless" not in seen["ua"] and "Chrome/" in seen["ua"] and seen["worker"] == seen["ua"]
     assert seen["webdriver"] is False
     assert seen["screen"][0] > seen["window"][0] and seen["screen"][1] > seen["window"][1]
-    # the client hints are the browser's own, read before anything was overridden
-    assert b.identity["userAgentMetadata"]["brands"] and b.identity["userAgentMetadata"]["fullVersionList"]
+    # the client hints are the browser's own, read before anything was overridden; a real window is
+    # an ordinary browser already, so nothing is overridden
+    if b.window == "real":
+        assert b.identity == {}
+    else:
+        assert b.identity["userAgentMetadata"]["brands"] and b.identity["userAgentMetadata"]["fullVersionList"]
 
 
 def test_a_name_that_rebinds_to_this_machine_is_never_reached(site):
@@ -283,6 +349,411 @@ def test_a_form_without_your_details_is_sent_in_the_job(tools, site):
     )
     assert email["_effect"] == "external" and "email" in email["_why"]
     assert len([r for r in site.requests if r[0] == "POST"]) == 1
+
+
+def test_fields_inside_web_components_are_seen_typed_into_and_pressed(tools, site):
+    t, ctx = tools
+    out = t["browser.open"].handler({"url": site.url + "components"}, ctx)
+    assert any('"Title"' in e for e in out["elements"])
+    assert any('textbox "Post body"' in e for e in out["elements"])
+    assert any('"Preview" (disabled until the page allows it)' in e for e in out["elements"])
+    with pytest.raises(ToolInputError, match="disabled"):
+        t["browser.click"].handler({"ref": ref(out, '"Preview"')}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Title"'), "text": "Invented loaves"}, ctx)
+    typed = t["browser.type"].handler({"ref": ref(out, '"Post body"'), "text": "Rye on Fridays."}, ctx)
+    assert typed["value"] == "Rye on Fridays."
+    done = t["browser.click"].handler({"ref": ref(out, '"Save draft"')}, ctx)
+    assert "Saved: Invented loaves / Rye on Fridays." in done["text"]
+    # Typing again replaces what's there, in a field and in the editor.
+    t["browser.type"].handler({"ref": ref(out, '"Title"'), "text": "Spelt"}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Post body"'), "text": "Spelt on Mondays."}, ctx)
+    done = t["browser.click"].handler({"ref": ref(out, '"Save draft"')}, ctx)
+    assert "Saved: Spelt / Spelt on Mondays." in done["text"]
+
+
+def test_a_captcha_is_left_to_the_user_and_an_invisible_one_is_not_a_captcha(tools, site):
+    t, ctx = tools
+    out = t["browser.open"].handler({"url": site.url + "robot"}, ctx)
+    assert out["needs_user"] == "a CAPTCHA (reCAPTCHA) on shop.test"
+    assert "never tries to solve" in out["note"] and "did_not_do" in out["note"]
+    for quiet in ("quiet", "", "components"):
+        assert "needs_user" not in t["browser.open"].handler({"url": site.url + quiet}, ctx)
+
+
+class _Waiting:
+    """A tool context's view of a wait: what Ombro said, the journal steps, the time not counted."""
+
+    def __init__(self):
+        self.said, self.steps, self.paused = [], [], 0.0
+
+    def attach(self, ctx, wait: float = 20.0):
+        self.app = []
+        ctx.needs = self.app.append
+        ctx.tell = self.said.append
+        ctx.event = lambda action, note, **f: self.steps.append((action, note))
+        ctx.paused = lambda s: setattr(self, "paused", self.paused + s)
+        ctx.limits = type("L", (), {"browser_wait": wait, "fetch_max_query": 200})()
+        return self
+
+
+def _later(seconds: float, fn) -> threading.Thread:
+    t = threading.Thread(target=lambda: (time.sleep(seconds), fn()), daemon=True)
+    t.start()
+    return t
+
+
+@pytest.fixture
+def real(site, tmp_path, monkeypatch):
+    """The tools as on a desktop: a browser the user could switch to. It is started headless (no
+    window opens in the tests), and only then counted as a real window, named Helium."""
+    monkeypatch.setattr(browser_mod, "WAIT_POLL", 0.2)
+    b = browser_mod.Browser(site.settings, resolver=resolver)
+    b._start(20)
+    b.window, b.name = "real", "Helium"
+    by_name = {t.name: t for t in browser_mod.browser_tools(b)}
+    (tmp_path / "workspace").mkdir()
+    yield by_name, ToolContext(tmp_path, "researcher", timeout=20), b
+    b.close()
+
+
+def test_a_captcha_waits_for_the_user_and_carries_on_when_it_is_solved(real, site):
+    t, ctx, b = real
+    w = _Waiting().attach(ctx)
+    page = lambda: b.pages["researcher"]  # noqa: E731
+    # The user solves it a second later: the challenge goes and the page moves on.
+    _later(1.0, lambda: page().eval("document.title = 'Testing'; document.body.innerHTML = '<p>Invented forum</p>'"))
+    out = t["browser.open"].handler({"url": site.url + "robot"}, ctx)
+    assert w.said == [
+        "I need you to solve the CAPTCHA on shop.test. It's open in Helium: switch to it, and I'll carry on when it's done."
+    ]
+    assert [a for a, _ in w.steps if a in ("needs_you", "user_done")] == ["needs_you", "user_done"]
+    assert "needs_user" not in out and "Invented forum" in out["text"] and "solved the CAPTCHA" in out["note"]
+    assert w.paused > 0.2  # the wait is taken off the job's clock: it isn't work
+    # The app hears of the wait and its end, with the browser to offer to switch to.
+    assert [(a.get("browser"), a.get("done", False)) for a in w.app] == [("Helium", False), ("Helium", True)]
+
+
+def test_a_captcha_no_one_solves_ends_the_wait_and_says_so(real, site):
+    t, ctx, b = real
+    w = _Waiting().attach(ctx, wait=0.5)
+    out = t["browser.open"].handler({"url": site.url + "robot"}, ctx)
+    assert out["needs_user"] == "a CAPTCHA (reCAPTCHA) on shop.test"
+    assert "didn't solve the CAPTCHA within 1 minute" in out["note"] and "did_not_do" in out["note"]
+    assert [a for a, _ in w.steps if a in ("needs_you", "user_away")] == ["needs_you", "user_away"]
+
+
+def test_the_user_finishes_a_step_and_the_job_carries_on(real, site):
+    t, ctx, b = real
+    w = _Waiting().attach(ctx)
+    out = t["browser.open"].handler({"url": site.url + "components"}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Title"'), "text": "Invented loaves"}, ctx)
+    # The user presses the button themselves, a second later.
+    press = "document.querySelector('post-composer').shadowRoot.getElementById('save').click()"
+    _later(1.0, lambda: b.pages["researcher"].eval(press))
+    done = t["browser.hand_over"].handler({"do": "Press Save draft", "done_when": "Saved:"}, ctx)
+    assert w.said == [
+        "I need you to press Save draft on shop.test. It's open in Helium: switch to it, and I'll carry on when it's done."
+    ]
+    assert done["done"] is True and "Saved: Invented loaves" in done["text"] and "never press it again" in done["note"]
+    # Or the page moves on to another address.
+    t["browser.open"].handler({"url": site.url}, ctx)
+    _later(1.0, lambda: b.pages["researcher"].eval("location.href = '/menu'"))
+    moved = t["browser.hand_over"].handler({"do": "choose a loaf"}, ctx)
+    assert moved["done"] is True and "invented spelt" in moved["text"]
+    # No one comes: the job is told what's left for the user.
+    ctx.limits = type("L", (), {"browser_wait": 0.5, "fetch_max_query": 200})()
+    left = t["browser.hand_over"].handler({"do": "press Pay"}, ctx)
+    assert (
+        left["done"] is False
+        and "press Pay, on shop.test" in left["note"]
+        and "left as it is in Helium" in left["note"]
+    )
+
+
+def test_stopping_ends_a_wait_at_once(real, site):
+    t, ctx, b = real
+    _Waiting().attach(ctx)
+    t["browser.open"].handler({"url": site.url}, ctx)
+    ctx.cancelled = lambda: True  # Esc in chat, or the job stopping
+    started = time.monotonic()
+    out = t["browser.hand_over"].handler({"do": "press Pay"}, ctx)
+    assert out["done"] is False and "stopping" in out["note"] and time.monotonic() - started < 3
+
+
+def test_a_headless_browser_has_no_one_to_hand_over_to(tools, site):
+    t, ctx = tools
+    t["browser.open"].handler({"url": site.url}, ctx)
+    with pytest.raises(ToolInputError, match="headless"):
+        t["browser.hand_over"].handler({"do": "press Pay"}, ctx)
+
+
+@pytest.fixture
+def modes(site, tmp_path):
+    """The tools under a web mode: modes(mode, sites, ask) -> (tools, ctx). `ask` answers in chat
+    (None: a job, where no one is asked); every question asked is kept in .asked."""
+    made = []
+
+    def make(mode, sites=(), ask=None):
+        b = browser_mod.Browser(site.settings, resolver=resolver, web=browser_mod.WebRules(mode, list(sites)))
+        made.append(b)
+        (tmp_path / "workspace").mkdir(exist_ok=True)
+        ctx = ToolContext(tmp_path, "researcher", timeout=20)
+        ctx.asked = []
+        if ask is not None:
+            ctx.ask = lambda what, items: (ctx.asked.append(what), ask)[1]
+        return {t.name: t for t in browser_mod.browser_tools(b)}, ctx
+
+    yield make
+    for b in made:
+        b.close()
+
+
+def test_permissive_does_the_work_and_leaves_the_final_press_to_the_user(modes, site):
+    # A job, on a site not yet allowed: as cautious, and the role is told how the user can allow it.
+    t, ctx = modes("permissive")
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    with pytest.raises(ToolInputError, match="allowed sites"):
+        t["browser.type"].handler({"ref": ref(out, '"Your name"'), "text": "A" * 300}, ctx)
+    # The same site allowed: it types at length, but the final press is the user's.
+    t, ctx = modes("permissive", ["shop.test"])
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    assert t["browser.type"].handler({"ref": ref(out, '"Your name"'), "text": "A" * 300}, ctx)["value"] == "A" * 300
+    with pytest.raises(ToolInputError, match="browser.hand_over"):
+        t["browser.click"].handler({"ref": ref(out, '"Place order"')}, ctx)
+    # A form with the user's details, but no final press, is sent on an allowed site.
+    email = t["browser.submit"].prepare(
+        {"button": ref(out, '"Check availability"'), "fields": {ref(out, '"How many"'): "ada@example.invalid"}}, ctx
+    )
+    assert email["_effect"] == "internal"
+    with pytest.raises(ToolInputError, match="passwords"):
+        t["browser.type"].handler({"ref": ref(out, '"Password"'), "text": "hunter2"}, ctx)
+    assert not [r for r in site.requests if r[0] == "POST"]
+
+
+def test_in_chat_permissive_asks_once_for_a_site_and_before_the_final_press(modes, site):
+    t, ctx = modes("permissive", ask=True)
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Your name"'), "text": "Ada " + "A" * 250}, ctx)
+    assert ctx.asked == [
+        "type at length and fill in forms on shop.test, now and from now on (it joins your allowed sites)"
+    ]
+    done = t["browser.click"].handler({"ref": ref(out, '"Place order"')}, ctx)
+    assert ctx.asked[-1] == 'press "Place order" on shop.test'
+    assert "your invented order is placed" in done["text"]
+    t, ctx = modes("permissive", ["shop.test"], ask=False)
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    with pytest.raises(ToolInputError, match="said no"):
+        t["browser.click"].handler({"ref": ref(out, '"Place order"')}, ctx)
+
+
+def test_unrestricted_presses_and_fills_in_what_the_job_needs(modes, site):
+    t, ctx = modes("unrestricted")
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Your name"'), "text": "Ada"}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Password"'), "text": "invented-pass"}, ctx)
+    done = t["browser.click"].handler({"ref": ref(out, '"Place order"')}, ctx)
+    assert "Thank you Ada, your invented order is placed." in done["text"]
+    assert ctx.asked == []
+
+
+def test_cautious_keeps_ombros_rules_from_before(modes, site):
+    t, ctx = modes("cautious", ["shop.test"], ask=True)
+    out = t["browser.open"].handler({"url": site.url}, ctx)
+    with pytest.raises(ToolInputError, match="at most"):
+        t["browser.type"].handler({"ref": ref(out, '"Your name"'), "text": "A" * 300}, ctx)
+    with pytest.raises(ToolInputError, match="approval"):
+        t["browser.click"].handler({"ref": ref(out, '"Place order"')}, ctx)
+    assert ctx.asked == []
+
+
+def test_allowed_sites_are_kept_as_sites():
+    from ombro.settings import allowed_sites
+
+    assert allowed_sites(["https://old.forum.invalid/r/x", "Forum.invalid", "linkedin.com/feed", "", "localhost"]) == [
+        "forum.invalid",
+        "linkedin.com",
+    ]
+
+
+@pytest.fixture
+def lasting(home, monkeypatch):
+    """Ombro's lasting profile, in the test home, kept with the throwaway profiles' fixed key: the
+    tests never touch this computer's keychain."""
+    from ombro import signedin
+
+    monkeypatch.setattr(
+        signedin, "LASTING_FLAGS", (*signedin.LASTING_FLAGS, "--use-mock-keychain", "--password-store=basic")
+    )
+    return signedin
+
+
+def test_a_job_gets_only_the_signed_in_sites_named_for_it_and_keeps_them_fresh(lasting, home, site):
+    expires = time.time() + 86400
+    with lasting.opened(home) as p:
+        p.set_cookies(
+            [
+                {"name": "session", "value": "ada-signed-in", "domain": "shop.test", "path": "/", "expires": expires},
+                {"name": "session", "value": "other-account", "domain": "other.test", "path": "/", "expires": expires},
+            ]
+        )
+    b = browser_mod.Browser(site.settings, resolver=resolver, home=home, signed_in=["shop.test"])
+    try:
+        p = b.page("researcher", 20)
+        p.open(site.url + "whoami", 20)
+        assert "Cookies: session=ada-signed-in" in p.snapshot(500)["text"]  # signed in, as the user
+        every = b.cdp.send("Storage.getCookies", {"browserContextId": b.context} if b.context else {})["cookies"]
+        assert {c["domain"] for c in every} == {"shop.test"}  # nothing of the other site came in
+    finally:
+        b.close()
+    # The site refreshed its session in the job: the lasting profile keeps the new one.
+    assert [c["value"] for c in lasting.cookies_for(home, ["shop.test"])] == ["refreshed"]
+    assert [c["value"] for c in lasting.cookies_for(home, ["other.test"])] == ["other-account"]
+
+
+def test_a_signed_in_site_is_forgotten_with_its_sign_in(lasting, home):
+    from ombro.settings import set_preference
+
+    with lasting.opened(home) as p:
+        p.set_cookies(
+            [{"name": "session", "value": "x", "domain": "shop.test", "path": "/", "expires": time.time() + 86400}]
+        )
+    set_preference(home, "signed_in_sites", [{"site": "shop.test", "added": "2026-12-02", "used": ""}])
+    assert [r["site"] for r in lasting.sites(home)] == ["shop.test"]
+    lasting.forget(home, "shop.test")
+    assert lasting.sites(home) == [] and lasting.cookies_for(home, ["shop.test"]) == []
+
+
+def test_only_this_account_can_read_the_browser_folders(lasting, home):
+    # On a Linux server the browser's own encryption is a known key: the folder's permissions guard it.
+    with lasting.opened(home):
+        pass
+    for path in (browser_mod.profiles_dir(home), lasting.folder(home)):
+        assert path.stat().st_mode & 0o777 == 0o700
+
+
+def test_the_lasting_profile_is_one_browser_at_a_time(lasting, home):
+    with lasting.opened(home):
+        with pytest.raises(lasting.SignedInError, match="open"):
+            with lasting._locked(home, wait=0.2):
+                pass
+
+
+def test_an_expired_sign_in_asks_the_user_to_sign_in_again_and_carries_on(real, site):
+    t, ctx, b = real
+    b.signed_in = ["shop.test"]
+    w = _Waiting().attach(ctx)
+    # The user signs in a second later: the site takes them on from its sign-in page.
+    _later(1.0, lambda: b.pages["researcher"].eval("location.href = '/whoami'"))
+    out = t["browser.open"].handler({"url": site.url + "login"}, ctx)
+    assert w.said == [
+        "Your sign-in to shop.test has expired. I need you to sign in again. It's open in Helium: "
+        "switch to it, and I'll carry on when it's done."
+    ]
+    assert "Cookies:" in out["text"] and "signed in to shop.test again" in out["note"]
+
+
+def test_a_job_start_asks_the_user_to_sign_in_to_a_site_it_needs_and_isnt_signed_in_to(real, site):
+    t, ctx, b = real
+    b.signed_in = ["shop.test"]
+    w = _Waiting().attach(ctx)
+    page = lambda: b.pages[browser_mod.SIGN_IN_CHECK]  # noqa: E731
+    _later(2.5, lambda: page().eval("document.cookie = 'session=ada'; location.reload()"))
+    left = browser_mod.check_sign_ins(b, ctx, address=lambda s: site.url + "front")
+    assert left == []
+    assert w.said == [
+        "I'm not signed in to shop.test any more, and this job needs it. I need you to sign in there. "
+        "It's open in Helium: switch to it, and I'll carry on when it's done."
+    ]
+    # The window keeps its tab (closing a window's last tab would close the window), blank.
+    assert page().eval("location.href") == "about:blank"
+
+
+def test_a_job_start_carries_on_at_once_when_its_sites_are_signed_in(real, site):
+    t, ctx, b = real
+    b.signed_in = ["shop.test"]
+    w = _Waiting().attach(ctx)
+    b.page(browser_mod.SIGN_IN_CHECK, 20).open(site.url + "front", 20)
+    b.pages[browser_mod.SIGN_IN_CHECK].eval("document.cookie = 'session=ada'")
+    assert browser_mod.check_sign_ins(b, ctx, address=lambda s: site.url + "front") == []
+    assert w.said == [] and ("browser", "signed in to shop.test") in w.steps
+
+
+def test_a_job_start_reports_a_site_signed_out_when_no_one_can_be_asked(site, tmp_path):
+    b = browser_mod.Browser(site.settings, resolver=resolver)  # headless, not serving: no one to ask
+    try:
+        ctx = ToolContext(tmp_path, "researcher", timeout=20)
+        w = _Waiting().attach(ctx)
+        b.signed_in = ["shop.test"]
+        assert browser_mod.check_sign_ins(b, ctx, address=lambda s: site.url + "front") == ["shop.test"]
+        assert w.said == [] and ("browser", "not signed in to shop.test") in w.steps
+    finally:
+        b.close()
+
+
+def test_a_signed_in_sites_pages_are_the_users_own_material(real, site):
+    from ombro.carry import Carry
+
+    t, ctx, b = real
+    b.signed_in = ["shop.test"]
+    ctx.carry = Carry()
+    t["browser.open"].handler({"url": site.url}, ctx)
+    assert ctx.carry.private  # reading it signed in is reading the user's own material
+    copied = "Open from seven, invented loaves daily. Made by script: rye on Fridays."
+    assert ctx.carry.typing("shop.test", copied) == []  # back on the same site: a reply where it came from
+    assert ctx.carry.typing("elsewhere.test", copied)  # to any other site: held
+
+
+def test_a_job_is_given_only_the_signed_in_sites_its_brief_names(home):
+    from ombro.jobs import signed_in_for_job
+    from ombro.settings import set_preference
+
+    set_preference(home, "signed_in_sites", [{"site": "forum.invalid", "added": "2026-12-02", "used": ""}])
+    assert signed_in_for_job(home, {"signed_in": ["https://www.forum.invalid/r/test", "linkedin.com"]}) == (
+        ["forum.invalid"],
+        [
+            "the spec names signed-in site linkedin.com, which isn't signed in (`ombro sites add linkedin.com`), so it was left out"
+        ],
+    )
+    assert signed_in_for_job(home, {}) == ([], [])  # a brief that names none: signed in nowhere
+
+
+def test_the_report_says_where_the_job_was_signed_in_and_what_it_pressed():
+    from ombro.report import browser_lines
+
+    lines = browser_lines(
+        {
+            "signed_in": ["forum.invalid"],
+            "browser": {
+                "pressed": [{"label": "Save draft", "site": "forum.invalid", "signed_in": True, "role": "writer"}],
+                "you": [{"action": "user_done", "kind": "press Post"}],
+            },
+        }
+    )
+    assert lines[0] == "Signed in as you, in Ombro's browser: forum.invalid."
+    assert '- "Save draft" on forum.invalid (signed in as you) (writer)' in lines
+    assert "- press Post: done" in lines
+
+
+def test_a_real_window_on_a_desktop_and_headless_where_no_one_sees_it(monkeypatch):
+    monkeypatch.delenv("OMBRO_BROWSER_WINDOW", raising=False)
+    monkeypatch.delenv(browser_mod.SERVER_ENV, raising=False)
+    monkeypatch.delenv("OMBRO_BROWSER_ENDPOINT", raising=False)
+    monkeypatch.setattr(browser_mod.sys, "platform", "darwin")
+    assert browser_mod.window_mode({}) == "real"
+    assert browser_mod.window_mode({"window": "headless"}) == "headless"
+    assert browser_mod.window_mode({"endpoint": "ws://browser:9222"}) == "headless"  # a browser in a container
+    monkeypatch.setenv(browser_mod.SERVER_ENV, "1")  # ombro serve, as a server
+    assert browser_mod.window_mode({}) == "headless"
+    assert browser_mod.window_mode({"window": "real"}) == "real"
+    monkeypatch.delenv(browser_mod.SERVER_ENV)
+    monkeypatch.setattr(browser_mod.sys, "platform", "linux")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    assert browser_mod.window_mode({}) == "headless"  # no desktop session
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert browser_mod.window_mode({}) == "real"
+    monkeypatch.setenv("OMBRO_BROWSER_WINDOW", "headless")
+    assert browser_mod.window_mode({}) == "headless"
 
 
 def test_typing_is_short_and_never_a_password(tools, site):
@@ -765,3 +1236,157 @@ def test_in_chat_typing_private_material_asks_you_first(home, site, monkeypatch,
         assert typed["value"] == secret
     else:
         assert "Not typed into shop.test" in typed["error"]
+
+
+def test_the_wait_is_set_in_limits_md_and_waiting_isnt_counted_as_work():
+    from ombro.fake import FakeClock
+    from ombro.gate import Gate
+    from ombro.home import LIMITS_META
+    from ombro.settings import Limits, resolve_allowance
+
+    defaults = resolve_allowance(dict(LIMITS_META))
+    assert Limits.from_dict(defaults).browser_wait == 1800
+    assert Limits.from_dict({**defaults, "browser_wait": "10m"}).browser_wait == 600
+    old = Limits.from_dict({k: v for k, v in defaults.items() if k != "browser_wait"})
+    assert old.browser_wait == 1800  # a limits.md from before still loads
+    clock = FakeClock()
+    gate = Gate(Limits.from_dict({**defaults, "job_timeout": "15m"}), clock)
+    clock.advance(10 * 60)
+    gate.pause(20 * 60)  # twenty minutes waiting for the user
+    clock.advance(20 * 60)
+    assert gate.elapsed() == 10 * 60 and not gate.timed_out()
+
+
+def test_each_browser_keeps_its_own_sign_ins(home, monkeypatch):
+    from ombro import signedin
+    from ombro.settings import set_preference
+
+    monkeypatch.setattr(signedin, "_exe", lambda home: "/Applications/Helium.app/Contents/MacOS/Helium")
+    assert signedin.folder(home).name == "signed-in-helium"
+    set_preference(
+        home,
+        "signed_in_sites",
+        [
+            {"site": "forum.invalid", "added": "2026-12-02", "used": "", "browser": "Helium"},
+            {"site": "linkedin.com", "added": "2026-12-02", "used": "", "browser": "Google Chrome"},
+        ],
+    )
+    assert signedin.sites_here(home) == ["forum.invalid"]  # LinkedIn was signed in to in Chrome
+    monkeypatch.setattr(signedin, "_exe", lambda home: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    assert signedin.folder(home).name == "signed-in-google-chrome" and signedin.sites_here(home) == ["linkedin.com"]
+
+
+def test_a_browser_the_user_closes_isnt_opened_again(real, site):
+    t, ctx, b = real
+    t["browser.open"].handler({"url": site.url}, ctx)
+    b.cdp.t.proc.terminate()  # the user quits the window
+    b.cdp.t.proc.wait(10)
+    time.sleep(0.5)
+    with pytest.raises(browser_mod.BrowserError, match="closed the browser"):
+        b.page("another-role", 20)  # another role, or a web search, would have started a new one
+    assert b.user_quit
+    b.close()  # Ombro's own close: a later start (chat's next message) may open it again
+    b.user_quit = False
+    assert b.page("researcher", 20) is not None
+
+
+def test_a_server_takes_a_sign_in_made_on_the_users_computer(lasting, home):
+    sent = [
+        {"name": "session", "value": "ada", "domain": ".shop.test", "path": "/", "expires": time.time() + 86400},
+        {"name": "tracker", "value": "x", "domain": ".elsewhere.test", "path": "/", "expires": time.time() + 86400},
+    ]
+    assert lasting.take(home, "shop.test", sent) == {"site": "shop.test", "signed_in": True}
+    assert [c["value"] for c in lasting.cookies_for(home, ["shop.test"])] == ["ada"]
+    assert lasting.cookies_for(home, ["elsewhere.test"]) == []  # only the site's own came in
+    assert [r["site"] for r in lasting.sites(home)] == ["shop.test"]
+    with pytest.raises(lasting.SignedInError, match="no sign-in"):
+        lasting.take(home, "other.test", sent)
+
+
+def test_the_live_view_shows_the_page_and_takes_the_users_clicks_and_typing(real, site):
+    import base64
+    import json as json_mod
+    import socket as socket_mod
+
+    t, ctx, b = real
+    out = t["browser.open"].handler({"url": site.url + "components"}, ctx)
+    p = b.pages["researcher"]
+    live = browser_mod.LiveView(p)
+    try:
+        assert browser_mod.live_path(live.key) == live.path and browser_mod.live_path("../etc") is None
+        s = socket_mod.socket(socket_mod.AF_UNIX, socket_mod.SOCK_STREAM)
+        _connect(s, live.path)  # a local socket: the tests' network block doesn't apply
+        f = s.makefile("rb")
+        frame = json_mod.loads(f.readline())
+        assert frame["type"] == "frame" and base64.b64decode(frame["data"])[:2] == b"\xff\xd8"  # a JPEG
+        # The user clicks the title field (where it is, as a fraction of the picture) and types.
+        box = p.eval(
+            "(() => { const r = document.querySelector('post-composer').shadowRoot.getElementById('title')"
+            ".getBoundingClientRect(); return [(r.x + 20) / innerWidth, (r.y + r.height / 2) / innerHeight]; })()"
+        )
+        s.sendall((json_mod.dumps({"type": "click", "x": box[0], "y": box[1]}) + "\n").encode())
+        s.sendall((json_mod.dumps({"type": "text", "text": "From the app"}) + "\n").encode())
+        for _ in range(40):
+            value = p.eval("document.querySelector('post-composer').shadowRoot.getElementById('title').value")
+            if value == "From the app":
+                break
+            time.sleep(0.1)
+        assert value == "From the app"
+        s.close()
+    finally:
+        live.close()
+    assert browser_mod.live_path(live.key) is None  # gone with the wait
+    assert out["title"] == "Invented Forum"
+
+
+def test_serve_relays_the_live_view_to_the_app_and_nothing_else(real, site, home, monkeypatch):
+    import json as json_mod
+
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from ombro.serve.app import build_app
+
+    t, ctx, b = real
+    t["browser.open"].handler({"url": site.url + "components"}, ctx)
+    live = browser_mod.LiveView(b.pages["researcher"])
+    # serve's own connection to the live view's socket is local: the tests' network block doesn't apply
+    monkeypatch.setattr(socket.socket, "connect", _connect)
+    app = TestClient(build_app("t0ken", False), base_url="http://127.0.0.1")
+    try:
+        assert browser_mod.live_path(live.key)
+        with app.websocket_connect(f"ws://127.0.0.1/live/{live.key}", subprotocols=["ombro", "t0ken"]) as ws:
+            frame = json_mod.loads(ws.receive_text())
+            assert frame["type"] == "frame" and frame["width"] > 0
+            ws.send_text(json_mod.dumps({"type": "text", "text": "x"}))  # reaches the page without error
+        from starlette.testclient import WebSocketDenialResponse
+
+        with pytest.raises((WebSocketDisconnect, WebSocketDenialResponse)):  # a key no needs_you step named
+            with app.websocket_connect("ws://127.0.0.1/live/ombro-live-nothere", subprotocols=["ombro", "t0ken"]) as ws:
+                ws.receive_text()
+        with pytest.raises((WebSocketDisconnect, WebSocketDenialResponse)):  # without the token
+            with app.websocket_connect(f"ws://127.0.0.1/live/{live.key}", subprotocols=["ombro", "wrong"]) as ws:
+                ws.receive_text()
+    finally:
+        live.close()
+
+
+def test_signing_in_through_the_live_view_keeps_the_sign_in_or_nothing(lasting, home, site, monkeypatch):
+    real_browser = browser_mod.Browser
+    monkeypatch.setattr(
+        browser_mod, "Browser", lambda cfg, **kw: real_browser({**site.settings, **cfg}, resolver=resolver, **kw)
+    )
+    opened = lasting.start(home, site.url + "whoami", window=False)  # the site sets its session as you sign in
+    assert opened["site"] == "shop.test" and browser_mod.live_path(opened["live"])
+    assert lasting.finish("shop.test") == {"site": "shop.test", "signed_in": True}
+    assert [c["value"] for c in lasting.cookies_for(home, ["shop.test"])] == ["refreshed"]
+    assert [r["site"] for r in lasting.sites(home)] == ["shop.test"]
+    from ombro.settings import load_preferences
+
+    assert load_preferences(home).allowed_sites == ["shop.test"]  # signing in to it allows it
+    assert browser_mod.live_path(opened["live"]) is None  # the page is gone with the sign-in
+    again = lasting.start(home, site.url + "whoami", window=False)
+    assert lasting.finish("shop.test", keep=False) == {"site": "shop.test", "signed_in": False}
+    assert browser_mod.live_path(again["live"]) is None
+    with pytest.raises(lasting.SignedInError, match="no sign-in is open"):
+        lasting.finish("shop.test")

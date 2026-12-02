@@ -584,6 +584,7 @@ class BriefPurpose(Purpose):
         out.append(
             ("Shared folders (outside a job, only folders the user has shared can be reached)", self.folders_context())
         )
+        out.append(("Signed-in sites (Ombro's own browser, signed in to by the user)", self.signed_in_context()))
         out.append(
             (
                 "Skills in the library (the user's methods; a role follows one its skills line names)",
@@ -666,8 +667,28 @@ class BriefPurpose(Purpose):
         )
         return "\n".join(lines)
 
+    def signed_in_context(self) -> str:
+        from ombro import signedin
+
+        known = signedin.sites_here(self.home)
+        lines = [f"- {s}" for s in known] or ["- none yet"]
+        lines.append(
+            "A job's browser is signed in to no site unless its spec lists it in `signed_in`: list each "
+            "signed-in site above the task needs to use as the user (to post on a forum, say), and no "
+            "other. If the task needs a site that isn't signed in yet, tell the user to sign in to it first "
+            "with `ombro sites add <site>` (or Settings › Browser Use), then list it. Ombro never signs in "
+            "itself. On such a site the job gets everything ready, and the step that's the user's (the "
+            "final press that posts or pays) is theirs to make, unless their web mode lets Ombro do it."
+        )
+        return "\n".join(lines)
+
     def tool(self) -> dict:
         props: dict[str, Any] = {
+            "signed_in": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": 'Signed-in sites the job may use as the user, e.g. ["example.com"]. Optional.',
+            },
             "name": {"type": "string", "description": "Short lower-case file name for the spec."},
             "crews": {
                 "type": "array",
@@ -756,6 +777,20 @@ class BriefPurpose(Purpose):
         wanted, new = self._folders(args.get("folders"))
         if wanted:
             meta["folders"] = wanted
+        if args.get("signed_in"):
+            from ombro import signedin
+            from ombro.settings import allowed_sites
+
+            sites = allowed_sites(args.get("signed_in"))
+            known = set(signedin.sites_here(self.home))
+            missing = [s for s in sites if s not in known]
+            if missing:
+                raise ProposalError(
+                    f"{', '.join(missing)} isn't signed in: ask the user to sign in first "
+                    f"(`ombro sites add {missing[0]}`), or leave it out of signed_in"
+                )
+            if sites:
+                meta["signed_in"] = sites
         if args.get("outward_preset") or args.get("outward_allow") or args.get("outward_stage"):
             from ombro import outward
 

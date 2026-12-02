@@ -7,7 +7,7 @@ import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
 import type { Screen } from "../store/store";
 import { useStore } from "../store/store";
-import { whenVisible } from "../platform";
+import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { ReplyAvatar } from "./Avatar";
 import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
@@ -112,6 +112,8 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
       );
     case "again":
       return <AgainOffer text={line.text} offers={line.offers} />;
+    case "needs":
+      return <NeedsYou line={line} />;
     case "consult":
       return <Consulting id={line.id} who={line.who} why={line.why} status={line.status} />;
     case "crew":
@@ -301,4 +303,28 @@ function Delivered({ jobId }: { jobId: string }) {
       <ArrowRight className="arrow" size={22} aria-hidden />
     </div>
   );
+}
+
+/** Ombro needs you in the browser: the way there, under its words. The page here (Ombro on a
+ * server), or its window on this Mac; neither where the app can't reach it (Linux: switch yourself). */
+function NeedsYou({ line }: { line: Extract<Line, { kind: "needs" }> }) {
+  const remote = useStore((s) => s.remote);
+  if (line.done) return <div className="line note done">Done: Ombro has carried on.</div>;
+  if (line.live)
+    return (
+      <div className="line note">
+        <button className="primary" onClick={() => useStore.setState({ live: { key: line.live, text: line.text } })}>
+          Open the page
+        </button>
+      </div>
+    );
+  if (isMac && !remote && line.pid)
+    return (
+      <div className="line note">
+        <button className="primary" onClick={() => void bringForward(line.pid)}>
+          Switch to {line.browser || "the browser"}
+        </button>
+      </div>
+    );
+  return null;
 }

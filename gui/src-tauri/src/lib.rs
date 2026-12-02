@@ -7,6 +7,7 @@ mod command;
 mod connection;
 #[cfg(target_os = "macos")]
 mod menu;
+mod front;
 mod notify;
 mod opening;
 mod saved;
@@ -143,6 +144,36 @@ fn connection_state(app: tauri::AppHandle, serve: tauri::State<'_, Serve>) -> co
     connection::state(conn.as_ref(), saved.as_ref().and_then(|s| s.previous.as_ref()), started.is_some())
 }
 
+/// The bundled command, run here, where the user's own browser is: its output, or its error.
+async fn ombro_here(app: &tauri::AppHandle, args: Vec<String>) -> Result<String, String> {
+    let out = app
+        .shell()
+        .sidecar("ombro-serve")
+        .map_err(|e| e.to_string())?
+        .args(args)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// The browsers on this computer whose sign-ins can be brought over (JSON list of names).
+#[tauri::command]
+async fn bring_over_browsers(app: tauri::AppHandle) -> Result<String, String> {
+    ombro_here(&app, vec!["sites".into(), "browsers".into()]).await
+}
+
+/// One site's sign-in from the user's own browser on this computer ({"site", "cookies"}), for the
+/// web view to send to Ombro, here or on a server. macOS asks the user before the browser's key is read.
+#[tauri::command]
+async fn bring_over(app: tauri::AppHandle, site: String, from: String) -> Result<String, String> {
+    ombro_here(&app, vec!["sites".into(), "bring-over".into(), site, "--from".into(), from]).await
+}
+
 #[tauri::command]
 fn device_name() -> String {
     connection::device_name()
@@ -255,7 +286,11 @@ pub(crate) fn relaunch(app: &tauri::AppHandle) -> Result<(), String> {
         use std::process::{Command, Stdio};
 
         // Up to 15 seconds for this copy to finish quitting (the window state is saved on the way).
-        const SCRIPT: &str = "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done; exec /usr/bin/open \"$2\"";
+        // Then a moment for Launch Services to let go of it: opened at once, it can hand the open to
+        // the copy that's going, and nothing comes back. If it still hasn't started, once more.
+        const SCRIPT: &str = "i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done; \
+            sleep 1; /usr/bin/open \"$2\"; sleep 5; \
+            /usr/bin/pgrep -qf \"$2/Contents/MacOS/ombro-gui\" || /usr/bin/open \"$2\"";
         let started = Command::new("/bin/sh")
             .arg("-c")
             .arg(SCRIPT)
@@ -400,11 +435,14 @@ pub fn run() {
             handshake,
             tray::set_tray,
             notify::notify,
+            front::bring_forward,
             opening::open_file,
             saved::save_download,
             saved::read_saved,
             connection_state,
             device_name,
+            bring_over_browsers,
+            bring_over,
             use_this_computer,
             use_kept,
             pair_over_ssh,

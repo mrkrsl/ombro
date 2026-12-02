@@ -96,6 +96,13 @@ class ToolContext:
     # in chat, how the user is asked when a check is hit: ask(what, lines) -> their yes. None in a job.
     carry: Any = None
     ask: Callable[[str, list[str]], bool] | None = None
+    # Ombro says something to the user now, in its own voice (chat). None in a job: a job's steps
+    # reach the user through its journal (record) and the app's notifications.
+    tell: Callable[[str], None] | None = None
+    # The app is told Ombro needs the user in the browser, or no longer does (ombro.ui.NeedsYou's fields).
+    needs: Callable[[dict], None] | None = None
+    # Time spent waiting for the user (seconds), which isn't work: the job's or chat's clock is moved on.
+    paused: Callable[[float], None] | None = None
 
     def record(self, action: str, note: str, **fields: Any) -> None:
         if self.event is not None:

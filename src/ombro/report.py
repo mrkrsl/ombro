@@ -73,7 +73,7 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
     skill_events: list[dict[str, Any]] = []
     skill_reads: list[dict[str, Any]] = []
     circle_events: list[dict[str, Any]] = []
-    browsed: dict[str, list[dict[str, Any]]] = {"opened": [], "typed": [], "held": []}
+    browsed: dict[str, list[dict[str, Any]]] = {"opened": [], "typed": [], "held": [], "pressed": [], "you": []}
     for ev in events:
         action = ev.get("action")
         if action == "spec_roles":
@@ -137,8 +137,10 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
         elif action == "tool_error" and ev.get("not_shared"):
             if ev["not_shared"] not in not_shared:
                 not_shared.append(ev["not_shared"])
-        elif action == "browser" and ev.get("kind") in ("opened", "typed"):
+        elif action == "browser" and ev.get("kind") in ("opened", "typed", "pressed"):
             browsed[ev["kind"]].append(ev)
+        elif action in ("user_done", "user_away"):
+            browsed["you"].append(ev)
         elif action == "carry_held":
             browsed["held"].append(ev)
     if failure:
@@ -232,6 +234,8 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
         "set_aside": set_aside,
         "tainted_staged": tainted,
         "browser": browsed,
+        "signed_in": list(meta.get("signed_in") or []),
+        "signed_in_left_out": list(meta.get("signed_in_left_out") or []),
         "workspace": str(workspace),
     }
 
@@ -647,7 +651,7 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         if f.get("set_aside"):
             out += ["Kept rather than deleted or lost, in For deletion/ and Archive/ (only you empty them):", ""]
             out += [f"- {x}" for x in f["set_aside"]] + [""]
-    if any((f.get("browser") or {}).values()):
+    if any((f.get("browser") or {}).values()) or f.get("signed_in") or f.get("signed_in_left_out"):
         out += ["## Browser", "", *browser_lines(f), ""]
     if f.get("material_flags") or f.get("tainted_staged"):
         out += ["## Material", "", *material_lines(f), ""]
@@ -801,6 +805,30 @@ def browser_lines(f: dict[str, Any], n: int = 40) -> list[str]:
     def who(ev: dict[str, Any]) -> str:
         return f" ({ev['role']})" if ev.get("role") and ev["role"] != "lead" else ""
 
+    if f.get("signed_in"):
+        out.append("Signed in as you, in Ombro's browser: " + ", ".join(f["signed_in"]) + ".")
+        out.append("")
+    for why in f.get("signed_in_left_out") or []:
+        out.append(f"Not signed in: {why}.")
+    if f.get("signed_in_left_out"):
+        out.append("")
+    if b.get("pressed"):
+        out.append(f"Pressed ({len(b['pressed'])}):")
+        out += [
+            f'- "{_line(ev.get("label") or "", 60)}" on {ev.get("site") or "?"}'
+            + (" (signed in as you)" if ev.get("signed_in") else "")
+            + who(ev)
+            for ev in b["pressed"][:n]
+        ]
+        out.append("")
+    if b.get("you"):
+        out.append("You stepped in:")
+        out += [
+            f"- {_line(ev.get('kind') or ev.get('note') or '', 120)}: "
+            + ("done" if ev.get("action") == "user_done" else "no answer, so it was left")
+            for ev in b["you"][:n]
+        ]
+        out.append("")
     if b.get("held"):
         out.append(f"Held back, because the job had read private material ({len(b['held'])}):")
         out += [f"- {_line(ev.get('note', ''), 300)}{who(ev)}" for ev in b["held"][:n]]

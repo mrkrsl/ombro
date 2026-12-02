@@ -1,8 +1,10 @@
-"""A headless browser for roles: pages that need JavaScript, and simple interaction.
+"""A browser for roles: pages that need JavaScript, and simple interaction.
 
 Ombro drives a Chromium-family browser already on the machine (Chrome, Chromium, Edge, Brave,
-Vivaldi, Helium, or another chosen in Settings › Setup), headless, over the
-Chrome DevTools Protocol (CDP). Nothing is bundled. Locally the browser is started with a
+Vivaldi, Helium, or another chosen in Settings › Setup) over the Chrome DevTools Protocol (CDP).
+On a desktop it is a real window the user can watch and step into, never hidden: on macOS it is
+sent behind the user's windows when it starts, on Linux it is an ordinary (Wayland) window. On a
+server, in a container, in CI and wherever there is no screen, it is headless (see window_mode). Nothing is bundled. Locally the browser is started with a
 pipe (`--remote-debugging-pipe`), so it ends when Ombro does, even if the job is killed; a
 browser elsewhere (a container next to Ombro's) is reached by its address over a websocket.
 
@@ -53,6 +55,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -85,8 +88,9 @@ CANDIDATES = (
     "chrome-headless-shell",
     "headless_shell",
 )
+HEADLESS = "--headless"
 FLAGS = (
-    "--headless",
+    HEADLESS,
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
@@ -104,6 +108,16 @@ FLAGS = (
     "--remote-allow-origins=",
     "--disable-blink-features=AutomationControlled",  # navigator.webdriver is false, as in a person's browser
 )
+# A real window keeps working while it is behind the user's other windows: without these, the
+# browser treats a covered window as hidden and pauses its pages' timers and animation frames.
+KEEP_RUNNING = (
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
+)
+WINDOWS = ("real", "headless")
+# Set by `ombro serve` running as a service (a server, the Mini, a container): no one sees its screen.
+SERVER_ENV = "OMBRO_SERVING"
 # The screen a page sees: larger than the window, as on a laptop (headless reports 800x600, smaller
 # than its own window, which no person's screen is).
 SCREEN = (1512, 982)
@@ -117,6 +131,8 @@ TEXT_DEFAULT = 12_000
 TEXT_MAX = 18_000
 ELEMENTS_MAX = 120
 TYPE_MAX = 200  # characters typed into a field, unless fetch_max_query says otherwise
+HANDED_FOR = 600.0  # seconds after the user's own final press on a page in which Ombro won't press one there
+TYPE_LONG = 20_000  # on an allowed site in Permissive, and anywhere in Unrestricted (a post, a message)
 PAGES_MAX = 4  # pages (tabs) open at once in a job: one per role, the oldest closed first
 
 PAGE_NOTE = (
@@ -125,7 +141,7 @@ PAGE_NOTE = (
 )
 REFUSED_FIELD = (
     "Ombro never fills in passwords, card or bank details or one-time codes: that stays with the user. "
-    "Say in did_not_do what the form needs."
+    "Use browser.hand_over to have them fill it in themselves, or say in did_not_do what the form needs."
 )
 # A form waits for the user's approval when it commits them to something (by what its button or
 # its address says) or carries their details; any other form is sent in the job (see form_check).
@@ -201,6 +217,51 @@ def find_browser(settings: dict[str, Any] | None = None) -> dict[str, str] | Non
     return None
 
 
+def window_mode(settings: dict[str, Any] | None = None) -> str:
+    """ "real" (a window on this desktop) or "headless". `providers: browser: window:` or
+    $OMBRO_BROWSER_WINDOW decide when set; otherwise a real window where someone can see it: on a
+    Mac, or on Linux with a desktop session, and not when serving others or driving a browser elsewhere."""
+    cfg = settings or {}
+    for chosen in (cfg.get("window"), os.environ.get("OMBRO_BROWSER_WINDOW")):
+        if chosen in WINDOWS:
+            return str(chosen)
+    if cfg.get("endpoint") or os.environ.get("OMBRO_BROWSER_ENDPOINT") or os.environ.get(SERVER_ENV):
+        return "headless"
+    if sys.platform == "darwin":
+        return "real"
+    if sys.platform.startswith("linux") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return "real"
+    return "headless"
+
+
+def _front_app() -> str | None:
+    """macOS: the bundle id of the app in front, so it can be put back in front after the browser
+    starts (a new app always comes forward on macOS). None elsewhere, or when it can't be told."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=3).stdout.strip()
+        out = subprocess.run(
+            ["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True, timeout=3
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r'"([^"]+)"', out)
+    return m.group(1) if m else None
+
+
+def _to_front(bundle: str | None) -> None:
+    """Put the app that was in front back in front, so the browser's window sits behind it.
+    Never a browser of the user's own: activating it by bundle id could pick Ombro's instead."""
+    if not bundle or any(w in bundle.lower() for w in ("chrome", "chromium", "brave", "edge", "vivaldi", "helium")):
+        return
+    try:
+        subprocess.run(["open", "-g", "-b", bundle], capture_output=True, timeout=5)
+        subprocess.run(["open", "-b", bundle], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def installed() -> list[dict[str, str]]:
     """Every browser found on this machine, for the choice in Settings › Setup: name and path."""
     out, seen = [], set()
@@ -240,7 +301,7 @@ def check_other(path: str, timeout: float = START_TIMEOUT) -> str:
         raise BrowserError(f"{path!r} isn't a full path; give one like /Applications/Helium.app")
     if not (os.path.isfile(found) and os.access(found, os.X_OK)):
         raise BrowserError(f"there's no program at {found}")
-    b = Browser({"path": found})
+    b = Browser({"path": found, "window": "headless"})
     try:
         version = b._start(timeout).send("Browser.getVersion", timeout=timeout)
     except BrowserError as e:
@@ -499,8 +560,44 @@ def _close_all() -> None:
         b.close()
 
 
+class WebRules:
+    """How much Ombro does in the browser by itself (ombro.settings.WEB_MODES), and the user's
+    allowed sites. Kept in preferences; a site the user allows in chat is added there at once.
+    A browser made without them (an approval's, the tests') keeps Ombro's cautious rules."""
+
+    def __init__(self, mode: str = "cautious", sites: list[str] | None = None, home: Any = None):
+        self.mode = mode
+        self.sites = list(sites or [])
+        self.home = home
+
+    @classmethod
+    def of(cls, home: Any) -> "WebRules":
+        from ombro.settings import load_preferences
+
+        prefs = load_preferences(home)
+        return cls(prefs.web_mode, prefs.allowed_sites, home)
+
+    def allowed(self, site: str) -> bool:
+        return self.mode == "unrestricted" or (self.mode == "permissive" and site in self.sites)
+
+    def allow(self, site: str) -> None:
+        """The user said yes to `site` (in chat): it joins the allowed sites, for later jobs too."""
+        if site and site not in self.sites:
+            self.sites.append(site)
+            if self.home is not None:
+                from ombro.settings import load_preferences, set_preference
+
+                kept = load_preferences(self.home).allowed_sites
+                set_preference(self.home, "allowed_sites", kept + [s for s in [site] if s not in kept])
+
+    def cap(self, site: str, ctx: ToolContext) -> int:
+        """Characters that may be typed into one field on `site`."""
+        return TYPE_LONG if self.allowed(site) else min(TYPE_MAX, _query_cap(ctx))
+
+
 class Browser:
-    """One browser for a job (or an approval), with a new, empty profile, started on first use."""
+    """One browser for a job (or an approval), with a new, empty profile, started on first use:
+    a real window on a desktop, headless elsewhere (window_mode)."""
 
     def __init__(
         self,
@@ -509,10 +606,19 @@ class Browser:
         resolver: Any = None,
         profiles: Path | None = None,
         dial: Any = None,
+        web: WebRules | None = None,
+        home: Any = None,
+        signed_in: list[str] | None = None,
     ):
         from ombro.providers.addresses import system_resolver
 
         self.settings = dict(settings or {})
+        self.web = web or WebRules()
+        # Signed-in sites this browser is given (ombro.signedin): their cookies are copied in from
+        # Ombro's lasting profile when it starts, and back when it closes. Only these, never the rest.
+        self.home = home
+        self.signed_in = [s for s in (signed_in or []) if s]
+        self._refreshed: list[dict] = []
         # Where each new profile is made: under Ombro's visible folder (~/Ombro/.browser), not /tmp,
         # which a snap browser (Ubuntu's chromium) has its own copy of and can't see.
         self.profiles = profiles
@@ -525,12 +631,26 @@ class Browser:
         self.pages: dict[str, Page] = {}
         self.version: dict[str, Any] = {}  # Browser.getVersion
         self.identity: dict[str, Any] = {}  # Network.setUserAgentOverride's params: see _identity
+        self.window = window_mode(self.settings)
+        self._front: str | None = None  # macOS: the app in front when the browser started
+        self._spare: str | None = None  # a real window's first tab, used for the first page
+        self.user_quit = False  # the user quit the window: it isn't opened again (see _start)
+        self.handed: dict[str, float] = {}  # pages the user finished a step on (hand_over), and when
+        found = find_browser(self.settings) or {}
+        # What the user calls it, when Ombro asks them to switch to it: "Helium", "Google Chrome".
+        self.name = _name(found["path"]) if "path" in found else "the browser"
         self._start_lock = threading.Lock()
 
     def _start(self, timeout: float) -> Cdp:
         with self._start_lock:
             if self.cdp is not None and not self.cdp.closed:
                 return self.cdp
+            if self.cdp is not None and self.window == "real":
+                # The window went without Ombro closing it: the user quit it. That means stop, not start
+                # another: nothing reopens it until they ask again (a new job, or their next message in chat).
+                self.user_quit = True
+            if self.user_quit:
+                raise BrowserError(QUIT_NOTE)
             found = find_browser(self.settings)
             if not found:
                 raise BrowserUnavailable(
@@ -551,10 +671,13 @@ class Browser:
             else:
                 self.proxy = Proxy(self.resolver, dial_to=self.dial)
                 if self.profiles is not None:
-                    self.profiles.mkdir(parents=True, exist_ok=True)
+                    private_dir(self.profiles)
                 self.profile = tempfile.mkdtemp(prefix="ombro-browser-", dir=self.profiles)
+                flags = FLAGS if self.window == "headless" else (*(f for f in FLAGS if f != HEADLESS), *KEEP_RUNNING)
+                if self.window == "real":
+                    self._front = _front_app()
                 args = [
-                    *FLAGS,
+                    *flags,
                     f"--user-data-dir={self.profile}",
                     "--remote-debugging-pipe",
                     f"--proxy-server={self.proxy.address}",
@@ -567,26 +690,76 @@ class Browser:
             _open.add(self)
             try:
                 self.version = self.cdp.send("Browser.getVersion", timeout=min(timeout, START_TIMEOUT))
-                # A context of its own, like a private window: nothing shared with other jobs on the same browser.
-                # Everything it fetches goes through the proxy, which looks each name up once and connects to
-                # the address it checked: Chrome never resolves a name itself.
-                self.context = self.cdp.send(
-                    "Target.createBrowserContext",
-                    {
-                        "disposeOnDetach": True,
-                        "proxyServer": self.proxy.address,
-                        "proxyBypassList": "<-loopback>",
-                    },
-                )["browserContextId"]
-                self.cdp.send("Browser.setDownloadBehavior", {"behavior": "deny", "browserContextId": self.context})
+                if self.window == "real" and self.profile:
+                    # A real window on this machine: the profile is the job's own, new and removed at the
+                    # end, so its window is the job's too. The window the browser opened with becomes the
+                    # first page, so only one window ever appears. The proxy is the whole browser's
+                    # (--proxy-server), so the pages' requests are checked as in a context of their own.
+                    self.cdp.send("Browser.setDownloadBehavior", {"behavior": "deny"})
+                    self._spare = next(
+                        (
+                            t["targetId"]
+                            for t in self.cdp.send("Target.getTargets").get("targetInfos", [])
+                            if t.get("type") == "page"
+                        ),
+                        None,
+                    )
+                else:
+                    # A context of its own, like a private window: nothing shared with other jobs on the same
+                    # browser. Everything it fetches goes through the proxy, which looks each name up once and
+                    # connects to the address it checked: Chrome never resolves a name itself.
+                    self.context = self.cdp.send(
+                        "Target.createBrowserContext",
+                        {
+                            "disposeOnDetach": True,
+                            "proxyServer": self.proxy.address,
+                            "proxyBypassList": "<-loopback>",
+                        },
+                    )["browserContextId"]
+                    self.cdp.send("Browser.setDownloadBehavior", {"behavior": "deny", "browserContextId": self.context})
+                if self.signed_in and self.home is not None:
+                    self._sign_in()
                 try:  # pages show the browser as it is if this fails, but it is still used
-                    self.identity = _identity(self.cdp, self.context, self.version, min(timeout, START_TIMEOUT))
+                    self.identity = (
+                        {}
+                        if self.context is None
+                        else _identity(self.cdp, self.context, self.version, min(timeout, START_TIMEOUT))
+                    )
                 except BrowserError:
                     self.identity = {}
             except BrowserError as e:
                 self.close()
                 raise BrowserUnavailable(f"the browser started but did not answer: {e}") from None
             return self.cdp
+
+    def _sign_in(self) -> None:
+        """Copy the named signed-in sites' cookies from Ombro's lasting profile into this browser."""
+        from ombro import signedin
+
+        try:
+            cookies = signedin.cookies_for(self.home, self.signed_in)
+        except signedin.SignedInError as e:
+            raise BrowserError(f"the signed-in sites could not be loaded: {e}") from None
+        if cookies:
+            where = {"browserContextId": self.context} if self.context else {}
+            self.cdp.send("Storage.setCookies", {"cookies": signedin._settable(cookies), **where})
+
+    def _read_sign_ins(self) -> None:
+        """Before the browser goes: the named sites' cookies as the sites left them, to keep."""
+        if not (self.signed_in and self.home is not None and self.cdp is not None and not self.cdp.closed):
+            return
+        try:
+            where = {"browserContextId": self.context} if self.context else {}
+            self._refreshed = list(self.cdp.send("Storage.getCookies", where, timeout=10).get("cookies") or [])
+        except (BrowserError, OSError):
+            self._refreshed = []
+
+    @property
+    def pid(self) -> int:
+        """The browser's process on this machine (0 for one elsewhere, or not started): the app
+        brings its window forward by it."""
+        proc = getattr(getattr(self.cdp, "t", None), "proc", None)
+        return int(proc.pid) if proc is not None and self.window == "real" else 0
 
     def page(self, key: str, timeout: float = 30.0) -> "Page":
         """The page for `key` (a role), opened on first use."""
@@ -597,26 +770,45 @@ class Browser:
         if len(self.pages) >= PAGES_MAX:
             oldest = next(iter(self.pages))
             self.pages.pop(oldest).close()
+        first = not self.pages
         p = Page(self, cdp)
         self.pages[key] = p
+        if first and self.window == "real" and self.profile:
+            self._settle_window(cdp)
         return p
+
+    def _settle_window(self, cdp: Cdp) -> None:
+        """A real window's first page: put back in front the app that was there, so the browser sits
+        behind the user's windows and never takes them over."""
+        _to_front(self._front)
 
     def close(self) -> None:
         _open.discard(self)
-        for p in list(self.pages.values()):
-            p.close()
+        self._read_sign_ins()
+        local = self.cdp is not None and "endpoint" not in (find_browser(self.settings) or {})
+        if not local:
+            for p in list(self.pages.values()):
+                p.close()
         self.pages.clear()
         if self.cdp is not None:
-            if self.context and not self.cdp.closed:
+            if self.context and not self.cdp.closed and not local:
                 try:
                     self.cdp.send("Target.disposeBrowserContext", {"browserContextId": self.context}, timeout=5)
                 except BrowserError:
                     pass
-            if not self.cdp.closed and "endpoint" not in (find_browser(self.settings) or {}):
+            if local and not self.cdp.closed:
+                # Ask the browser to quit and let it finish before its connection and profile go: cutting
+                # them first can make it stop with an error (and, for a real window, a crash report).
                 try:
-                    self.cdp.send("Browser.close", wait=False)
+                    self.cdp.send("Browser.close", timeout=5)
                 except (BrowserError, OSError):
                     pass
+                proc = getattr(self.cdp.t, "proc", None)
+                if proc is not None:
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        pass
             self.cdp.close()
             self.cdp = None
         if self.proxy is not None:
@@ -625,6 +817,20 @@ class Browser:
         if self.profile:
             shutil.rmtree(self.profile, ignore_errors=True)
             self.profile = None
+        if self._refreshed:
+            from ombro import signedin
+
+            try:
+                signedin.keep_refreshed(self.home, self.signed_in, self._refreshed)
+            except signedin.SignedInError:
+                pass  # the profile is busy (a sign-in window open): it keeps what it had
+            self._refreshed = []
+
+
+QUIT_NOTE = (
+    "the user closed the browser, so it isn't opened again here: carry on without it, and say in "
+    "did_not_do what you couldn't do in it"
+)
 
 
 PRIVATE_WS = [
@@ -735,9 +941,12 @@ class Page:
         self.blocked: list[str] = []  # addresses refused since the last action
         self._hosts: dict[str, str | None] = {}  # host -> refusal (None: allowed)
         self._changed = threading.Condition()
-        self.target = cdp.send("Target.createTarget", {"url": "about:blank", "browserContextId": browser.context})[
-            "targetId"
-        ]
+        self.live: Callable[[dict], None] | None = None  # the live view's frames (LiveView)
+        if browser._spare:  # a real window's own first tab
+            self.target, browser._spare = browser._spare, None
+        else:
+            where = {"browserContextId": browser.context} if browser.context else {}
+            self.target = cdp.send("Target.createTarget", {"url": "about:blank", **where})["targetId"]
         self.session = cdp.send("Target.attachToTarget", {"targetId": self.target, "flatten": True})["sessionId"]
         self._children: set[str] = set()  # sessions of the page's frames and workers in other processes
         cdp.on(self.session, self._event)
@@ -790,6 +999,11 @@ class Page:
             self._attached(params)
         elif session != self.session:
             return  # a frame's or worker's own page events are not the page's
+        elif method == "Page.screencastFrame":
+            watching = self.live
+            if watching is not None:
+                watching(params)
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": params.get("sessionId")}, self.session, wait=False)
         elif method == "Page.javascriptDialogOpening":
             self.cdp.send("Page.handleJavaScriptDialog", {"accept": False}, self.session, wait=False)
         elif method in ("Page.loadEventFired", "Page.frameStartedLoading", "Page.frameNavigated"):
@@ -887,7 +1101,7 @@ class Page:
         return out.get("result", {}).get("value")
 
     def snapshot(self, max_chars: int = TEXT_DEFAULT, elements: bool = True) -> dict[str, Any]:
-        v = self.eval(f"({SNAPSHOT_JS})({int(max_chars)}, {ELEMENTS_MAX if elements else 0})")
+        v = self.eval(f"({_deep(SNAPSHOT_JS)})({int(max_chars)}, {ELEMENTS_MAX if elements else 0})")
         if not isinstance(v, dict):
             raise BrowserError("the page could not be read")
         out: dict[str, Any] = {"url": v.get("url"), "title": v.get("title") or "", "text": v.get("text") or ""}
@@ -902,21 +1116,89 @@ class Page:
         return out
 
     def element(self, ref: str) -> dict[str, Any]:
-        v = self.eval(f"({ELEMENT_JS})({json.dumps(ref)})")
+        v = self.eval(f"({_deep(ELEMENT_JS)})({json.dumps(ref)})")
         if not v:
             raise ToolInputError(f"{ref} is not on the page now; open the page again or read it for current refs")
         return v
 
+    def _mouse(self, x: float, y: float) -> None:
+        """A person's click at a point: the pointer moves there, presses and lets go."""
+        for kind, buttons in (("mouseMoved", 0), ("mousePressed", 1), ("mouseReleased", 0)):
+            self.cdp.send(
+                "Input.dispatchMouseEvent",
+                {
+                    "type": kind,
+                    "x": x,
+                    "y": y,
+                    "button": "left" if kind != "mouseMoved" else "none",
+                    "buttons": buttons,
+                    "clickCount": 0 if kind == "mouseMoved" else 1,
+                },
+                self.session,
+            )
+
+    def _press(self, selector: str) -> None:
+        """Click an element as a person does, where it is on the screen; when something else covers
+        that point (a banner) or it has no size, the element's own click() instead."""
+        at = self.eval(f"({_deep(POINT_JS)})({json.dumps(selector)})")
+        if not at:
+            raise ToolInputError("that element is no longer on the page; read the page again for current refs")
+        if at.get("hit"):
+            self._mouse(at["x"], at["y"])
+        else:
+            self.eval(f"(() => {{ {DEEP_JS} const el = $q({json.dumps(selector)}); if (el) el.click(); }})()")
+
     def click(self, ref: str, timeout: float) -> None:
+        if self.eval(
+            f"(() => {{ {DEEP_JS} const el = $q({json.dumps(_ref_selector(ref))}); return !!el && (el.disabled || el.getAttribute('aria-disabled') === 'true'); }})()"
+        ):
+            raise ToolInputError(
+                f"{ref} is disabled: the page allows it once what it needs is filled in; read the page again"
+            )
         self.blocked = []
         before = (self.loads, self.started)
-        self.eval(f"document.querySelector({json.dumps(_ref_selector(ref))}).click()")
+        self._press(_ref_selector(ref))
         self._wait_load(*before, timeout=timeout, expect=False)
 
     def fill(self, selector: str, value: str) -> None:
-        ok = self.eval(f"({FILL_JS})(document.querySelector({json.dumps(selector)}), {json.dumps(value)})")
+        """Fill a field in. Text goes in as a person types it: click the field, select what's
+        there, and type over it (keystrokes, which every page's editor understands). A list, a
+        tick box or a choice is set directly. If the typed text didn't land, it is set directly."""
+        kind = self.eval(f"({_deep(FIELD_JS)})({json.dumps(selector)})")
+        if kind is None:
+            raise ToolInputError("that field is not on the page")
+        if kind in ("text", "editable"):
+            self._press(selector)
+            self.eval(f"({_deep(SELECT_ALL_JS)})({json.dumps(selector)})")
+            if value:
+                self.cdp.send("Input.insertText", {"text": value}, self.session)
+            else:
+                for kind_ in ("keyDown", "keyUp"):
+                    self.cdp.send(
+                        "Input.dispatchKeyEvent",
+                        {"type": kind_, "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8},
+                        self.session,
+                    )
+            got = self.eval(f"({_deep(VALUE_JS)})({json.dumps(selector)})")
+            if _same_text(got, value):
+                return
+            if kind == "editable":
+                raise ToolInputError("the text could not be typed into that field")
+        ok = self.eval(
+            f"(() => {{ {DEEP_JS} return ({FILL_JS})($q({json.dumps(selector)}), {json.dumps(value)}); }})()"
+        )
         if ok is not True:
             raise ToolInputError(str(ok or "that field could not be filled in"))
+
+    def captcha(self) -> list[str] | None:
+        """The kinds of CAPTCHA showing on the page (["words"] when only its words say so), or None."""
+        try:
+            v = self.eval(f"({_deep(CAPTCHA_JS)})()")
+        except BrowserError:
+            return None
+        if not isinstance(v, dict) or not v.get("challenge"):
+            return None
+        return list(v.get("kinds") or []) or ["words"]
 
     def screenshot(self, timeout: float) -> bytes:
         out = self.cdp.send(
@@ -949,6 +1231,51 @@ def _short(text: str, n: int) -> str:
 # ---------------------------------------------------------------------------
 # What runs in the page
 
+# Pages built from web components (many large sites' are) keep their fields inside shadow roots,
+# which document.querySelector can't see. Every script below finds things with these instead:
+# $q(sel) is the first match in the page or any open shadow root, or, for a path written
+# "host-selector >>> inner-selector", the element inside that host's shadow root; $all(sel) is
+# every match in all of them; $css(el) is a selector $q finds that element by again.
+DEEP_JS = r"""
+  const $roots = (root = document, out = []) => { out.push(root);
+    for (const h of root.querySelectorAll('*')) if (h.shadowRoot) $roots(h.shadowRoot, out); return out; };
+  const $all = sel => $roots().flatMap(r => Array.from(r.querySelectorAll(sel)));
+  const $q = sel => { const parts = String(sel).split(' >>> ');
+    if (parts.length > 1) { let root = document, el = null;
+      for (let i = 0; i < parts.length; i++) { el = root.querySelector(parts[i]); if (!el) return null;
+        if (i < parts.length - 1) { root = el.shadowRoot; if (!root) return null; } }
+      return el; }
+    for (const r of $roots()) { const hit = r.querySelector(sel); if (hit) return hit; } return null; };
+  const $css = e => {
+    const root = e.getRootNode(), one = s => root.querySelectorAll(s).length === 1;
+    const local = e => {
+      if (e.id && one('#' + CSS.escape(e.id))) return '#' + CSS.escape(e.id);
+      const tag = e.tagName.toLowerCase(), name = e.getAttribute('name');
+      if (name) {
+        const s = `${tag}[name="${CSS.escape(name)}"]`, t = (e.getAttribute('type') || '').toLowerCase();
+        if (one(s)) return s;
+        if (t === 'radio' && e.value) return `${s}[value="${CSS.escape(e.value)}"]`;
+      }
+      const parts = [];
+      for (let x = e; x && x.nodeType === 1 && x !== document.documentElement; x = x.parentElement) {
+        if (x.id && one('#' + CSS.escape(x.id))) { parts.unshift('#' + CSS.escape(x.id)); break; }
+        let i = 1; for (let s = x.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === x.tagName) i++;
+        parts.unshift(`${x.tagName.toLowerCase()}:nth-of-type(${i})`);
+      }
+      return parts.join(' > ');
+    };
+    return root instanceof ShadowRoot ? $css(root.host) + ' >>> ' + local(e) : local(e);
+  };
+  const $editable = el => el.isContentEditable || (el.getAttribute('role') || '') === 'textbox';
+"""
+
+
+def _deep(js: str) -> str:
+    """A page script with DEEP_JS's helpers inside it: "(args) => {" + helpers + the rest."""
+    head, rest = js.split("{", 1)
+    return head + "{" + DEEP_JS + rest
+
+
 # Visible text only (innerText leaves out what CSS hides), and the elements a person could use,
 # each given a ref. A field or button in a form says so, and whether pressing it submits.
 SNAPSHOT_JS = r"""
@@ -960,28 +1287,32 @@ SNAPSHOT_JS = r"""
     let t = el.getAttribute('aria-label') || '';
     if (!t && el.labels && el.labels.length) t = (e => { const l = e.labels && e.labels[0]; if (!l) return ''; const c = l.cloneNode(true); c.querySelectorAll('select,input,textarea,button').forEach(x => x.remove()); return c.textContent; })(el);
     if (!t && ['INPUT','TEXTAREA','SELECT'].includes(el.tagName)) t = el.placeholder || el.name || el.id || '';
+    if (!t && $editable(el)) t = el.getAttribute('aria-placeholder') || el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '';
     if (!t) t = el.innerText || el.value || el.title || el.alt || (el.querySelector('img') || {}).alt || '';
     return clean(t).slice(0, 80);
   };
   let n = window.__ombroN || 0, more = 0;
   const elements = [];
-  const all = document.querySelectorAll('a[href], button, input, select, textarea, [role=button], [role=link], [role=tab], [onclick], summary');
+  const all = $all('a[href], button, input, select, textarea, [role=button], [role=link], [role=tab], [onclick], summary, [contenteditable=""], [contenteditable=true], [role=textbox]');
   for (const el of all) {
-    if (el.type === 'hidden' || !seen(el) || el.disabled) continue;
+    if (el.type === 'hidden' || !seen(el)) continue;
     if (elements.length >= maxElements) { more++; continue; }
     if (!el.dataset.ombroRef) el.dataset.ombroRef = 'e' + (++n);
     const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
     const form = el.form || el.closest('form');
     let kind = tag === 'a' || el.getAttribute('role') === 'link' ? 'link' : (tag === 'input' ? (type || 'text') : tag);
+    if ($editable(el) && !['input','textarea'].includes(tag)) kind = 'textbox';
     if (['button','submit','image','reset'].includes(kind) && tag === 'input') kind = 'button';
     const submits = !!form && ((tag === 'button' && (type === '' || type === 'submit')) || (tag === 'input' && ['submit','image'].includes(type)));
     let line = `${el.dataset.ombroRef} ${kind} "${labelOf(el)}"`;
     if (tag === 'a' && el.href) line += ` -> ${el.href.slice(0, 160)}`;
     if (['input','textarea'].includes(tag) && !['button','submit','image','reset','checkbox','radio'].includes(type) && el.value)
       line += ` = "${clean(el.value).slice(0, 60)}"`;
+    if (kind === 'textbox' && clean(el.innerText)) line += ` = "${clean(el.innerText).slice(0, 60)}"`;
     if (type === 'checkbox' || type === 'radio') line += el.checked ? ' (checked)' : ' (not checked)';
     if (tag === 'select') line += ` = "${clean((el.selectedOptions[0] || {}).text)}" of: ` + Array.from(el.options).slice(0, 12).map(o => clean(o.text)).join(' | ');
     if (submits) line += (form.getAttribute('method') || 'get').toLowerCase() === 'get' ? ' [searches: opens a page]' : ' [submits a form]';
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' (disabled until the page allows it)';
     elements.push(line);
   }
   window.__ombroN = n;
@@ -995,25 +1326,9 @@ SNAPSHOT_JS = r"""
 # selectors for it and its form, so a staged submission can find them again on a fresh page.
 ELEMENT_JS = r"""
 (ref) => {
-  const el = document.querySelector(`[data-ombro-ref="${ref}"]`);
+  const el = $q(`[data-ombro-ref="${ref}"]`);
   if (!el) return null;
-  const css = e => {
-    if (e.id && document.querySelectorAll('#' + CSS.escape(e.id)).length === 1) return '#' + CSS.escape(e.id);
-    const tag = e.tagName.toLowerCase(), name = e.getAttribute('name');
-    if (name) {
-      const s = `${tag}[name="${CSS.escape(name)}"]`;
-      const t = (e.getAttribute('type') || '').toLowerCase();
-      if (document.querySelectorAll(s).length === 1) return s;
-      if (t === 'radio' && e.value) return `${s}[value="${CSS.escape(e.value)}"]`;
-    }
-    const parts = [];
-    for (let x = e; x && x.nodeType === 1 && x !== document.documentElement; x = x.parentElement) {
-      if (x.id && document.querySelectorAll('#' + CSS.escape(x.id)).length === 1) { parts.unshift('#' + CSS.escape(x.id)); break; }
-      let i = 1; for (let s = x.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === x.tagName) i++;
-      parts.unshift(`${x.tagName.toLowerCase()}:nth-of-type(${i})`);
-    }
-    return parts.join(' > ');
-  };
+  const css = $css;
   const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
   const form = el.form || el.closest('form');
   const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
@@ -1021,7 +1336,7 @@ ELEMENT_JS = r"""
   const secret = type === 'password' || type === 'file' || /^cc-|one-time-code|password/.test(ac) ||
                  /pass(word)?|card.?num|cvv|cvc|csc|security.?code|iban|sort.?code|account.?num|routing/.test(id);
   const label = String(el.getAttribute('aria-label') || (e => { const l = e.labels && e.labels[0]; if (!l) return ''; const c = l.cloneNode(true); c.querySelectorAll('select,input,textarea,button').forEach(x => x.remove()); return c.textContent; })(el) ||
-                el.innerText || el.value || el.placeholder || el.name || el.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+                el.getAttribute('aria-placeholder') || el.innerText || el.value || el.placeholder || el.name || el.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   // A form that only fetches a page (method GET, as most search boxes are) is reading: where it would lead.
   let leads = null;
   if (form && (form.getAttribute('method') || 'get').toLowerCase() === 'get') {
@@ -1032,7 +1347,8 @@ ELEMENT_JS = r"""
     leads = u.href;
   }
   return {ref, tag, type, label, selector: css(el), form: form ? css(form) : null, href: tag === 'a' ? el.href : null, leads,
-          field: ['input','textarea','select'].includes(tag) && !['button','submit','image','reset'].includes(type),
+          field: (['input','textarea','select'].includes(tag) && !['button','submit','image','reset'].includes(type)) || $editable(el),
+          editable: $editable(el) && !['input','textarea'].includes(tag),
           submits: !!form && ((tag === 'button' && (type === '' || type === 'submit')) || (tag === 'input' && ['submit','image'].includes(type))),
           secret, url: location.href};
 }
@@ -1042,7 +1358,7 @@ ELEMENT_JS = r"""
 # `pending`, by selector), what it's called, its type and value, and where the form sends.
 FORM_JS = r"""
 (buttonSel, pending) => {
-  const button = document.querySelector(buttonSel);
+  const button = $q(buttonSel);
   if (!button) return null;
   const form = button.form || button.closest('form');
   const label = e => String(e.getAttribute('aria-label') || (e => { const l = e.labels && e.labels[0]; if (!l) return ''; const c = l.cloneNode(true); c.querySelectorAll('select,input,textarea,button').forEach(x => x.remove()); return c.textContent; })(e) ||
@@ -1052,7 +1368,7 @@ FORM_JS = r"""
                fields: [], secret: false};
   if (!form) return out;
   const wanted = new Map();
-  for (const [sel, v] of Object.entries(pending || {})) { const e = document.querySelector(sel); if (e) wanted.set(e, v); }
+  for (const [sel, v] of Object.entries(pending || {})) { const e = $q(sel); if (e) wanted.set(e, v); }
   for (const e of form.elements) {
     const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
     if (['button','submit','image','reset','hidden'].includes(type) || tag === 'button' || tag === 'fieldset' || tag === 'output') continue;
@@ -1073,7 +1389,7 @@ FORM_JS = r"""
 # Fields in a button's form that differ from what the page had: selector, label and value.
 FILLED_JS = r"""
 (buttonSel) => {
-  const button = document.querySelector(buttonSel);
+  const button = $q(buttonSel);
   const form = button && (button.form || button.closest('form'));
   if (!form) return [];
   const css = e => e.id && document.querySelectorAll('#' + CSS.escape(e.id)).length === 1 ? '#' + CSS.escape(e.id)
@@ -1091,6 +1407,84 @@ FILLED_JS = r"""
   return out;
 }
 """
+
+# Where to click an element: scrolled into view, the middle of it, and whether a click there would
+# reach it (nothing else on top). Inside a shadow root, the topmost element is looked for there.
+POINT_JS = r"""
+(sel) => {
+  const el = $q(sel);
+  if (!el) return null;
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const r = el.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return {x: 0, y: 0, hit: false};
+  const x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2;
+  let top = document.elementFromPoint(x, y);
+  while (top && top.shadowRoot) { const inner = top.shadowRoot.elementFromPoint(x, y); if (!inner || inner === top) break; top = inner; }
+  const reaches = top && (top === el || el.contains(top) || (top.getRootNode() !== document && el.contains(top.getRootNode().host)) ||
+                          (el.getRootNode() instanceof ShadowRoot && top === el.getRootNode().host) || top.contains(el));
+  return {x, y, hit: !!reaches && x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight};
+}
+"""
+
+# What kind of field: "text" (typed into), "editable" (a page's own editor), or "set" (a list, a
+# tick box, a choice: set directly). null when it isn't on the page.
+FIELD_JS = r"""
+(sel) => {
+  const el = $q(sel);
+  if (!el) return null;
+  const tag = el.tagName, type = (el.getAttribute('type') || 'text').toLowerCase();
+  if (tag === 'TEXTAREA') return 'text';
+  if (tag === 'INPUT') return ['checkbox','radio','range','color','file','date','datetime-local','month','time','week'].includes(type) ? 'set' : 'text';
+  if (tag === 'SELECT') return 'set';
+  return $editable(el) ? 'editable' : 'set';
+}
+"""
+
+# Select what's in a field, so typing replaces it.
+SELECT_ALL_JS = r"""
+(sel) => {
+  const el = $q(sel);
+  if (!el) return false;
+  el.focus();
+  if (el.select) { el.select(); return true; }
+  const range = document.createRange(); range.selectNodeContents(el);
+  const s = (el.getRootNode().getSelection ? el.getRootNode() : window).getSelection(); s.removeAllRanges(); s.addRange(range);
+  return true;
+}
+"""
+
+# What a field holds now.
+VALUE_JS = r"""
+(sel) => { const el = $q(sel); return el ? ('value' in el && !$editable(el) ? el.value : el.innerText) : null; }
+"""
+
+
+def _same_text(got: Any, want: str) -> bool:
+    norm = lambda t: " ".join(str(t or "").split())  # noqa: E731 - editors add their own line breaks
+    return norm(got) == norm(want)
+
+
+# A CAPTCHA or "prove you're human" page: only a person can get past it, and Ombro never tries.
+# A visible challenge frame from one of the services that serve them, or the page's own words.
+# Invisible CAPTCHAs, which many ordinary pages carry, don't count.
+CAPTCHA_JS = r"""
+() => {
+  const kinds = [[/google\.com\/recaptcha|recaptcha\.net/, 'reCAPTCHA'], [/hcaptcha\.com/, 'hCaptcha'],
+                 [/challenges\.cloudflare\.com/, 'Cloudflare'], [/arkoselabs\.com|funcaptcha\.com/, 'Arkose'],
+                 [/captcha-delivery\.com/, 'DataDome'], [/geo\.captcha|awswaf/, 'AWS WAF']];
+  const shown = el => { const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+    return r.width > 20 && r.height > 20 && st.visibility !== 'hidden' && +st.opacity > 0.05 && r.bottom > 0 && r.right > 0 &&
+           !/size=invisible/.test(el.src || ''); };
+  const seen = new Set();
+  for (const f of $all('iframe')) for (const [re, name] of kinds) if (re.test(f.src || '') && shown(f)) seen.add(name);
+  for (const [sel, name] of [['.g-recaptcha', 'reCAPTCHA'], ['.h-captcha', 'hCaptcha'], ['.cf-turnstile, #challenge-form', 'Cloudflare']])
+    if ($all(sel).some(shown)) seen.add(name);
+  const words = /prove your humanity|verify (that )?you are (a )?human|are you a robot|not a robot|just a moment\.\.\.|attention required|unusual traffic/i;
+  const said = words.test(document.title) || words.test(((document.body && document.body.innerText) || '').slice(0, 800));
+  return {challenge: seen.size > 0 || said, kinds: [...seen]};
+}
+"""
+
 
 FILL_JS = r"""
 (el, v) => {
@@ -1122,32 +1516,39 @@ FILL_JS = r"""
 
 
 def form_check(p: "Page", button_selector: str, pending: dict[str, str] | None, cap: int) -> list[str]:
+    """form_reasons, as words."""
+    return [text for _, text in form_reasons(p, button_selector, pending, cap)]
+
+
+def form_reasons(p: "Page", button_selector: str, pending: dict[str, str] | None, cap: int) -> list[tuple[str, str]]:
     """Why sending this form needs the user's approval, or [] when it can be sent in the job.
     It needs approval when it commits them to something (its button or address says buy, pay, order,
     book, subscribe, sign up, send, post, delete...) or carries their details: a field for a name,
     email, phone, address, postcode, birth date or a message, a value that looks like an email
     address or phone number, or more than `cap` characters typed in all."""
-    f = p.eval(f"({FORM_JS})({json.dumps(button_selector)}, {json.dumps(pending or {})})")
+    f = p.eval(f"({_deep(FORM_JS)})({json.dumps(button_selector)}, {json.dumps(pending or {})})")
     if not f:
         raise ToolInputError("that button is no longer on the page")
-    why = []
+    # Each reason with its kind: "commit" (the final press), "secret" (a sign-in or payment form),
+    # "details" (the user's details) or "long" (more typed than is sent without asking).
+    why: list[tuple[str, str]] = []
     if COMMIT_WORDS.search(f.get("button") or ""):
-        why.append(f'its button says "{f["button"]}"')
+        why.append(("commit", f'its button says "{f["button"]}"'))
     if COMMIT_PATHS.search(urlsplit(f.get("action") or "").path):
-        why.append("it goes to an address for ordering, signing up or sending")
+        why.append(("commit", "it goes to an address for ordering, signing up or sending"))
     if f.get("secret"):
-        why.append("it is a sign-in or payment form")
+        why.append(("secret", "it is a sign-in or payment form"))
     typed = 0
     for x in f.get("fields") or []:
         name = x.get("label") or x.get("type")
         if x.get("type") in ("email", "tel", "textarea") or PERSONAL.search(x.get("id") or ""):
-            why.append(f'"{name}" is for the user\'s details')
+            why.append(("details", f'"{name}" is for the user\'s details'))
         elif LOOKS_PERSONAL.search(x.get("value") or ""):
-            why.append(f'"{name}" holds what looks like an email address or phone number')
+            why.append(("details", f'"{name}" holds what looks like an email address or phone number'))
         if not x.get("choice"):
             typed += len(x.get("value") or "")
     if typed > cap:
-        why.append(f"it carries {typed} characters typed in, over the {cap} sent without asking")
+        why.append(("long", f"it carries {typed} characters typed in, over the {cap} sent without asking"))
     return why
 
 
@@ -1190,16 +1591,233 @@ def _carry_typing(ctx: ToolContext, where: str, text: str, what: str, items: lis
     return not why or ask_or_hold(ctx, what, items, why, site=where, typed=text)
 
 
-def _page_result(page: Page, max_chars: int, what: str = "") -> dict[str, Any]:
+WAIT_POLL = 2.0  # seconds between looks at the page while the user is needed
+WAIT_DEFAULT = 1800.0  # limits.md browser_wait, when a context has no limits
+
+
+def can_wait(browser: "Browser") -> bool:
+    """Whether the user can reach the page to do what Ombro needs: a window on their desktop, or, for
+    a browser without one on a server, the live view in the app (LiveView)."""
+    return browser.window == "real" or bool(os.environ.get(SERVER_ENV))
+
+
+def wait_for_user(page: Page, ctx: ToolContext, ask: str, done: Callable[[], bool], kind: str) -> str:
+    """Tell the user what Ombro needs them to do in the browser, in its own voice (in chat, said now;
+    in a job, a step the app shows and notifies), then watch the page until `done()` says it's done.
+    `ask` says what ("I need you to press Post on example.com."); where it is follows: their browser's
+    window on a desktop, or the page in the app (the live view) on a server.
+    Returns "done", "timeout" (limits.md browser_wait passed), "stopped" (the job is stopping) or
+    "gone" (the page was closed). The time waited isn't work: the job's clock is moved on by it."""
+    live = None
+    if page.browser.window == "real":
+        message = f"{ask} It's open in {page.browser.name}: switch to it, and I'll carry on when it's done."
+    else:
+        live = LiveView(page)
+        message = f"{ask} Open the page in the Ombro app, and I'll carry on when it's done."
+    try:
+        return _wait(page, ctx, message, done, kind, live)
+    finally:
+        if live is not None:
+            live.close()
+
+
+def _wait(page: Page, ctx: ToolContext, message: str, done: Callable[[], bool], kind: str, live: Any) -> str:
+    limit = float(getattr(ctx.limits, "browser_wait", None) or WAIT_DEFAULT)
+    url = ""
+    try:
+        url = str(page.eval("location.href") or "")
+    except BrowserError:
+        pass
+    who = {"browser": page.browser.name, "pid": page.browser.pid, **({"live": live.key} if live else {})}
+    ctx.record("needs_you", message, kind=kind, url=url, site=site_of(url), wait=limit, **who)
+    if ctx.tell is not None:
+        ctx.tell(message)
+    if ctx.needs is not None:
+        ctx.needs({"text": message, **who})
+    try:
+        return _watch(page, ctx, done, kind, limit)
+    finally:
+        if ctx.needs is not None:
+            ctx.needs({"text": message, **who, "done": True})
+
+
+def _watch(page: Page, ctx: ToolContext, done: Callable[[], bool], kind: str, limit: float) -> str:
+    start = last = time.monotonic()
+    while True:
+        time.sleep(WAIT_POLL)
+        now = time.monotonic()
+        if ctx.paused is not None:
+            ctx.paused(now - last)
+        last = now
+        if ctx.cancelled and ctx.cancelled():
+            return "stopped"
+        if page.closed or page.cdp.closed:
+            return "gone"
+        try:
+            if done():
+                ctx.record("user_done", f"you finished it: {kind}", kind=kind, waited=round(now - start))
+                return "done"
+        except BrowserError as e:  # the page is between addresses, or was closed
+            if "target" in str(e).lower() or "session" in str(e).lower():
+                return "gone"
+        if now - start >= limit:
+            ctx.record("user_away", f"no answer after {_minutes(limit)}: {kind}", kind=kind)
+            return "timeout"
+
+
+def _minutes(seconds: float) -> str:
+    m = max(1, round(seconds / 60))
+    return f"{m} minute{'s' if m != 1 else ''}"
+
+
+SIGNIN_JS = r"""
+() => {
+  const shown = el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const password = $all('input[type=password]').some(shown);
+  const path = /\/(log-?in|sign-?in|signin|auth|account\/login|sessions?\/new)(\/|$|\?)/i.test(location.pathname);
+  // A password field alone isn't a sign-in (a checkout, a settings page): the page must say so too.
+  const says = /\b(sign ?in|log ?in)\b/i.test(document.title + ' ' + ((document.body && document.body.innerText) || '').slice(0, 2000));
+  return path || (password && says);
+}
+"""
+
+
+def _signed_out(page: Page) -> bool:
+    """Whether the page is asking to sign in: a sign-in address, or a password field on a page that
+    says sign in or log in."""
+    try:
+        return bool(page.eval(f"({_deep(SIGNIN_JS)})()"))
+    except BrowserError:
+        return False
+
+
+# A site's front page, signed out: it offers to sign in near its top ("Log in", "Sign in"), as
+# few pages do for someone signed in. Or it is a sign-in page itself (SIGNIN_JS).
+FRONT_SIGNED_OUT_JS = r"""
+() => {
+  const shown = el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.top < 300; };
+  return $all('a, button, [role=button], [role=link]').some(el =>
+    shown(el) && /^(log ?in|sign ?in)$/i.test(((el.innerText || el.getAttribute('aria-label') || '') + '').trim()));
+}
+"""
+
+
+def _front_signed_out(page: Page) -> bool:
+    try:
+        return _signed_out(page) or bool(page.eval(f"({_deep(FRONT_SIGNED_OUT_JS)})()"))
+    except BrowserError:
+        return False
+
+
+SIGN_IN_CHECK = "sign-in check"  # the page a job's start opens its signed-in sites in
+
+
+def check_sign_ins(
+    browser: Browser, ctx: ToolContext, address: Callable[[str], str] = lambda site: f"https://{site}/"
+) -> list[str]:
+    """At a job's start: open each signed-in site it was given, so a sign-in that has run out is
+    found now, not twenty minutes in. One that has is the user's to fix, so Ombro asks them to sign in
+    there and waits, as when a sign-in runs out mid-job. Returns the sites still signed out."""
+    out: list[str] = []
+    for site in browser.signed_in:
+        if ctx.cancelled and ctx.cancelled():
+            break
+        try:
+            page = browser.page(SIGN_IN_CHECK, ctx.timeout)
+            page.open(address(site), ctx.timeout)
+            time.sleep(SETTLE)
+            if not _front_signed_out(page):
+                ctx.record("browser", f"signed in to {site}", url=address(site), kind="signed_in_check", site=site)
+                continue
+            outcome = "unseen"
+            if can_wait(browser):
+                outcome = wait_for_user(
+                    page,
+                    ctx,
+                    f"I'm not signed in to {site} any more, and this job needs it. I need you to sign in there.",
+                    lambda: not _front_signed_out(page),
+                    f"signing in to {site}",
+                )
+            if outcome != "done":
+                out.append(site)
+                ctx.record("browser", f"not signed in to {site}", kind="signed_out", site=site, outcome=outcome)
+        except BrowserError as e:
+            ctx.record("browser", f"couldn't check the sign-in to {site}: {e}", kind="signed_in_check", site=site)
+    # The page stays (a blank tab), not closed: in a real window it may be the window's only tab, and
+    # closing that would close the window. It is the oldest page, so the first to go if roles need room.
+    p = browser.pages.get(SIGN_IN_CHECK)
+    if p is not None and not p.closed:
+        try:
+            p.eval("location.href = 'about:blank'")
+        except BrowserError:
+            pass
+    return out
+
+
+def _page_result(page: Page, max_chars: int, what: str = "", ctx: ToolContext | None = None) -> dict[str, Any]:
+    site = site_of(str(page.eval("location.href") or ""))
+    if site in page.browser.signed_in and ctx is not None and _signed_out(page):
+        # A site the job was given signed in is asking to sign in: the sign-in has expired. Only the
+        # user can sign in (Ombro never sees a password): it asks them to, here, and waits.
+        if can_wait(page.browser):
+            outcome = wait_for_user(
+                page,
+                ctx,
+                f"Your sign-in to {site} has expired. I need you to sign in again.",
+                lambda: not _signed_out(page),
+                f"signing in to {site} again",
+            )
+            if outcome == "done":
+                time.sleep(SETTLE)
+                out = _page_result(page, max_chars, what, ctx)
+                out["note"] += f" The user signed in to {site} again: carry on."
+                return out
+        what = (what + " " if what else "") + (
+            f"This is {site}'s sign-in page: the user's sign-in there has expired, and Ombro never signs in "
+            f"itself. Say in did_not_do that the user needs to sign in to {site} again (`ombro sites add "
+            f"{site}`, or Settings › Browser Use)."
+        )
+    captcha = page.captcha()
+    if captcha and ctx is not None and can_wait(page.browser):
+        # Only a person can get past a CAPTCHA: Ombro asks the user, and waits for them.
+        site = site_of(str(page.eval("location.href") or ""))
+        outcome = wait_for_user(
+            page,
+            ctx,
+            f"I need you to solve the CAPTCHA on {site}.",
+            lambda: page.captcha() is None,
+            f"the CAPTCHA on {site}",
+        )
+        if outcome == "done":
+            time.sleep(SETTLE)
+            out = _page_result(page, max_chars, what)
+            out["note"] += " The user solved the CAPTCHA on this page: carry on."
+            return out
+        captcha = page.captcha() if outcome != "gone" else captcha
+        if outcome == "timeout":
+            what = (what + " " if what else "") + (
+                f"The user didn't solve the CAPTCHA within {_minutes(getattr(ctx.limits, 'browser_wait', None) or WAIT_DEFAULT)}."
+            )
     out = page.snapshot(max_chars)
+    if site in page.browser.signed_in and ctx is not None and ctx.carry is not None:
+        # The user's own material, as an inbox is: what it shows may not go to other sites.
+        ctx.carry.saw_signed_in(site, out.get("text") or "")
     out["note"] = PAGE_NOTE + (" " + what if what else "")
     if out.get("truncated"):
         out["note"] += " The text was cut short; open with a larger max_chars to read more."
+    if captcha:
+        site = site_of(out.get("url") or "")
+        out["needs_user"] = f"a CAPTCHA{' (' + ', '.join(captcha) + ')' if captcha != ['words'] else ''} on {site}"
+        out["note"] += (
+            f" This page is a CAPTCHA: only the user can get past it, and Ombro never tries to solve one. "
+            f"Don't click or type on it. Stop using {site} for now, and say in did_not_do that the user needs "
+            f"to solve the CAPTCHA on {site}, and what you were about to do there."
+        )
     return out
 
 
 OPEN_DESC = (
-    "Open a web page in a headless browser and read it: for pages that need JavaScript, or that web.fetch "
+    "Open a web page in the browser and read it: for pages that need JavaScript, or that web.fetch "
     "can't read. Returns the visible text and the links, buttons and fields on the page, each with a ref "
     "(e12) for browser.click, browser.type and browser.submit. Each role has one page; opening another "
     "address replaces it. A new, empty browser: you are signed in to nothing."
@@ -1225,6 +1843,17 @@ SUBMIT_DESC = (
     "filter, a date, a quantity, a cookie choice) is sent now and you read where it led. Passwords, "
     "card and bank details are never filled in."
 )
+HAND_OVER_DESC = (
+    "Hand the page you have open to the user for a step that is theirs, and wait while they do it: "
+    "the final press that posts, sends, pays or books; details Ombro doesn't have or never fills in "
+    "(a card, a password, a code, a child's date of birth); a sign-in. Get everything else ready first, "
+    "so they only have that step: this is a normal way to finish, not a failure. Say what they should "
+    "do in a few words, as an instruction ('press Post', 'enter your card details and press Pay'). "
+    "Ombro tells them, waits (up to limits.md browser_wait, 30 minutes unless set) and watches the "
+    "page: it is done when the page moves to another address, or when done_when's words appear on it. "
+    "Then you read the page as it is: check it shows the step worked before you carry on. Only on a "
+    "desktop, where the user can see the browser."
+)
 SHOT_DESC = "Save a picture (PNG) of the page you have open, as it looks now, to a file in workspace/ or scratch/."
 
 
@@ -1246,30 +1875,84 @@ def browser_tools(browser: Browser) -> list[Tool]:
     def open_(args: dict, ctx: ToolContext) -> dict[str, Any]:
         url = str(args["url"]).strip()
         _check_address(url, ctx)
-        check_carried(url, ctx)
+        if not rules.allowed(site_of(url)):  # an allowed site's own addresses aren't asked about
+            check_carried(url, ctx)
         p = page(ctx)
         p.open(url, ctx.timeout)
         ctx.record("browser", f"opened {_short(url, 160)}", url=url, kind="opened")
         if ctx.carry is not None:
             ctx.carry.remember(url)  # a later job may open it again (ombro.carry)
-        return _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT))
+        return _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT), ctx=ctx)
+
+    rules = browser.web
+
+    def allow_site(site: str, ctx: ToolContext) -> bool:
+        """Permissive, a site not yet allowed: in chat the user is asked once, and a yes is kept."""
+        if rules.mode != "permissive" or rules.allowed(site) or ctx.ask is None:
+            return rules.allowed(site)
+        yes = ctx.ask(
+            f"type at length and fill in forms on {site}, now and from now on (it joins your allowed sites)",
+            ["Change it in Settings › Browser Use."],
+        )
+        if yes:
+            rules.allow(site)
+        return yes
+
+    def may_press(el: dict, reasons: list[tuple[str, str]], ctx: ToolContext) -> None:
+        """Whether pressing `el` may go ahead under the web mode; raises, saying what to do instead, if not.
+        Commit (the final press) and secret reasons are the final press; details and long ones need an
+        allowed site (Permissive)."""
+        if not reasons or rules.mode == "unrestricted":
+            return
+        site = site_of(el.get("url") or "")
+        label = _short(el.get("label"), 60)
+        final = [t for k, t in reasons if k in ("commit", "secret")]
+        here = urlsplit(el.get("url") or "")._replace(fragment="").geturl()
+        if final and time.monotonic() - browser.handed.get(here, -1e9) < HANDED_FOR:
+            raise ToolInputError(
+                f'The user has just done the step on this page themselves (browser.hand_over): "{label}" is not '
+                "pressed again. Read the page to check it worked, and carry on."
+            )
+        other = [t for k, t in reasons if k not in ("commit", "secret")]
+        if other and rules.mode == "permissive" and allow_site(site, ctx):
+            other = []
+        if final and not other and rules.mode == "permissive" and ctx.ask is not None:
+            # In chat, the user is here: Ombro asks, and presses it on the page after a yes.
+            if ctx.ask(f'press "{label}" on {site}', [f"Page: {el.get('url')}", *final]):
+                return
+            raise ToolInputError(f'The user said no to pressing "{label}" on {site}: leave it, and say so.')
+        if not final and not other:
+            return
+        if final and rules.mode == "permissive":
+            raise ToolInputError(
+                f'{el["ref"]} ("{label}") is the final press ({"; ".join(final + other)}), which is the '
+                "user's to make: get everything else ready, then use browser.hand_over to have them press "
+                "it themselves."
+            )
+        hint = (
+            f" {site} isn't one of the user's allowed sites: say in did_not_do that adding it in "
+            "Settings › Browser Use lets Ombro fill in forms there."
+            if other and rules.mode == "permissive"
+            else ""
+        )
+        raise ToolInputError(
+            f'{el["ref"]} ("{label}") sends a form or commits the user to something, which waits for '
+            f"their approval ({'; '.join(final + other)}). Use browser.submit, with a reason, or "
+            "browser.hand_over, to have the user press it themselves." + hint
+        )
 
     def click(args: dict, ctx: ToolContext) -> dict[str, Any]:
         p = current(ctx)
         el = p.element(str(args["ref"]))
         searching = el.get("submits") and el.get("leads")  # a GET form: it only opens an address
+        pressed = False  # a form sent, or a button that commits: the report lists it
         if el.get("submits") and not searching:
-            why = form_check(p, el["selector"], None, min(TYPE_MAX, _query_cap(ctx)))
-            if why:
-                raise ToolInputError(
-                    f'{el["ref"]} ("{el.get("label")}") sends a form that waits for the user\'s '
-                    f"approval ({'; '.join(why)}). Use browser.submit, with a reason."
-                )
+            site = site_of(el.get("url") or "")
+            may_press(el, form_reasons(p, el["selector"], None, rules.cap(site, ctx)), ctx)
+            pressed = True
         elif el["tag"] != "a" and COMMIT_WORDS.search(el.get("label") or ""):
-            raise ToolInputError(
-                f'{el["ref"]} ("{el.get("label")}") would commit the user to something, so it is '
-                "not clicked here. Use browser.submit, which waits for the user's approval."
-            )
+            may_press(el, [("commit", f'its label says "{el.get("label")}"')], ctx)
+            pressed = True
         if el.get("href"):
             _check_address(el["href"], ctx)
         if searching:
@@ -1277,28 +1960,50 @@ def browser_tools(browser: Browser) -> list[Tool]:
         if el.get("field") and el.get("type") not in ("checkbox", "radio"):
             raise ToolInputError(f"{el['ref']} is a field: use browser.type to fill it in")
         p.click(el["ref"], ctx.timeout)
-        ctx.record("browser", f'clicked {el["ref"]} "{_short(el.get("label"), 60)}" on {_short(el["url"], 120)}')
-        return _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT))
+        ctx.record(
+            "browser",
+            f'clicked {el["ref"]} "{_short(el.get("label"), 60)}" on {_short(el["url"], 120)}',
+            **(
+                {
+                    "kind": "pressed",
+                    "site": site_of(el.get("url") or ""),
+                    "label": _short(el.get("label"), 60),
+                    "url": el.get("url"),
+                    "signed_in": site_of(el.get("url") or "") in browser.signed_in,
+                }
+                if pressed
+                else {}
+            ),
+        )
+        return _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT), ctx=ctx)
 
     def type_(args: dict, ctx: ToolContext) -> dict[str, Any]:
         p = current(ctx)
         el = p.element(str(args["ref"]))
         text = str(args["text"])
-        cap = min(TYPE_MAX, _query_cap(ctx))
+        where = site_of(el.get("url") or "")
         if not el.get("field"):
             raise ToolInputError(f"{el['ref']} is not a field that takes text")
-        if el.get("secret"):
+        if el.get("secret") and rules.mode != "unrestricted":
             raise ToolInputError(REFUSED_FIELD)
+        cap = rules.cap(where, ctx)
+        if len(text) > cap and allow_site(where, ctx):
+            cap = rules.cap(where, ctx)
         if len(text) > cap:
+            more = (
+                f" {where} isn't one of the user's allowed sites: there, Ombro types at length. Say in "
+                "did_not_do that adding it in Settings › Browser Use lets Ombro do this."
+                if rules.mode == "permissive"
+                else ""
+            )
             raise ToolInputError(
-                f"at most {cap} characters can be typed into a field; for a longer message, "
-                "give it to browser.submit, which waits for the user's approval"
+                f"at most {cap} characters can be typed into a field here; for a longer message, give it "
+                "to browser.submit, which waits for the user's approval." + more
             )
         # A page's script sees each character as it is typed: once the job holds private material,
-        # typing counts as sending to that site.
-        where = site_of(el.get("url") or "")
+        # typing counts as sending to that site. Unrestricted records it, but doesn't hold it.
         label = _short(el.get("label"), 60)
-        if not _carry_typing(
+        if rules.mode != "unrestricted" and not _carry_typing(
             ctx,
             where,
             text,
@@ -1351,20 +2056,24 @@ def browser_tools(browser: Browser) -> list[Tool]:
             el = p.element(str(ref))
             if not el.get("field"):
                 raise ToolInputError(f"{ref} is not a field")
-            if el.get("secret"):
+            if el.get("secret") and rules.mode != "unrestricted":
                 raise ToolInputError(REFUSED_FIELD)
             if button.get("form") and el.get("form") != button["form"]:
                 raise ToolInputError(f"{ref} is not in the same form as {button['ref']}")
             fields.append({"field": el.get("label") or el["selector"], "selector": el["selector"], "value": str(value)})
         # Fields the role filled in earlier with browser.type go too, so the form is sent as it stands.
-        for extra in p.eval(f"({FILLED_JS})({json.dumps(button['selector'])})") or []:
+        for extra in p.eval(f"({_deep(FILLED_JS)})({json.dumps(button['selector'])})") or []:
             if extra["selector"] not in {f["selector"] for f in fields}:
                 fields.append(extra)
-        why = form_check(
-            p, button["selector"], {f["selector"]: f["value"] for f in fields}, min(TYPE_MAX, _query_cap(ctx))
-        )
+        site = site_of(button["url"])
+        reasons = form_reasons(p, button["selector"], {f["selector"]: f["value"] for f in fields}, rules.cap(site, ctx))
+        if rules.mode == "unrestricted":
+            reasons = []  # sent now: Unrestricted does what the job needs
+        elif rules.allowed(site):
+            reasons = [(k, t) for k, t in reasons if k in ("commit", "secret")]  # details go on an allowed site
+        why = [t for _, t in reasons]
         carry, carried = ctx.carry, False
-        if carry is not None and carry.private:
+        if carry is not None and carry.private and rules.mode != "unrestricted":
             # Once the job holds private material, a form that would carry it, or more than the site's
             # budget, waits for the user like one that carries their details.
             where = site_of(button["url"])
@@ -1393,9 +2102,61 @@ def browser_tools(browser: Browser) -> list[Tool]:
             p,
             args,
             ctx.timeout,
+            secrets=rules.mode == "unrestricted",
             reopen=urlsplit(p.eval("location.href") or "")._replace(fragment="")
             != urlsplit(args["url"])._replace(fragment=""),
         )
+
+    def hand_over(args: dict, ctx: ToolContext) -> dict[str, Any]:
+        p = current(ctx)
+        do = " ".join(str(args["do"]).split()).rstrip(".")
+        if len(do) > 1 and not do[1].isupper():
+            do = do[0].lower() + do[1:]
+        here = str(p.eval("location.href") or "")
+        site = site_of(here)
+        if not can_wait(browser):
+            raise ToolInputError(
+                "the browser here has no window the user can see (it runs headless), so they "
+                f"can't take over. Say in did_not_do what's left for them: {do}, on {site}."
+            )
+        want = " ".join(str(args.get("done_when") or "").split()).lower()
+
+        def finished() -> bool:
+            now = str(p.eval("location.href") or "")
+            if urlsplit(now)._replace(fragment="") != urlsplit(here)._replace(fragment=""):
+                return True
+            return (
+                bool(want)
+                and want in " ".join(str(p.eval("document.body ? document.body.innerText : ''")).split()).lower()
+            )
+
+        outcome = wait_for_user(
+            p,
+            ctx,
+            f"I need you to {do} on {site}.",
+            finished,
+            do,
+        )
+        if outcome == "done":
+            browser.handed[urlsplit(here)._replace(fragment="").geturl()] = time.monotonic()
+            time.sleep(SETTLE)
+            out = _page_result(p, int(args.get("max_chars") or TEXT_DEFAULT), ctx=ctx)
+            out["done"] = True
+            out["note"] += (
+                " The user has done it themselves: never press it again. Check this page shows it worked "
+                "before you carry on."
+            )
+            return out
+        why = {
+            "timeout": f"The user didn't do it within {_minutes(getattr(ctx.limits, 'browser_wait', None) or WAIT_DEFAULT)}.",
+            "stopped": "The job is stopping.",
+            "gone": "The page was closed.",
+        }[outcome]
+        return {
+            "done": False,
+            "note": f"{why} The page is left as it is in {browser.name}. Say in did_not_do what's left for "
+            f"the user: {do}, on {site}.",
+        }
 
     tools = [
         Tool(
@@ -1440,7 +2201,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
                 "required": ["ref", "text"],
                 "properties": {
                     "ref": {"type": "string", "pattern": r"^e\d+$"},
-                    "text": {"type": "string", "maxLength": TYPE_MAX},
+                    "text": {"type": "string", "maxLength": TYPE_LONG},
                 },
             },
             type_,
@@ -1455,6 +2216,30 @@ def browser_tools(browser: Browser) -> list[Tool]:
                 "properties": {"path": {"type": "string", "description": "e.g. workspace/page.png"}},
             },
             shot,
+        ),
+        Tool(
+            "browser.hand_over",
+            HAND_OVER_DESC,
+            {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["do"],
+                "properties": {
+                    "do": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 200,
+                        "description": "What the user should do, as an instruction: 'press Post'.",
+                    },
+                    "done_when": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "description": "Words that appear on the page once it's done, e.g. 'Thank you for your order'.",
+                    },
+                    "max_chars": {"type": "integer", "minimum": 500, "maximum": TEXT_MAX},
+                },
+            },
+            hand_over,
         ),
         Tool(
             "browser.submit",
@@ -1521,13 +2306,13 @@ SUBMIT_SCHEMA = {
 }
 
 
-def _submit(p: Page, args: dict, timeout: float, reopen: bool = True) -> dict[str, Any]:
+def _submit(p: Page, args: dict, timeout: float, reopen: bool = True, secrets: bool = False) -> dict[str, Any]:
     """Fill in the staged form and press its button, then read where it led."""
     if reopen:
         p.open(args["url"], timeout)
     for f in args.get("fields") or []:
         secret = p.eval(
-            f"(() => {{ const el = document.querySelector({json.dumps(f['selector'])}); if (!el) return null;"
+            f"(() => {{ {DEEP_JS} const el = $q({json.dumps(f['selector'])}); if (!el) return null;"
             f" el.dataset.ombroRef = el.dataset.ombroRef || 'e999999'; return el.dataset.ombroRef; }})()"
         )
         if not secret:
@@ -1535,18 +2320,18 @@ def _submit(p: Page, args: dict, timeout: float, reopen: bool = True) -> dict[st
                 f'the field "{f.get("field") or f["selector"]}" is no longer on {args["url"]}, so the '
                 "form was not submitted"
             )
-        if p.element(secret).get("secret"):
+        if p.element(secret).get("secret") and not secrets:
             raise BrowserError(REFUSED_FIELD)
         p.fill(f["selector"], f["value"])
     sel = json.dumps(args["button"]["selector"])
-    if not p.eval(f"!!document.querySelector({sel})"):
+    if not p.eval(f"(() => {{ {DEEP_JS} return !!$q({sel}); }})()"):
         raise BrowserError(
             f'the button "{args["button"].get("label") or args["button"]["selector"]}" is no longer on '
             f"{args['url']}, so the form was not submitted"
         )
     p.blocked = []
     before = (p.loads, p.started)
-    p.eval(f"document.querySelector({sel}).click()")
+    p._press(args["button"]["selector"])
     try:
         p._wait_load(*before, timeout=timeout, expect=False)
         out = p.snapshot(4000, elements=False)
@@ -1558,6 +2343,18 @@ def _submit(p: Page, args: dict, timeout: float, reopen: bool = True) -> dict[st
 
 def profiles_dir(home: Any) -> Path:
     return Path(home.files) / ".browser"
+
+
+def private_dir(path: Path) -> Path:
+    """Make `path` (and its parents) and let only this account into it. The browser folders hold
+    sign-ins: on a Linux server or in Docker, with no keyring, the browser encrypts them under a key
+    everyone knows, so who can read the folder is all that protects them."""
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.chmod(0o700)
+    except OSError:
+        pass  # a filesystem without permissions (a mounted share): left as it is
+    return path
 
 
 # web.search in the browser: the results a search engine's page shows, read as a person would see
@@ -1816,3 +2613,192 @@ def run_approved(home: Any, tools_meta: dict | None, arguments: dict, *, timeout
         return json.dumps({k: out[k] for k in ("url", "title", "text") if k in out}, ensure_ascii=False)
     finally:
         b.close()
+
+
+# ---------------------------------------------------------------------------
+# The live view: a page shown in the app, for a browser with no window (a server)
+
+LIVE_PREFIX = "ombro-live-"
+LIVE_QUALITY = 80  # JPEG quality of the live view's pictures
+# The page's metrics as Page sets them (its own size, a laptop's screen); the live view only doubles the scale.
+LIVE_METRICS = {
+    "width": 0,
+    "height": 0,
+    "deviceScaleFactor": 0,
+    "mobile": False,
+    "screenWidth": SCREEN[0],
+    "screenHeight": SCREEN[1],
+}
+KEYS = {  # key names the app sends, as CDP wants them
+    "Enter": ("Enter", 13),
+    "Backspace": ("Backspace", 8),
+    "Tab": ("Tab", 9),
+    "Escape": ("Escape", 27),
+    "Delete": ("Delete", 46),
+    "ArrowLeft": ("ArrowLeft", 37),
+    "ArrowUp": ("ArrowUp", 38),
+    "ArrowRight": ("ArrowRight", 39),
+    "ArrowDown": ("ArrowDown", 40),
+    "Home": ("Home", 36),
+    "End": ("End", 35),
+}
+
+
+class LiveView:
+    """While Ombro waits for the user on a server, the page it waits on, shown in the app: pictures of
+    the page out, the user's clicks, typing and scrolling in. Served on a socket in a private folder
+    of this machine's temporary folder; `ombro serve` relays it to the app (only one it was told of,
+    in a needs_you step), so nothing but the user's paired app reaches it. One viewer at a time."""
+
+    def __init__(self, page: Page):
+        import socket as socket_mod
+
+        self.page = page
+        self.dir = tempfile.mkdtemp(prefix=LIVE_PREFIX)  # 0700: this user's only
+        self.key = Path(self.dir).name
+        self.path = str(Path(self.dir) / "s")
+        self.server = socket_mod.socket(socket_mod.AF_UNIX, socket_mod.SOCK_STREAM)
+        self.server.bind(self.path)
+        self.server.listen(1)
+        self.server.settimeout(0.5)
+        self.stopping = threading.Event()
+        self.meta: dict[str, Any] = {}
+        self._send_lock = threading.Lock()
+        self.thread = threading.Thread(target=self._serve, name="ombro-live", daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        import socket as socket_mod
+
+        while not self.stopping.is_set():
+            try:
+                conn, _ = self.server.accept()
+            except socket_mod.timeout:
+                continue
+            except OSError:
+                return
+            try:
+                self._viewer(conn)
+            finally:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+    def _viewer(self, conn: Any) -> None:
+        # Only the newest picture goes: one waiting is replaced by the next, so a slow connection skips
+        # pictures rather than queueing them (which is what made scrolling lag).
+        latest: list[bytes | None] = [None]
+        ready = threading.Condition()
+
+        def frame(params: dict) -> None:
+            self.meta = params.get("metadata") or {}
+            line = {
+                "type": "frame",
+                "data": params.get("data"),
+                "width": self.meta.get("deviceWidth"),
+                "height": self.meta.get("deviceHeight"),
+            }
+            with ready:
+                latest[0] = (json.dumps(line) + "\n").encode()
+                ready.notify()
+
+        def send() -> None:
+            while not self.stopping.is_set():
+                with ready:
+                    while latest[0] is None and not self.stopping.is_set():
+                        ready.wait(0.5)
+                    data, latest[0] = latest[0], None
+                if data is None:
+                    continue
+                try:
+                    with self._send_lock:
+                        conn.sendall(data)
+                except OSError:
+                    return
+
+        sender = threading.Thread(target=send, name="ombro-live-send", daemon=True)
+        sender.start()
+        p = self.page
+        p.live = frame
+        try:
+            # Sharp on a Retina screen: the page drawn at twice its size while it's watched, and kept
+            # well (frames only come when the page changes, so this costs little).
+            p.cdp.send("Emulation.setDeviceMetricsOverride", {**LIVE_METRICS, "deviceScaleFactor": 2}, p.session)
+            p.cdp.send(
+                "Page.startScreencast",
+                {"format": "jpeg", "quality": LIVE_QUALITY, "maxWidth": 2048, "maxHeight": 2048},
+                p.session,
+            )
+            conn.settimeout(0.5)
+            buf = b""
+            while not self.stopping.is_set():
+                try:
+                    chunk = conn.recv(65536)
+                except OSError as e:
+                    if "timed out" in str(e):
+                        continue
+                    return
+                if not chunk:
+                    return
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    try:
+                        self._input(json.loads(line))
+                    except (ValueError, BrowserError, KeyError, TypeError):
+                        continue
+        finally:
+            p.live = None
+            try:
+                p.cdp.send("Page.stopScreencast", {}, p.session, timeout=5)
+                p.cdp.send("Emulation.setDeviceMetricsOverride", LIVE_METRICS, p.session, timeout=5)
+            except (BrowserError, OSError):
+                pass
+
+    def _input(self, m: dict) -> None:
+        """What the user did in the app: positions come as fractions of the picture."""
+        p, kind = self.page, m.get("type")
+        w, h = float(self.meta.get("deviceWidth") or 0), float(self.meta.get("deviceHeight") or 0)
+        x, y = float(m.get("x") or 0) * w, float(m.get("y") or 0) * h
+        if kind == "click":
+            p._mouse(x, y)
+        elif kind == "scroll":
+            p.cdp.send(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": float(m.get("dy") or 0)},
+                p.session,
+            )
+        elif kind == "text":
+            p.cdp.send("Input.insertText", {"text": str(m.get("text") or "")[:2000]}, p.session)
+        elif kind == "key" and m.get("key") in KEYS:
+            key, code = KEYS[m["key"]]
+            for t in ("rawKeyDown", "keyUp"):
+                p.cdp.send(
+                    "Input.dispatchKeyEvent",
+                    {
+                        "type": t,
+                        "key": key,
+                        "code": key,
+                        "windowsVirtualKeyCode": code,
+                        **({"text": "\r"} if key == "Enter" and t == "rawKeyDown" else {}),
+                    },
+                    p.session,
+                )
+
+    def close(self) -> None:
+        self.stopping.set()
+        try:
+            self.server.close()
+        except OSError:
+            pass
+        self.thread.join(timeout=2)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def live_path(key: str) -> str | None:
+    """The socket of a live view, by its key (from a needs_you step), or None if the key isn't one."""
+    if not re.fullmatch(LIVE_PREFIX + r"[A-Za-z0-9_]+", key or ""):
+        return None
+    path = Path(tempfile.gettempdir()) / key / "s"
+    return str(path) if path.exists() else None

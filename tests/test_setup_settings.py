@@ -357,3 +357,29 @@ def test_a_provider_whose_key_is_refused_is_not_added(serve, home):
     assert r.status_code == 400 and "refused the key" in r.json()["error"]
     assert keys.get_key(home, "INVENTED_API_KEY") is None
     assert not any(c["endpoint"] == "https://api.invented.invalid" for c in serve.get("/models")["connections"])
+
+
+def test_the_web_mode_and_allowed_sites_are_set_and_unrestricted_needs_confirming(serve, home):
+    v = serve.http.get("/browser").json()
+    assert v["web_mode"] == "permissive" and v["allowed_sites"] == []
+    sites = "https://www.forum.invalid/r/test/\nshop.example.co.uk\n\n# a note\nforum.invalid\n"
+    v = serve.http.put("/browser", json={"allowed_sites": sites}).json()
+    assert v["allowed_sites"] == ["forum.invalid", "example.co.uk"]
+    assert serve.http.put("/browser", json={"web_mode": "unrestricted"}).status_code == 409
+    assert load_preferences(home).web_mode == "permissive"
+    v = serve.http.put("/browser", json={"web_mode": "unrestricted", "confirm": True}).json()
+    assert v["web_mode"] == "unrestricted" and load_preferences(home).web_mode == "unrestricted"
+    assert serve.http.put("/browser", json={"web_mode": "reckless"}).status_code == 400
+    assert serve.http.put("/browser", json={"web_mode": "cautious"}).json()["web_mode"] == "cautious"
+
+
+def test_signed_in_sites_show_and_signing_in_needs_a_browser(serve, home):
+    from ombro.settings import set_preference
+
+    set_preference(home, "signed_in_sites", [{"site": "forum.invalid", "added": "2026-12-02", "used": ""}])
+    assert serve.http.get("/browser").json()["signed_in_sites"] == [
+        {"site": "forum.invalid", "added": "2026-12-02", "used": "", "browser": ""}
+    ]
+    r = serve.http.post("/browser/sign-in", json={"url": "forum.invalid"})  # the tests have no browser
+    assert r.status_code == 409 and "browser" in r.json()["error"]
+    assert serve.http.post("/browser/sign-in/forum.invalid/done", json={}).status_code == 404

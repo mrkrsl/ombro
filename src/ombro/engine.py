@@ -170,7 +170,7 @@ class Engine:
         if registry is None:
             from ombro.native import native_registry
 
-            registry = native_registry(home, self.tool_settings)
+            registry = native_registry(home, self.tool_settings, signed_in=list(meta.get("signed_in") or []))
         self.registry = registry
         self._client_factory = client_factory or (lambda spec: make_client(spec, home))
         self._clients: dict[str, ChatClient] = {}
@@ -286,7 +286,14 @@ class Engine:
             if role.all_tools:
                 role.tools.extend(n for n in names if n not in role.tools)
 
-    BROWSER_TOOLS = ("browser.open", "browser.click", "browser.type", "browser.screenshot", "browser.submit")
+    BROWSER_TOOLS = (
+        "browser.open",
+        "browser.click",
+        "browser.type",
+        "browser.screenshot",
+        "browser.submit",
+        "browser.hand_over",
+    )
 
     def _with_browser(self) -> None:
         """Web pages are read in the browser, so a role that reads them (web.fetch) gets the browser's
@@ -482,6 +489,23 @@ class Engine:
             )
         self._folders_before = {}
 
+    def _check_sign_ins(self) -> None:
+        """Before any work: the signed-in sites the job was given are opened, so a sign-in that has
+        run out is the user's to fix now (they are asked, and the job waits), not twenty minutes in."""
+        browser = getattr(self.registry, "browser", None)
+        if browser is None or not browser.signed_in or self.lead is None or self.registry.get("browser.open") is None:
+            return
+        from ombro import browser as browser_mod
+
+        left = browser_mod.check_sign_ins(browser, self._context(self.lead, "browser.open"))
+        if left:
+            self.journal.write(
+                "harness",
+                "warning",
+                "not signed in to " + ", ".join(left) + ": work there will meet a sign-in page; say so in the report",
+                sites=left,
+            )
+
     def _context(self, role: Role, tool: str) -> ToolContext:
         return ToolContext(
             self.job_dir,
@@ -493,6 +517,7 @@ class Engine:
             carry=self.carry,
             cancelled=lambda: self.gate.stop_requested or self.gate.timed_out(),
             event=lambda action, note, **fields: self.journal.write(role.name, action, note, **fields),
+            paused=self.gate.pause,
         )
 
     def _skill_listing(self, names: list[str] | None) -> tuple[str, list[str]]:
@@ -555,6 +580,7 @@ class Engine:
         status, limit_hit = "completed", None
         try:
             self._load()
+            self._check_sign_ins()
             self._lead_loop()
         except LimitReached as e:
             status = "stopped" if e.limit == "stopped" else "stopped_by_limit"

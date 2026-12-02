@@ -229,6 +229,7 @@ LIMITS_META = {
     "code_max_memory": "1GB",
     "code_output_chars": 30_000,
     "code_max_total": "2GB",
+    "browser_wait": "30m",
 }
 
 LIMITS_BODY = """\
@@ -306,6 +307,12 @@ Schedules (crews/<crew>/schedules/):
   A schedule file can set its own `grace`.
 - schedule_max_running: scheduled jobs that may be in progress at once.
 - schedule_max_starts: scheduled jobs one tick may start.
+
+The browser, on a desktop:
+
+- browser_wait: how long a job or chat waits for you when it needs you in
+  the browser (a CAPTCHA to solve, or a step to finish yourself), e.g. 30m.
+  Waiting doesn't count towards the job's time limit.
 
 Code (the code.run tool), for each script a role runs:
 

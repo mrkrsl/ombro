@@ -901,6 +901,7 @@ def native_registry(
     fake: FakeProvider | None = None,
     with_browser: bool = True,
     catalogue: bool = False,
+    signed_in: list[str] | None = None,
 ) -> ToolRegistry:
     """Every native tool, backed by the providers that `settings` names.
 
@@ -913,6 +914,9 @@ def native_registry(
         settings.providers.get("browser"),
         resolver=resolver,
         profiles=browser_mod.profiles_dir(home) if home is not None else None,
+        web=browser_mod.WebRules.of(home) if home is not None else None,
+        home=home,
+        signed_in=signed_in,
     )
 
     def provider(tool: str) -> Any:
@@ -936,4 +940,5 @@ def native_registry(
         tools += browser_mod.browser_tools(browser)
     registry = ToolRegistry([_validated(t) for t in tools])
     registry.on_close(browser.close)
+    registry.browser = browser  # chat lets a browser the user closed be opened again at their next message
     return registry

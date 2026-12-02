@@ -711,9 +711,71 @@ def _action_routes(s: Serve) -> list[Route]:
         return {**views.limit_values(home), "removed_by_hand": dropped}
 
     def set_browser(r: Request, data: dict[str, Any]) -> Any:
+        """The browser ("choice"), how much Ombro does in it ("web_mode"; Unrestricted only with
+        "confirm": true, once the user has read what it means), and the allowed sites (a list, or
+        text with one per line). Any of them."""
         from ombro import tool_cmd
+        from ombro.settings import WEB_MODES, allowed_sites, set_preference
 
-        tool_cmd.set_browser(home, _need(data, "choice"))
+        if not any(k in data for k in ("choice", "web_mode", "allowed_sites")):
+            raise HttpError(400, "give choice, web_mode or allowed_sites")
+        if "choice" in data:
+            tool_cmd.set_browser(home, _need(data, "choice"))
+        if "web_mode" in data:
+            mode = str(data["web_mode"] or "").strip().lower()
+            if mode not in WEB_MODES:
+                raise HttpError(400, f"web_mode is one of {', '.join(WEB_MODES)}")
+            if mode == "unrestricted" and data.get("confirm") is not True:
+                raise HttpError(
+                    409,
+                    "Unrestricted lets Ombro post, send, pay and fill in card details without asking. "
+                    "Confirm it to turn it on.",
+                )
+            set_preference(home, "web_mode", mode)
+        if "allowed_sites" in data:
+            set_preference(home, "allowed_sites", allowed_sites(data["allowed_sites"]))
+        return views.browser_view(home)
+
+    def sign_in_site(r: Request, data: dict[str, Any]) -> Any:
+        """Open {"url"} for the user to sign in to: on this computer a real window of the browser
+        ({"site", "window": true}); on a server, which has no screen, a hidden browser shown in the
+        app's live view ({"site", "live"}). Then .../done keeps the sign-in ({"cancel": true}: not)."""
+        from ombro import browser, signedin
+
+        try:
+            return signedin.start(home, _need(data, "url"), window=not os.environ.get(browser.SERVER_ENV))
+        except signedin.SignedInError as e:
+            raise HttpError(409, str(e)) from None
+
+    def sign_in_done(r: Request, data: dict[str, Any]) -> Any:
+        from ombro import signedin
+
+        try:
+            out = signedin.finish(r.path_params["site"], keep=not data.get("cancel"))
+        except signedin.SignedInError as e:
+            raise HttpError(404, str(e)) from None
+        return {**views.browser_view(home), "signed_in": out}
+
+    def take_site(r: Request, data: dict[str, Any]) -> Any:
+        """A site's sign-in brought over from the user's own browser (`ombro sites bring-over`, run by
+        the app where that browser is): {"cookies": [...]}. Kept for the browser set here."""
+        from ombro import signedin
+        from ombro.carry import site_of
+
+        site = site_of("https://" + r.path_params["site"])
+        try:
+            out = signedin.take(home, site, data.get("cookies") or [])
+        except signedin.SignedInError as e:
+            raise HttpError(400, str(e)) from None
+        return {**views.browser_view(home), "signed_in": out}
+
+    def forget_site(r: Request) -> Any:
+        from ombro import signedin
+
+        try:
+            signedin.forget(home, r.path_params["site"])
+        except signedin.SignedInError as e:
+            raise HttpError(409, str(e)) from None
         return views.browser_view(home)
 
     def default_model(r: Request, data: dict[str, Any]) -> Any:
@@ -796,6 +858,10 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/memory/{crew}", _handler(crew_memory, with_body=True), methods=["PUT"]),
         Route("/limits", _handler(limits, with_body=True), methods=["PUT"]),
         Route("/browser", _handler(set_browser, with_body=True), methods=["PUT"]),
+        Route("/browser/sign-in", _handler(sign_in_site, with_body=True), methods=["POST"]),
+        Route("/browser/sign-in/{site}/done", _handler(sign_in_done, with_body=True), methods=["POST"]),
+        Route("/browser/sites/{site}", _handler(forget_site), methods=["DELETE"]),
+        Route("/browser/sites/{site}/sign-in", _handler(take_site, with_body=True), methods=["POST"]),
         Route("/models/default", _handler(default_model, with_body=True), methods=["PUT"]),
         Route("/keys/{name}", _handler(set_key, with_body=True), methods=["PUT"]),
         Route("/keys/{name}", _handler(remove_key), methods=["DELETE"]),
@@ -900,6 +966,46 @@ def _subscribe(s: Serve, client: Client, text: str) -> None:
             client.offer(m)
 
 
+def _live(ws_path: str = "/live/{key}") -> WebSocketRoute:
+    async def live(ws: WebSocket) -> None:
+        """The page a job or chat waits on, shown in the app (ombro.browser.LiveView): pictures of it to
+        the app, the user's clicks and typing back. Only a live view a needs_you step named exists."""
+        from ombro.browser import live_path
+
+        path = live_path(ws.path_params["key"])
+        if path is None:
+            await ws.close(code=4404)
+            return
+        try:
+            reader, writer = await asyncio.open_unix_connection(path, limit=8 * 1024 * 1024)  # a frame a line
+        except OSError:
+            await ws.close(code=4404)
+            return
+        await ws.accept(subprotocol=SUBPROTOCOL)
+
+        async def out() -> None:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    return
+                await ws.send_text(line.decode())
+
+        sender = asyncio.create_task(out())
+        try:
+            while True:
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                if message.get("text"):
+                    writer.write(message["text"].strip().encode() + b"\n")
+                    await writer.drain()
+        finally:
+            sender.cancel()
+            writer.close()
+
+    return WebSocketRoute(ws_path, live)
+
+
 def build_app(
     token: str | None,
     dev: bool = False,
@@ -945,6 +1051,7 @@ def build_app(
     routes = [
         Route("/hello", _hello),
         WebSocketRoute("/events", _socket(s)),
+        _live(),
         *([_pair_route(devices)] if devices is not None else []),
         *file_routes(s),
         *_action_routes(s),

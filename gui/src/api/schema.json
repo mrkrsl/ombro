@@ -532,6 +532,12 @@
     "BrowserView": {
       "description": "Settings \u203a Setup \u203a Browser: the choice, and what each would be.",
       "properties": {
+        "allowed_sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "choice": {
           "type": "string"
         },
@@ -561,6 +567,12 @@
             }
           ]
         },
+        "signed_in_sites": {
+          "items": {
+            "$ref": "#/$defs/SignedInSite"
+          },
+          "type": "array"
+        },
         "using": {
           "anyOf": [
             {
@@ -570,6 +582,9 @@
               "type": "null"
             }
           ]
+        },
+        "web_mode": {
+          "type": "string"
         }
       },
       "required": [
@@ -577,7 +592,10 @@
         "using",
         "installed",
         "endpoint",
-        "problem"
+        "problem",
+        "web_mode",
+        "allowed_sites",
+        "signed_in_sites"
       ],
       "title": "BrowserView",
       "type": "object"
@@ -1301,6 +1319,9 @@
           "$ref": "#/$defs/ModeChanged"
         },
         {
+          "$ref": "#/$defs/NeedsYou"
+        },
+        {
           "$ref": "#/$defs/Note"
         },
         {
@@ -1593,6 +1614,9 @@
             },
             {
               "$ref": "#/$defs/ConsultEnded"
+            },
+            {
+              "$ref": "#/$defs/NeedsYou"
             }
           ]
         },
@@ -2037,7 +2061,15 @@
         "action": {
           "type": "string"
         },
+        "browser": {
+          "default": "",
+          "type": "string"
+        },
         "job_id": {
+          "type": "string"
+        },
+        "live": {
+          "default": "",
           "type": "string"
         },
         "name": {
@@ -2045,6 +2077,10 @@
         },
         "note": {
           "type": "string"
+        },
+        "pid": {
+          "default": 0,
+          "type": "integer"
         },
         "role": {
           "type": "string"
@@ -2767,6 +2803,40 @@
         "search"
       ],
       "title": "NativeTool",
+      "type": "object"
+    },
+    "NeedsYou": {
+      "description": "Ombro needs the user in the browser (a CAPTCHA, a step that's theirs), or no longer does (`done`).\n`browser` is its name (\"Helium\") and `pid` its process on this machine (0 if it isn't), so the\napp can offer to bring it forward.",
+      "properties": {
+        "browser": {
+          "default": "",
+          "type": "string"
+        },
+        "done": {
+          "default": false,
+          "type": "boolean"
+        },
+        "live": {
+          "default": "",
+          "type": "string"
+        },
+        "pid": {
+          "default": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "needs_you",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "NeedsYou",
       "type": "object"
     },
     "Note": {
@@ -3830,6 +3900,31 @@
       "title": "SignIn",
       "type": "object"
     },
+    "SignedInSite": {
+      "description": "A site signed in to in Ombro's own browser: when it was added and last used by a job.",
+      "properties": {
+        "added": {
+          "type": "string"
+        },
+        "browser": {
+          "type": "string"
+        },
+        "site": {
+          "type": "string"
+        },
+        "used": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site",
+        "added",
+        "used",
+        "browser"
+      ],
+      "title": "SignedInSite",
+      "type": "object"
+    },
     "SinceLast": {
       "properties": {
         "finished": {
@@ -4152,6 +4247,9 @@
         },
         {
           "$ref": "#/$defs/ModeChanged"
+        },
+        {
+          "$ref": "#/$defs/NeedsYou"
         },
         {
           "$ref": "#/$defs/Note"

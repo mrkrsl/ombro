@@ -25,7 +25,9 @@ export type Line =
   // A crew member the Lead asked, mid-chat: working (with its stop), then what came of it.
   | { key: string; kind: "consult"; id: string; who: string; why: string; status: string }
   // Its answer, credited to it.
-  | { key: string; kind: "crew"; who: string; text: string; files: string[] };
+  | { key: string; kind: "crew"; who: string; text: string; files: string[] }
+  // Ombro needs you in the browser: the way there (the page here, or the browser's window), until it's done.
+  | { key: string; kind: "needs"; text: string; browser: string; pid: number; live: string; done: boolean; jobId?: string };
 
 export type Mode = "Chat" | "Brief";
 export type SessionState = "working" | "waiting" | "idle" | "ended";
@@ -101,7 +103,14 @@ function eventLines(e: CoreEvent, key: string): Line[] {
     case "job_started":
       return [{ key, kind: "note", text: e.text, items: [], level: "done" }];
     case "job_progress":
+      if (e.action === "needs_you")
+        return [
+          { key, kind: "job", text: e.text, jobId: e.job_id },
+          { key: `${key}-needs`, kind: "needs", text: e.note, browser: e.browser ?? "", pid: e.pid ?? 0, live: e.live ?? "", done: false, jobId: e.job_id },
+        ];
       return [{ key, kind: "job", text: e.text, jobId: e.job_id }];
+    case "needs_you":
+      return e.done ? [] : [{ key, kind: "needs", text: e.text, browser: e.browser ?? "", pid: e.pid ?? 0, live: e.live ?? "", done: false }];
     case "job_ended": {
       // Every job ends the same way: the way to its handover, here in the chat; before it, how it
       // went, unless it was simply delivered.
@@ -147,6 +156,16 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
       if (e.type === "cleared") return { ...next, lines: [] };
       if (e.type === "usage") return { ...next, usage: { total: e.total_tokens, max: e.max_tokens ?? null } };
       if (e.type === "mode") next.mode = e.mode === "Brief" ? "Brief" : "Chat";
+      if (e.type === "needs_you" && e.done) {
+        const lines = c.lines.map((l) =>
+          l.kind === "needs" && !l.done && (l.live ? l.live === e.live : l.text === e.text) ? { ...l, done: true } : l,
+        );
+        return { ...next, lines };
+      }
+      if (e.type === "job_progress" && (e.action === "user_done" || e.action === "user_away")) {
+        const lines = c.lines.map((l) => (l.kind === "needs" && l.jobId === e.job_id ? { ...l, done: true } : l));
+        return { ...next, lines: [...lines, ...eventLines(e, key)] };
+      }
       if (e.type === "consult_ended") {
         // The working line says what came of it; the answer joins the conversation where it is now.
         const lines = c.lines.map((l) => (l.kind === "consult" && l.id === e.id ? { ...l, status: e.status } : l));

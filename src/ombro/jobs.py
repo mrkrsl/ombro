@@ -143,6 +143,7 @@ def create_job(
         shared, left_out = folders_mod.for_job(home, spec_meta)
     except SetupError as e:
         shared, left_out = [], [f"no shared folder was given: {e}"]
+    signed_in, sites_left_out = signed_in_for_job(home, spec_meta)
     jobs_dir = home.jobs_dir
     jobs_dir.mkdir(parents=True, exist_ok=True)
     slug, n = job_slug(spec_meta, spec_body), 1
@@ -182,11 +183,31 @@ def create_job(
         "outward": outward,
         "folders": shared,
         **({"folders_left_out": left_out} if left_out else {}),
+        **({"signed_in": signed_in} if signed_in else {}),
+        **({"signed_in_left_out": sites_left_out} if sites_left_out else {}),
         "usage": {},
         **(extra or {}),
     }
     mdfile.write(job_dir / "job.md", meta, JOB_BODY)
     return job_dir
+
+
+def signed_in_for_job(home: Home, spec_meta: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """The signed-in sites a job is given, fixed at its start: those its spec names in `signed_in`
+    that the user has signed in to (ombro.signedin), and why any it named were left out. A spec that
+    names none gets none: every other site is signed out for the job."""
+    from ombro import signedin
+    from ombro.settings import allowed_sites
+
+    wanted = allowed_sites(spec_meta.get("signed_in"))
+    known = set(signedin.sites_here(home))
+    given = [s for s in wanted if s in known]
+    left = [
+        f"the spec names signed-in site {s}, which isn't signed in (`ombro sites add {s}`), so it was left out"
+        for s in wanted
+        if s not in known
+    ]
+    return given, left
 
 
 def detached_env(home: Home) -> dict[str, str]:

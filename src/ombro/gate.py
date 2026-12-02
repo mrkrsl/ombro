@@ -110,6 +110,10 @@ class Gate:
         bounds each turn: hours left open between messages are not work and never count."""
         self.started = self.clock()
 
+    def pause(self, seconds: float) -> None:
+        """Time spent waiting for the user (a CAPTCHA, a step they finish): not work, so not counted."""
+        self.started += max(0.0, seconds)
+
     def timed_out(self) -> bool:
         return self.phase == "work" and self.elapsed() >= self.limits.job_timeout
 

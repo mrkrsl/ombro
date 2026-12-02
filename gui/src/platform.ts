@@ -90,6 +90,31 @@ export async function notify(title: string, body: string): Promise<void> {
   }
 }
 
+/** The browsers on this computer whose sign-ins can be brought over (app only). */
+export async function bringOverBrowsers(): Promise<string[]> {
+  if (!inTauri) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    return JSON.parse(await invoke<string>("bring_over_browsers"));
+  } catch {
+    return [];
+  }
+}
+
+/** One site's sign-in from the user's own browser on this computer (app only), to send to Ombro. */
+export async function bringOver(site: string, from: string): Promise<{ site: string; cookies: unknown[] }> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return JSON.parse(await invoke<string>("bring_over", { site, from }));
+}
+
+/** Bring forward the browser Ombro is waiting in for you, by its process on this Mac (app only;
+ * elsewhere you switch to it yourself). */
+export async function bringForward(pid: number): Promise<void> {
+  if (!inTauri || !isMac || !pid) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("bring_forward", { pid }).catch(() => undefined);
+}
+
 /** Keep the menu bar item's lines and icon in step with the counts (app only). */
 export async function setTray(counts: { active: number; scheduled: number; waiting: number; unseen: number; crews_ready: number }) {
   if (!inTauri) return;
