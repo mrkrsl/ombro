@@ -617,6 +617,17 @@ def test_a_file_attached_in_the_app_goes_to_the_lead_with_the_message(serve, hom
     ws.close()
 
 
+def test_a_file_over_the_attach_limit_is_refused(serve, home, monkeypatch):
+    from ombro import attachments
+
+    monkeypatch.setattr(attachments, "MAX_BYTES", 2 * 1024 * 1024)
+    r = serve.http.post("/attachments", params={"name": "Invented scans.pdf"}, content=b"x" * (2 * 1024 * 1024 + 1))
+    assert r.status_code == 413 and "over 2 MB" in r.json()["error"]
+    assert not list(attachments.files_dir(home).rglob("Invented scans*"))
+    ok = serve.http.post("/attachments", params={"name": "Invented scans.pdf"}, content=b"x" * (2 * 1024 * 1024))
+    assert ok.status_code == 201, ok.text
+
+
 def test_a_new_message_sets_the_open_question_aside(serve):
     """Brief it or keep chatting is waiting, and Mark writes something else: the question goes unanswered
     ("not now"), the transcript says so, and the message goes to the Lead as an ordinary one."""

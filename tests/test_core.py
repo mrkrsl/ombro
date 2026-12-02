@@ -239,9 +239,10 @@ def test_default_allowance_is_generous(home):
 def test_allowance_sets_the_level_values_and_hand_values_win(home):
     from ombro import mdfile
 
-    mdfile.write(home.limits, {"allowance": "conservative", "max_rounds": 6})
+    mdfile.write(home.limits, {"allowance": "moderate", "max_rounds": 6})
     lim = load_limits(home)
-    assert (lim.max_tokens, lim.max_rounds, lim.interview_max_tokens) == (300_000, 6, 50_000)
+    assert (lim.max_tokens, lim.max_rounds, lim.interview_max_tokens) == (800_000, 6, 100_000)
+    assert (lim.chat_history_chars, lim.chat_attach_chars) == (500_000, 100_000)
     # A spec naming a level replaces the level values below it, and its own hand values win.
     lim = load_limits(home, {"allowance": "generous"})
     assert (lim.max_tokens, lim.max_rounds) == (2_000_000, 16)
@@ -340,3 +341,14 @@ def test_any_command_moves_an_old_env_and_says_so(home):
     assert r.returncode == 0, r.stderr
     assert "Moved 1 key(s)" in r.stderr and "abc12345" not in r.stdout + r.stderr
     assert not home.legacy_env.exists() and keys.read_env(home) == {"INVENTED_KEY": "abc12345"}
+
+
+def test_the_retired_light_level_is_read_as_moderate(home):
+    from ombro import mdfile
+    from ombro.settings import set_allowance
+
+    mdfile.write(home.limits, {"allowance": "conservative"})
+    assert load_limits(home).allowance == "moderate"
+    assert load_limits(home, {"allowance": "light"}).max_tokens == 800_000  # a spec or schedule naming it
+    set_allowance(home, "conservative")
+    assert mdfile.read(home.limits)[0]["allowance"] == "moderate"

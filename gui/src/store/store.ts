@@ -28,7 +28,7 @@ import { SHORTCUTS, shortcutText } from "../shortcuts";
 import { keepSizes, keptSizes, type Sizes } from "../components/Splitter";
 import { addLocal, apply, splitReport, newConversation, opening, type Conversation } from "./conversation";
 
-const MAX_ATTACH_BYTES = 25 * 1024 * 1024; // the most serve takes for one file
+const MAX_ATTACH_BYTES = 150 * 1024 * 1024; // the most serve takes for one file: attachments.MAX_BYTES
 
 /** A toast, in the window's corner. Timed (`ms`), dismissable, both, or neither: a persistent one
  *  (such as "Reconnecting…") stays until whatever showed it takes it away. One per id: showing an
@@ -649,7 +649,7 @@ export const useStore = create<State & Actions>((set, get) => {
       if (!api) return;
       for (const f of files) {
         if (f.size > MAX_ATTACH_BYTES) {
-          get().say(`${f.name} is over 25 MB, too large to attach.`, "error");
+          get().say(`${f.name} is over 150 MB, too large to attach.`, "error");
           continue;
         }
         set((s) => ({ attaching: s.attaching + 1 }));

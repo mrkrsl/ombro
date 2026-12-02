@@ -143,14 +143,14 @@ def test_next_slots_for_display():
 
 
 def test_a_due_slot_starts_once_detached_with_limits_fixed(home):
-    add_schedule(home, limits={"allowance": "conservative", "job_timeout": "15m"})
+    add_schedule(home, limits={"allowance": "moderate", "job_timeout": "15m"})
     starter = Starts()
     r = tick(home, ts(2026, 11, 12, 7, 30, 20), starter)
     assert len(r.started) == 1 and starter.dirs == r.started
     meta = jobs.read_job(r.started[0])[0]
     assert meta["schedule"] == "morning" and meta["due"] == "2026-11-12T07:30"
     assert meta["source"] == "schedule morning (schedules/morning.md), due 2026-11-12 07:30"
-    assert meta["limits"]["max_tokens"] == 300_000 and meta["limits"]["job_timeout"] == 900
+    assert meta["limits"]["max_tokens"] == 800_000 and meta["limits"]["job_timeout"] == 900
     assert "fictional teapot makers" in (r.started[0] / "spec.md").read_text()
     # The same minute again, and the next minute: nothing new.
     assert not tick(home, ts(2026, 11, 12, 7, 30, 50), starter).started
@@ -546,7 +546,7 @@ def test_schedule_add_saves_the_file_and_offers_the_install(home, monkeypatch, c
                 "--cron",
                 "30 7 * * 1-5",
                 "--allowance",
-                "conservative",
+                "moderate",
                 "--grace",
                 "5m",
             ]
@@ -554,7 +554,7 @@ def test_schedule_add_saves_the_file_and_offers_the_install(home, monkeypatch, c
         == 0
     )
     out = capsys.readouterr().out
-    assert "allowance conservative: 300,000 tokens" in out and "not installed yet" in out
+    assert "allowance moderate: 800,000 tokens" in out and "not installed yet" in out
     assert "local.ombro.tick.plist" in out and "Installed." in out
     meta, _ = mdfile.read(home.schedules_dir / "morning.md")
     assert meta == {
@@ -562,7 +562,7 @@ def test_schedule_add_saves_the_file_and_offers_the_install(home, monkeypatch, c
         "cron": "30 7 * * 1-5",
         "spec": "specs/teapots.md",
         "enabled": True,
-        "limits": {"allowance": "conservative"},
+        "limits": {"allowance": "moderate"},
         "grace": "5m",
     }
     assert no_system_scheduler.loaded

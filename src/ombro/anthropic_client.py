@@ -245,6 +245,20 @@ class AnthropicClient:
             raise ModelError(f"{self.host} listed no models")
         return sorted(ids)
 
+    def context_tokens(self, timeout: float = 10.0) -> int | None:
+        """How many input tokens this model reads at once (GET {endpoint}/models/{model}: max_input_tokens),
+        or None if the endpoint doesn't say."""
+        from urllib.parse import quote
+
+        key = self.key_getter()
+        try:
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(timeout)) as http:
+                resp = http.get(f"{self.base}/models/{quote(self.model, safe='')}", headers=self._headers(key))
+            n = resp.json().get("max_input_tokens") if resp.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+        return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1000 else None
+
     # -- the reply -----------------------------------------------------------
 
     def _parse(self, resp: httpx.Response) -> ModelReply:

@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from ombro.serve.app import Serve
 
 MAX_LIST = 500
-MAX_ATTACH_BYTES = 25 * 1024 * 1024  # as attachments.MAX_BYTES
 MAX_PUT_BYTES = 20 * 1024 * 1024
 
 
@@ -37,6 +36,21 @@ class Refused(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
+
+
+async def _read_body(r: Request, limit: int, too_big: str) -> bytes:
+    """The request body, refused (413) as soon as it is over `limit` bytes, before it is all read."""
+    try:
+        if int(r.headers.get("content-length") or 0) > limit:
+            raise Refused(413, too_big)
+    except ValueError:
+        raise Refused(400, "bad Content-Length") from None
+    out = bytearray()
+    async for chunk in r.stream():
+        out += chunk
+        if len(out) > limit:
+            raise Refused(413, too_big)
+    return bytes(out)
 
 
 def editing_paths(s: "Serve") -> list[Path]:
@@ -167,19 +181,19 @@ def file_routes(s: "Serve") -> list[Route]:
             return JSONResponse({"error": str(e)}, status_code=e.status)
 
     async def put_file(r: Request) -> Response:
-        data = await r.body()
-        if len(data) > MAX_PUT_BYTES:
-            return JSONResponse({"error": "that file is too big to send back"}, status_code=413)
         try:
+            data = await _read_body(r, MAX_PUT_BYTES, "that file is too big to send back")
             return JSONResponse(await asyncio.to_thread(_put, s, r.query_params.get("path"), data))
         except Refused as e:
             return JSONResponse({"error": str(e)}, status_code=e.status)
 
     async def attach(r: Request) -> Response:
-        data = await r.body()
-        if len(data) > MAX_ATTACH_BYTES:
-            return JSONResponse({"error": "that file is over 25 MB, too large to attach"}, status_code=413)
+        from ombro.attachments import MAX_BYTES
+
         try:
+            data = await _read_body(
+                r, MAX_BYTES, f"that file is over {MAX_BYTES // (1024 * 1024)} MB, too large to attach"
+            )
             return JSONResponse(await asyncio.to_thread(_attach, s, r.query_params.get("name"), data), status_code=201)
         except Refused as e:
             return JSONResponse({"error": str(e)}, status_code=e.status)

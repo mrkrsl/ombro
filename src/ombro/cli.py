@@ -1194,7 +1194,9 @@ def cmd_limits(args) -> int:
         if dropped:
             print(f"Removed values set by hand, so the level applies: {', '.join(dropped)}.")
     lim = load_limits(home)
-    meta, _ = mdfile.read(home.limits)
+    from ombro.settings import hand_set
+
+    meta = hand_set(mdfile.read(home.limits)[0])
     by_hand = [k for k in LEVEL_KEYS if k in meta]
     print(f"Allowance: {lim.allowance}" + (f" (set by hand: {', '.join(by_hand)})" if by_hand else ""))
     print(f"  job tokens       {format_tokens(lim.max_tokens)}")
@@ -1202,6 +1204,10 @@ def cmd_limits(args) -> int:
     print(f"  job time         {format_duration(lim.job_timeout)}")
     print(f"  each interview   {format_tokens(lim.interview_max_tokens)} tokens, {lim.interview_max_turns} answers")
     print(f"  each chat        {format_tokens(lim.chat_max_tokens)} tokens")
+    window = (
+        "as much as the model holds" if lim.chat_history_chars is None else f"{lim.chat_history_chars:,} characters"
+    )
+    print(f"  chat in view     {window}; {lim.chat_attach_chars:,} characters of each attached file")
     print(
         f"  notes.md         {lim.memory_notes_max_chars:,} characters; Ombro sees the last "
         f"{lim.memory_index_entries} index entries"
@@ -1552,7 +1558,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("limits", help="show the limits in force, or set the allowance level")
     s.add_argument("action", nargs="?", choices=["show", "set"], default="show")
-    s.add_argument("level", nargs="?", help="conservative, moderate, generous or unlimited")
+    s.add_argument("level", nargs="?", help="moderate, generous or unlimited")
     s.add_argument("--json", action="store_true", help="for show: print JSON, for interfaces")
     s.set_defaults(func=cmd_limits)
 
@@ -1681,7 +1687,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--crew")
     s.add_argument("--spec", help="for add: a spec saved in the crew (by name)")
     s.add_argument("--cron", help='for add: when, in local time, e.g. "30 7 * * 1-5"')
-    s.add_argument("--allowance", choices=["conservative", "moderate", "generous"], help="for add: the jobs' allowance")
+    s.add_argument("--allowance", choices=["moderate", "generous"], help="for add: the jobs' allowance")
     s.add_argument("--max-tokens", type=int, help="for add: the jobs' token cap")
     s.add_argument("--job-timeout", help="for add: the jobs' time limit, e.g. 15m")
     s.add_argument("--grace", help="for add: how late a slot may still start, e.g. 15m")

@@ -253,3 +253,18 @@ def test_the_providers_get_images_in_their_own_form():
         {"type": "input_text", "text": "What is this?"},
         {"type": "input_image", "image_url": "data:image/png;base64,QUJD"},
     ]
+
+
+def test_a_pdfs_text_is_pulled_out_once_for_a_crew_reading_it_in_pieces(tmp_path, monkeypatch):
+    from ombro import attachments
+
+    calls = []
+    monkeypatch.setattr(attachments, "pdf_text", lambda p: calls.append(p) or "Invented article. " * 10)
+    pdf = tmp_path / "Invented articles.pdf"
+    pdf.write_bytes(b"%PDF-1.4 one")
+    assert attachments.read(pdf).text.startswith("Invented article.")
+    attachments.read(pdf)
+    assert len(calls) == 1
+    pdf.write_bytes(b"%PDF-1.4 changed")  # a changed file is read again
+    attachments.read(pdf)
+    assert len(calls) == 2

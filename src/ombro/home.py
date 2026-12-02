@@ -208,7 +208,6 @@ LIMITS_META = {
     "memory_index_entries": 20,
     "memory_index_entry_chars": 200,
     "memory_search_max_chars": 4_000,
-    "chat_history_chars": 200_000,
     "chat_calls_per_message": 20,
     "fetch_max_query": 200,
     "chat_tool_max_calls": {
@@ -240,10 +239,16 @@ own job with a `limits:` block in its front matter.
 allowance: how far a job or interview may go before it is stopped. One of
 
   level          job tokens   rounds   job time   each interview   each chat
-  conservative     300,000       4       15m          50,000         100,000
-  moderate         800,000       8       30m         100,000         200,000
-  generous       2,000,000      16       2h          250,000       1,000,000
+  moderate         800,000       8       30m         100,000       1,500,000
+  generous       2,000,000      16       2h          250,000       3,000,000
   unlimited        no cap       50       4h           no cap          no cap
+
+  A chat keeps in view (chat_history_chars) 500,000 characters at moderate,
+  and at generous and unlimited as much as the model's context holds. Ombro
+  asks the provider how much that is, or learns it the first time the
+  provider says a chat is too long. Of each attached file, Ombro reads into
+  the chat (chat_attach_chars) 100,000 characters at moderate and 150,000 at
+  generous and unlimited.
 
 Tokens a provider serves from its cache (the conversation so far, sent again
 with each call; DeepSeek and OpenAI report them) count as a tenth of a token,
@@ -265,6 +270,8 @@ To set one value by hand instead, add it here; it wins over the level:
 - interview_max_tokens: total tokens for one interview (set-up, role or brief).
 - interview_max_turns: how many answers an interview may take.
 - chat_max_tokens: total tokens for one `ombro chat` session.
+- chat_history_chars: see Chat below (`auto` for as much as the model holds).
+- chat_attach_chars: the most of one attached file's text a chat reads in.
 
 Always in force:
 
@@ -289,8 +296,9 @@ Memory, in characters so they can be checked in a text editor:
 
 Chat:
 
-- chat_history_chars: once a conversation is longer than this, it is trimmed
-  in one step to about 60%: older files and reports read in it are cut to a
+- chat_history_chars: once a conversation is longer than this (or than the
+  model's context holds, whichever is less), it is trimmed in one step to
+  about 60%: older files and reports read in it are cut to a
   note first, then middle turns are left out. The opening turns and the
   recent ones always stay (the transcript keeps everything).
 - chat_calls_per_message: model calls Ombro may make for one message.
