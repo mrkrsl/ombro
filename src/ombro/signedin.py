@@ -17,6 +17,7 @@ opened by Ombro in it, only by the user, by hand, in the sign-in window."""
 from __future__ import annotations
 
 import fcntl
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -75,7 +76,13 @@ def sites_here(home: Any) -> list[str]:
         here = browser_name(home)
     except SignedInError:
         return []
-    return [r["site"] for r in sites(home) if r.get("browser", "") in ("", here)]
+    # By slug: a sign-in kept as "google-chrome" (before Linux browsers had their proper names) is
+    # the same browser, and the same lasting profile folder, as "Google Chrome".
+    return [r["site"] for r in sites(home) if _slug(r.get("browser", "")) in ("", _slug(here))]
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
 
 
 def _keep(home: Any, rows: list[dict[str, Any]]) -> None:

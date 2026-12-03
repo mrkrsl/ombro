@@ -770,6 +770,26 @@ def test_a_job_is_given_only_the_signed_in_sites_its_brief_names(home):
     assert signed_in_for_job(home, {}) == ([], [])  # a brief that names none: signed in nowhere
 
 
+def test_a_signed_in_site_the_brief_names_is_given_even_if_the_spec_leaves_it_out(home):
+    from ombro.jobs import names_site, signed_in_for_job
+    from ombro.settings import set_preference
+
+    set_preference(
+        home,
+        "signed_in_sites",
+        [
+            {"site": "forum.invalid", "added": "2026-12-02", "used": ""},
+            {"site": "x.com", "added": "2026-12-02", "used": ""},
+        ],
+    )
+    assert signed_in_for_job(home, {}, "Look up my latest karma on Forum.") == (["forum.invalid"], [])
+    assert signed_in_for_job(home, {}, "Read https://www.forum.invalid/u/me") == (["forum.invalid"], [])
+    assert signed_in_for_job(home, {}, "Summarise the forums' news.") == ([], [])  # another word
+    assert signed_in_for_job(home, {}, "Post it on x.com") == (["x.com"], [])
+    assert not names_site("Fix the x axis", "x.com")  # a short name counts only by its address
+    assert not names_site("see netx.com", "x.com")
+
+
 def test_the_report_says_where_the_job_was_signed_in_and_what_it_pressed():
     from ombro.report import browser_lines
 

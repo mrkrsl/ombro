@@ -115,6 +115,9 @@ KEEP_RUNNING = (
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
+    # Chrome warns in a bar across a real window that --disable-blink-features "is unsupported";
+    # this keeps the flag (navigator.webdriver stays false) without the bar.
+    "--test-type",
 )
 WINDOWS = ("real", "headless")
 # Set by `ombro serve` running as a service (a server, the Mini, a container): no one sees its screen.
@@ -315,10 +318,35 @@ def check_other(path: str, timeout: float = START_TIMEOUT) -> str:
     return f"{_name(found)} ({version.get('product', 'Chromium')})"
 
 
+# What people call a browser whose program is named for the command line (Linux): the macOS app's name.
+LINUX_NAMES = {
+    "google-chrome": "Google Chrome",
+    "google-chrome-stable": "Google Chrome",
+    "chrome": "Google Chrome",
+    "chromium": "Chromium",
+    "chromium-browser": "Chromium",
+    "microsoft-edge": "Microsoft Edge",
+    "microsoft-edge-stable": "Microsoft Edge",
+    "msedge": "Microsoft Edge",
+    "brave-browser": "Brave Browser",
+    "brave-browser-stable": "Brave Browser",
+    "brave": "Brave Browser",
+    "vivaldi": "Vivaldi",
+    "vivaldi-stable": "Vivaldi",
+    "vivaldi-bin": "Vivaldi",
+    "helium": "Helium",
+    "helium-browser": "Helium",
+}
+
+
 def _name(path: str) -> str:
-    """ "Google Chrome" for /Applications/Google Chrome.app/..., "chromium" for /usr/bin/chromium."""
+    """ "Google Chrome" for /Applications/Google Chrome.app/... and for /usr/bin/google-chrome;
+    an unknown program by its file name."""
     m = re.search(r"/([^/]+)\.app/", path)
-    return m.group(1) if m else Path(path).name
+    if m:
+        return m.group(1)
+    base = Path(path).name
+    return LINUX_NAMES.get(base.lower(), base)
 
 
 _answered: dict[str, tuple[float, bool]] = {}
@@ -1720,6 +1748,18 @@ SIGNIN_JS = r"""
 """
 
 
+def _known_signed_in(browser: Browser, site: str) -> bool:
+    """Whether the user has signed in to this site in Ombro's own browser (Settings › Browser Use)."""
+    if browser.home is None:
+        return False
+    try:
+        from ombro import signedin
+
+        return site in signedin.sites_here(browser.home)
+    except Exception:  # a missing or unreadable preferences file: no sign-ins known
+        return False
+
+
 def _signed_out(page: Page) -> bool:
     """Whether the page is asking to sign in: a sign-in address, or a password field on a page that
     says sign in or log in."""
@@ -1815,6 +1855,16 @@ def _page_result(page: Page, max_chars: int, what: str = "", ctx: ToolContext | 
             f"itself. Say in did_not_do that the user needs to sign in to {site} again (`ombro sites add "
             f"{site}`, or Settings › Browser Use)."
         )
+    elif (
+        site and site not in page.browser.signed_in and _known_signed_in(page.browser, site) and _front_signed_out(page)
+    ):
+        # The user is signed in to this site in Ombro, but this job wasn't given it: their sign-in is
+        # fine, and asking them to sign in again would be wrong.
+        what = (what + " " if what else "") + (
+            f"This page is signed out because this job wasn't given the user's sign-in to {site}, not "
+            f"because they aren't signed in: they are, in Ombro. Don't ask them to sign in. Say in "
+            f"did_not_do that the job needed their {site} sign-in, and that a brief naming {site} gets it."
+        )
     captcha = page.captcha()
     if captcha and ctx is not None and can_wait(page.browser):
         # Only a person can get past a CAPTCHA: Ombro asks the user, and waits for them.
@@ -1858,8 +1908,22 @@ OPEN_DESC = (
     "Open a web page in the browser and read it: for pages that need JavaScript, or that web.fetch "
     "can't read. Returns the visible text and the links, buttons and fields on the page, each with a ref "
     "(e12) for browser.click, browser.type and browser.submit. Each role has one page; opening another "
-    "address replaces it. A new, empty browser: you are signed in to nothing."
+    "address replaces it."
 )
+
+
+def open_desc(signed_in: list[str]) -> str:
+    """browser.open's description, saying which sites this browser is signed in to as the user."""
+    if not signed_in:
+        return OPEN_DESC + " A new, empty browser: you are signed in to nothing."
+    return OPEN_DESC + (
+        f" The user's own sign-ins are in this browser for: {', '.join(signed_in)}. On those sites you "
+        "are signed in as them: open the site and read the page before saying otherwise, and never ask "
+        "them to sign in there unless the page itself asks for it (Ombro then asks them for you). "
+        "Every other site is signed out."
+    )
+
+
 CLICK_DESC = (
     'Click a link or an ordinary button on the page you have open (a tab, "show more", a menu, a '
     "cookie banner, a search box's button, a form of filters or dates), by its ref, and read the page "
@@ -2202,7 +2266,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
     tools = [
         Tool(
             "browser.open",
-            OPEN_DESC,
+            open_desc(browser.signed_in),
             {
                 "type": "object",
                 "additionalProperties": False,
