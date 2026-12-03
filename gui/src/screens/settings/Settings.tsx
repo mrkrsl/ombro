@@ -26,6 +26,11 @@ const PAGES: [SettingsPage, string, ReactElement][] = [
   ["browser", "Browser Use", <Globe key="b" size={22} />],
 ];
 
+/** The title bar's words on a settings page: the page's own name. */
+export function settingsTitle(page: SettingsPage): string {
+  return PAGES.find(([id]) => id === page)?.[1] ?? "Settings";
+}
+
 /** The pages that start a group, after a space. */
 const GROUP_STARTS = new Set<SettingsPage>(["crews", "setup"]);
 

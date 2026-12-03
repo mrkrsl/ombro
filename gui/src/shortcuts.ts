@@ -17,6 +17,8 @@ export const SHORTCUTS: { key: string; shift: boolean; action: ShortcutAction; l
   { key: "n", shift: false, action: "new", label: "New chat" },
   { key: "b", shift: false, action: "sidebar", label: "Show or hide the sidebar" },
   { key: "i", shift: false, action: "inspector", label: "Show or hide the side panel" },
+  // Beside Cmd B for the sidebar: Shift for the panel on the other side.
+  { key: "b", shift: true, action: "inspector", label: "Show or hide the side panel" },
   { key: ",", shift: false, action: "settings", label: "Settings" },
   { key: "j", shift: false, action: "jobs", label: "Jobs" },
   // Cmd A stays Select All in the input box.

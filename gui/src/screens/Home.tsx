@@ -1,7 +1,7 @@
 // Home (designs 01, 02, 17): the Lead's avatar in the wordmark's place, who you're working with, the counts, the Lead and
 // each crew with its roles, and the greeting above the input. Typing starts a chat.
 
-import { HomeAvatar } from "../components/Avatar";
+import { HomeAvatar, ReplyAvatar } from "../components/Avatar";
 import { Markdown } from "../components/Markdown";
 import { opening } from "../store/conversation";
 import { useStore } from "../store/store";
@@ -60,9 +60,13 @@ export function HomeGreeting() {
   // A fresh install: set-up's first question is the greeting (it arrives a moment after start).
   const welcome = useStore((s) => (s.welcome ? s.conversations[s.current ?? ""]?.question?.field.label ?? "" : null));
   if (welcome === "") return null;
+  const text = welcome ?? opener ?? opening(name, first);
   return (
-    <div className="column">
-      <Markdown className="greeting line lead" text={welcome ?? opener ?? opening(name, first)} />
+    <div className="column greeting-turn">
+      <div className="turn">
+        <ReplyAvatar id="home:greeting" seed={text} moving />
+        <Markdown className="greeting line lead" text={text} />
+      </div>
     </div>
   );
 }

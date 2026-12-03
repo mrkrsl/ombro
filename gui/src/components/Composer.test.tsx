@@ -16,12 +16,12 @@ const commands: CommandView[] = [
 beforeEach(() => useStore.setState({ commands, summary: null, toasts: [], attached: [], attaching: 0 }));
 
 describe("the composer", () => {
-  it("has no usage line under the input: the commands hint, then the model, on the right", () => {
+  it("has only Chat / Brief, the input, the paperclip and send in its row: no usage, model or hint", () => {
     const { container } = render(<Composer conversation={{ ...newConversation("s"), usage: { total: 1500, max: 150000 } }} />);
-    const footer = container.querySelector(".footer")!;
-    expect(footer).not.toHaveTextContent("Usage");
-    const items = [...footer.children].map((el) => el.className);
-    expect(items.slice(-2)).toEqual(["hint", "model"]);
+    const row = container.querySelector(".input-box")!;
+    expect(row).not.toHaveTextContent("Usage");
+    expect(row).not.toHaveTextContent("for commands");
+    expect(row).not.toHaveTextContent("Ombro:");
   });
 
   it("lists the commands that match what has been typed", async () => {
