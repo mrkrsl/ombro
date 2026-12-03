@@ -8,27 +8,23 @@ import { useEffect, useRef } from "react";
 import { OmbroAvatar, facesByMood, type OmbroAvatarHandle, type Palette } from "./ombro-avatar";
 import { useStore, type Theme } from "../store/store";
 
-/** Sizes in px: the panel, not counting its shadow. */
-export const REPLY_SIZE = 28;
+/** Sizes in px: the grid of pixels, square to the page, with no tile behind it. */
+export const REPLY_SIZE = 24;
 export const THINKING_SIZE = 24;
 export const JOB_SIZE = 15;
-export const HOME_SIZE = 168;
+export const HOME_SIZE = 132;
 
-/** In the Ombro blues (tokens.css), as the logo: in light mode a dark panel with light pixels (the
- * mid ones brighter than the library's, which read dark at these sizes); in dark mode the other
- * way round, a light panel with dark pixels, as the dark mode logo, its shadow the 500 blue (black
- * can't be told from the background at this size). */
+/** Monochrome, every size alike: black pixels on a grid of light grey ones in light mode, white on
+ * dark grey in dark mode (tokens.css --avatar-on, --avatar-off), the levels between them in grey. */
 const PALETTES: Record<Theme, Partial<Palette>> = {
-  light: { panel: "#031216", shadow: "#93c4d0", mid: "#93c4d0" },
-  dark: { panel: "#c7e3eb", shadow: "#205360", off: "#afd4de", dim: "#7fb0bf", mid: "#3f8395", on: "#031216" },
+  light: { panel: "transparent", off: "#e7e7e7", dim: "#b5b5b5", mid: "#6b6b6b", on: "#000000" },
+  dark: { panel: "transparent", off: "#303030", dim: "#5e5e5e", mid: "#a8a8a8", on: "#ffffff" },
 };
 
-/** The sidebar's: no panel, so the pixels sit on the sidebar itself; the unlit ones a faint grid,
- * so it never disappears between effects. */
-const JOB_PALETTES: Record<Theme, Partial<Palette>> = {
-  light: { panel: "transparent", off: "#dbe8ec", dim: "#93c4d0", mid: "#3f8395", on: "#031216" },
-  dark: { panel: "transparent", off: "#1d3a42", dim: "#3f8395", mid: "#93c4d0", on: "#ebf5f7" },
-};
+const JOB_PALETTES = PALETTES;
+
+/** No tile, no shadow, no slant: the grid alone. */
+const BARE = { shadow: false, skew: false } as const;
 
 const usePalette = (set: Record<Theme, Partial<Palette>>) => set[useStore((s) => s.theme)];
 
@@ -139,6 +135,7 @@ export function ReplyAvatar({ id, seed, moving, quiet = false }: { id: string; s
         intro={INTROS}
         idle={NEWEST_IDLE}
         palette={palette}
+        {...BARE}
         label="Ombro"
       />
     </span>
@@ -173,6 +170,7 @@ export function ThinkingAvatar({ title, background = false }: { title: string; b
       intro={null}
       face="calm"
       palette={palette}
+      {...BARE}
       think={{ texts }}
       label={background ? "A job from this chat is working in the background" : "Ombro is thinking"}
     />
@@ -215,6 +213,7 @@ export function HomeAvatar() {
       intro={null}
       face="happy"
       palette={palette}
+      {...BARE}
       think={{ faces: facesByMood("positive", "neutral", "thinking"), texts: HOME_WORDS }}
       label="Ombro"
     />

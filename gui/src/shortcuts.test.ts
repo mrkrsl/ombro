@@ -10,6 +10,8 @@ describe("shortcuts", () => {
     expect(shortcutFor(press("n", { ctrlKey: true }), true)).toBeNull();
     expect(shortcutFor(press("n", { ctrlKey: true }), false)).toBe("new");
     expect(shortcutFor(press("b", { metaKey: true }), true)).toBe("sidebar");
+    expect(shortcutFor(press("B", { metaKey: true, shiftKey: true }), true)).toBe("inspector");
+    expect(shortcutFor(press("i", { metaKey: true }), true)).toBe("inspector");
     expect(shortcutFor(press(",", { metaKey: true }), true)).toBe("settings");
     expect(shortcutFor(press("j", { metaKey: true }), true)).toBe("jobs");
     expect(shortcutFor(press("d", { metaKey: true }), true)).toBe("scheduled");

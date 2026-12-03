@@ -1,44 +1,75 @@
-/* Ombro blues 100–700 (tui/look.py), as light and dark tokens. The window follows the
-   preference (data-theme on <html>), else the system. */
+/* Monochrome: black, white and greys, with one colour for alerts (an orange dot, and a red one for
+   problems), and a deep teal for links and buttons (a pale one in dark mode). The window follows the preference (data-theme on <html>), else the system. Dark mode
+   isn't the negative of light: the page is a dark grey, so the side panels can fall away from it
+   into black. */
 :root {
-  --ombro-100: #ebf5f7;
-  --ombro-200: #c7e3eb;
-  --ombro-300: #93c4d0;
-  --ombro-400: #3f8395;
-  --ombro-500: #205360;
-  --ombro-600: #0e2c33;
-  --ombro-700: #031216;
+  --alert: #ffae00; /* the dot beside something new, and a notice's action */
+  --alert-red: #c60000; /* the dot beside a problem */
 
   --bg: #ffffff;
-  --sidebar: #fafafa;
-  --text: var(--ombro-700);
-  --strong: var(--ombro-700);
-  --muted: var(--ombro-400);
-  --dim: var(--ombro-300);
-  --accent: var(--ombro-500);
-  --link: var(--ombro-500); /* every link, read or not */
-  --greeting: var(--ombro-500);
-  --working-bg: var(--ombro-100); /* the thinking line's pill */
-  --you-bg: #f2f2f2; /* your chat bubbles, the same grey as --panel-bg */
-  --you-text: #434343;
-  --panel-bg: #f2f2f2; /* panels in a page: code and previews, notes, asks to confirm */
-  --border: var(--ombro-500);
-  --rule: #e6eef0;
-  --list-rule: #d2e0e4; /* between the rows of a list: a notch darker than --rule */
-  --hover: #eef6f8;
+  --text: #000000;
+  --strong: #000000;
+  --muted: #6b6b6b; /* the tint of grey under a list's rows, hints */
+  --dim: #a3a3a3;
+  --accent: #1e1e1e; /* buttons and the odd emphasis: as near black as the text */
+  --icon: #696969; /* the panel buttons, the settings cog */
+  --link: #205360;
+  --link-hover: rgb(32 83 96 / 0.08); /* the faint wash under a link-like button */
+  --button: #205360; /* a primary button's fill; a secondary one's outline and words */
+  --button-text: #ffffff; /* on a primary button */
+  --button-hover: #2b6878; /* a primary button under the pointer: a shade lighter */
+  --greeting: #000000;
+  --working-bg: #f5f5f5;
+  --you-bg: #f5f5f5; /* your chat bubbles */
+  --you-text: #000000;
+  --panel-bg: #f5f5f5; /* panels in a page: code and previews, notes, asks to confirm */
+  --border: #1e1e1e;
+  --rule: #d7d7d7;
+  --list-rule: #d7d7d7;
+  --hover: #f0f0f0;
   --menu-bg: #ffffff;
-  --menu-pick: #d6eef5;
-  --fade: #cae2e9; /* the blue of the arc behind the foot of the window */
-  --feed-text: var(--ombro-600); /* background work in the side panel: a shade softer than text */
-  --input-border: #286e80; /* the design's input stroke */
-  --report-bg: var(--bg); /* the report card */
-  --deliver-bg: #f4f9fa; /* under the deliverables, and the delivered message in the chat: a breath of blue */
-  --deliver-card: #ffffff; /* a deliverable, standing off that */
-  --pill: var(--ombro-400);
-  --sidebar-glass: rgb(250 250 250 / 0.6); /* the panels let the arc show through */
-  --panel-glass: rgb(255 255 255 / 0.45);
-  --error: #8a1c1c;
-  --notice: var(--ombro-700); /* something to know that isn't an error, such as a server to update */
+  --menu-pick: #ebebeb;
+  --feed-text: #1e1e1e;
+  --input-border: #d7d7d7;
+  --report-bg: var(--bg);
+  --deliver-bg: transparent; /* the deliverables sit on the panel itself */
+  --deliver-card: #ffffff;
+  --deliver-stroke: #d8d8d8;
+  --pill: #000000; /* Chat / Brief: the one in use, and the track's outline */
+  --pill-text: #ffffff;
+  --pill-off: #eeeeee; /* the track, behind the one not in use */
+  --error: #c60000;
+  --notice: #000000;
+
+  /* The foot of the window, where you type: it stands proud of the page, the halftone behind it. */
+  --foot-bg: #ffffff;
+  --halftone: #d6d6d6; /* the dots */
+  --halftone-wash: rgb(0 0 0 / 0.045); /* the faint shade under them, deepest at the foot */
+  /* The side panels fall away behind the page: darkest at the edge they share with it (the first
+     20px or so), fading out. The sidebar is see-through, so the halftone shows through it a little. */
+  --sidebar-edge: rgb(226 226 226 / 0.6); /* over white: #eeeeee */
+  --sidebar-near: rgb(241 241 241 / 0.6); /* #f6f6f6 */
+  --sidebar-far: rgb(255 255 255 / 0.6);
+  --panel-edge: #e9e9e9;
+  --panel-near: #f6f6f6;
+  --panel-far: #ffffff;
+  /* A button that can't be used yet: solid, so nothing shows through it. */
+  --disabled-bg: #cfcfcf;
+  --disabled-text: #ffffff;
+  --disabled-line: #c4c4c4;
+  /* The slash menu: frosted, over the page. */
+  --frost: rgb(255 255 255 / 0.82);
+  --frost-edge: #bdbdbd;
+  --slash-rule: #e4e4e4; /* between its rows: lighter than --rule */
+  /* The Ombro avatar: foreground and background pixels, no tile. */
+  --avatar-on: #000000;
+  --avatar-off: #e7e7e7;
+  /* Notices across the top of the page, stacked, each a shade lighter. */
+  --toast-1: #3c3c3c;
+  --toast-2: #646464;
+  --toast-3: #7c7c7c;
+  --toast-text: #ffffff;
+
   /* The Lead's and the crews' own words (replies, handovers, background work) are in Zilla Slab;
      everything else, your words included, in Geist. Zilla looks smaller than Geist at the same
      size, so it is set a size or two larger beside it. */
@@ -48,36 +79,62 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f2a31;
-  --sidebar: #0b1f24;
-  --text: var(--ombro-100);
+  --bg: #1e1e1e;
+  --text: #ffffff;
   --strong: #ffffff;
-  --muted: var(--ombro-300);
-  --dim: #4f7f8b;
-  --accent: var(--ombro-200);
-  --link: var(--ombro-300);
-  --greeting: var(--ombro-100);
-  --working-bg: var(--ombro-700);
-  --you-bg: #1c4652;
-  --you-text: var(--ombro-100);
-  --panel-bg: #163842; /* as --hover: dark mode is unchanged */
-  --border: #2f6b7a;
-  --rule: #1b3c45;
-  --list-rule: #285561; /* a notch lighter than --rule */
-  --hover: #163842;
-  --menu-bg: #12323a;
-  --menu-pick: #1c4652;
-  --fade: var(--ombro-700); /* the arc at the foot: as dark as the blues go */
-  --feed-text: var(--ombro-200);
-  --input-border: #2f6b7a;
-  --report-bg: var(--ombro-700); /* the report card: as dark as the blues go */
-  --deliver-bg: #12303a; /* a breath lighter than the page */
-  --deliver-card: #163842;
-  --pill: var(--ombro-200);
-  --sidebar-glass: rgb(11 31 36 / 0.6);
-  --panel-glass: rgb(15 42 49 / 0.45);
-  --error: #f3b4b4;
-  --notice: var(--ombro-200);
+  --muted: #a6a6a6;
+  --dim: #6e6e6e;
+  --accent: #f1f1f1;
+  --icon: #696969;
+  --link: #c7e3eb;
+  --link-hover: rgb(199 227 235 / 0.09);
+  --button: #c7e3eb;
+  --button-text: #000000;
+  --button-hover: #b0d5df; /* a shade deeper */
+  --greeting: #ffffff;
+  --working-bg: #0a0a0a;
+  --you-bg: #0a0a0a;
+  --you-text: #ffffff;
+  --panel-bg: #2a2a2a;
+  --border: #f1f1f1;
+  --rule: #4b4b4b;
+  --list-rule: #4b4b4b;
+  --hover: #2c2c2c;
+  --menu-bg: #262626;
+  --menu-pick: #363636;
+  --feed-text: #e6e6e6;
+  --input-border: #4b4b4b;
+  --report-bg: var(--bg);
+  --deliver-bg: transparent;
+  --deliver-card: #323232;
+  --deliver-stroke: #000000;
+  --pill: #f1f1f1;
+  --pill-text: #000000;
+  --pill-off: #303030;
+  --error: #ff6b6b;
+  --notice: #ffffff;
+
+  --foot-bg: #0a0a0a;
+  --halftone: #4a4a4a;
+  --halftone-wash: rgb(255 255 255 / 0.02);
+  --sidebar-edge: rgb(8 8 8 / 0.6);
+  --sidebar-near: rgb(16 16 16 / 0.6);
+  --sidebar-far: rgb(50 50 50 / 0.6);
+  --panel-edge: #111111;
+  --panel-near: #191919;
+  --panel-far: #242424;
+  --disabled-bg: #3a3a3a;
+  --disabled-text: #7a7a7a;
+  --disabled-line: #444444;
+  --frost: rgb(30 30 30 / 0.82);
+  --frost-edge: #5a5a5a;
+  --slash-rule: #383838; /* darker than --rule */
+  --avatar-on: #ffffff;
+  --avatar-off: #303030;
+  --toast-1: #3c3c3c;
+  --toast-2: #646464;
+  --toast-3: #7c7c7c;
+  --toast-text: #ffffff;
   color-scheme: dark;
 }
 

@@ -43,6 +43,9 @@ export function Conversation({ conversation }: { conversation: C }) {
     <div className="page" ref={page}>
       <div className="column">
         <Lines lines={conversation.lines} chat={conversation.id} busy={conversation.state === "working"} />
+        {/* Under the last message: the thinking line goes here (the input draws it), then room for
+            the next message to come in. */}
+        <div id="thinking-slot" className="thinking-slot" />
         <div ref={end} />
       </div>
     </div>

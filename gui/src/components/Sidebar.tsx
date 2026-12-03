@@ -1,12 +1,31 @@
-// The sidebar: the wordmark, New, the chats, then Jobs, Approvals, Scheduled and Settings.
+// The sidebar: the wordmark, Jobs, Approvals and Scheduled, a rule, New and the chats; the settings
+// cog in the bottom-left corner (in the foot instead, when the page has one).
 
-import { BriefcaseBusiness, CalendarClock, Check, CircleCheck, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Settings, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
 import { useStore } from "../store/store";
 import { Logo } from "./Logo";
 import { clampSidebar, SIDEBAR_DEFAULT, Splitter } from "./Splitter";
 
-export function Sidebar() {
+/** Settings, as the cog alone. */
+export function SettingsCog() {
+  const screen = useStore((s) => s.screen);
+  const show = useStore((s) => s.show);
+  return (
+    <button
+      className="icon-button settings-cog"
+      aria-label="Settings"
+      title="Settings"
+      onClick={() => show("settings")}
+      aria-current={screen === "settings" ? "page" : undefined}
+    >
+      <Settings size={24} />
+    </button>
+  );
+}
+
+/** `cog`: the settings cog goes at the sidebar's foot (there's no foot under the page). */
+export function Sidebar({ cog = true }: { cog?: boolean }) {
   const { chats, counts, summary, screen, chatOn, current, goHome, openChat, deleteChat, pinChat, show, toggleSidebar, resumeSetup, running, setSizes } =
     useStore();
   // Set-up in progress, to come back to from a page (not while its welcome waits on the home screen).
@@ -42,8 +61,21 @@ export function Sidebar() {
         </button>
       </div>
       <div className="logo-wrap" data-tauri-drag-region>
-        <Logo size={27} />
+        <Logo size={30} />
       </div>
+      <div className="sidebar-nav">
+        <button className="nav" onClick={() => show("jobs")} aria-current={screen === "jobs" ? "page" : undefined}>
+          <BriefcaseBusiness size={22} /> Jobs{jobsCount ? ` (${jobsCount})` : ""}
+          {c && c.unseen > 0 && <span className="alert-dot jobs-new" aria-label="Newly completed" role="img" title="Newly completed" />}
+        </button>
+        <button className="nav" onClick={() => show("approvals")} aria-current={screen === "approvals" ? "page" : undefined}>
+          <Check size={22} /> Approvals{c ? ` (${c.waiting})` : ""}
+        </button>
+        <button className="nav" onClick={() => show("scheduled")} aria-current={screen === "scheduled" ? "page" : undefined}>
+          <CalendarClock size={22} /> Scheduled{c ? ` (${c.scheduled})` : ""}
+        </button>
+      </div>
+      <hr className="sidebar-rule" />
       <button className="nav new" onClick={goHome} aria-current={screen === "home" ? "page" : undefined}>
         <Plus size={22} /> New
       </button>
@@ -90,25 +122,11 @@ export function Sidebar() {
           </li>
         ))}
       </ul>
-      <div className="sidebar-foot">
-        <button className="nav" onClick={() => show("jobs")} aria-current={screen === "jobs" ? "page" : undefined}>
-          <BriefcaseBusiness size={22} /> Jobs{jobsCount ? ` (${jobsCount})` : ""}
-          {c && c.unseen > 0 && (
-            <CircleCheck size={18} className="jobs-new" aria-label="Newly completed" role="img">
-              <title>Newly completed</title>
-            </CircleCheck>
-          )}
-        </button>
-        <button className="nav" onClick={() => show("approvals")} aria-current={screen === "approvals" ? "page" : undefined}>
-          <Check size={22} /> Approvals{c ? ` (${c.waiting})` : ""}
-        </button>
-        <button className="nav" onClick={() => show("scheduled")} aria-current={screen === "scheduled" ? "page" : undefined}>
-          <CalendarClock size={22} /> Scheduled{c ? ` (${c.scheduled})` : ""}
-        </button>
-        <button className="nav settings" onClick={() => show("settings")} aria-current={screen === "settings" ? "page" : undefined}>
-          <Settings size={22} /> Settings
-        </button>
-      </div>
+      {cog && (
+        <div className="sidebar-cog">
+          <SettingsCog />
+        </div>
+      )}
     </nav>
   );
 }

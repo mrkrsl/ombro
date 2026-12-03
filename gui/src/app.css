@@ -1,25 +1,68 @@
-/* The window: sidebar, main column, and the parts of each (designs 01–05, 17). */
+/* The window: the sidebar and the page above the foot (where you type), the side panel beside both.
+   The foot runs under the sidebar to the window's left edge; a halftone shadow rises behind it. */
 
 .window {
   display: flex;
   height: 100vh;
   overflow: hidden;
-  /* One arc of blue across the whole foot of the window, deepest in the middle and thinning
-     towards the corners; the sidebar and the inspector are see-through over it. */
-  background:
-    radial-gradient(ellipse 88% 165px at 50% 100%, var(--fade) 0%, var(--fade) 30%, transparent 100%),
-    var(--bg);
+  background: var(--bg);
+}
+
+/* The sidebar and the page, over the foot. */
+.shell {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.upper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* The halftone: dots that grow towards the foot, in an oval as wide as the window, over a faint
+   wash. Behind the page and the sidebar (which is see-through), never in the way of the pointer. */
+.halftone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 120px;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 75% 100% at 50% 100%, var(--halftone-wash), transparent 100%);
+}
+
+.halftone canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.upper > .sidebar {
+  position: relative;
+  z-index: 1;
+}
+
+.upper > .main {
+  position: relative;
+  z-index: 1;
 }
 
 /* -- sidebar ------------------------------------------------------------------- */
 
+/* See-through, and shaded where it meets the page, so it seems to sit behind it. */
 .sidebar {
   position: relative;
   width: var(--sidebar-w, 258px); /* 258px by default: room between the window buttons and the sidebar button */
   flex: none;
   display: flex;
   flex-direction: column;
-  background: var(--sidebar-glass);
+  background: linear-gradient(to right, var(--sidebar-far), var(--sidebar-near) calc(100% - 22px), var(--sidebar-edge));
   padding: 0 0 20px;
   user-select: none;
 }
@@ -38,7 +81,22 @@
 }
 
 .sidebar .logo-wrap {
-  padding: 14px 0 18px 58px;
+  padding: 26px 0 30px 54px;
+}
+
+/* Jobs, Approvals and Scheduled first; a rule; then New and the chats. */
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-rule {
+  height: 1px;
+  margin: 22px 22px 20px;
+  background: var(--rule);
+  border: 0;
+  flex: none;
 }
 
 .nav {
@@ -52,8 +110,8 @@
   border-radius: 8px;
   background: none;
   text-align: left;
-  cursor: pointer;
-  font-size: 16px;
+  cursor: default;
+  font-size: 15px;
 }
 
 .nav:hover,
@@ -82,11 +140,28 @@
   flex: none;
 }
 
-/* More room below than above, so a long list of chats stands clear of Jobs. */
+/* Something new: the orange dot. */
+.alert-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--alert);
+}
+
+.alert-dot.red {
+  background: var(--alert-red);
+}
+
+.nav .alert-dot {
+  margin-left: -4px;
+}
+
 .chats {
   flex: 1;
   overflow-y: auto;
-  margin: 12px 0 32px;
+  margin: 8px 0 12px;
   padding: 0;
   list-style: none;
 }
@@ -100,8 +175,8 @@
   border-radius: 8px;
   background: none;
   text-align: left;
-  cursor: pointer;
-  font-size: 14px;
+  cursor: default;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -129,7 +204,7 @@
   border-radius: 6px;
   background: var(--hover);
   color: var(--muted);
-  cursor: pointer;
+  cursor: default;
 }
 
 .chat-row .chat-pin {
@@ -164,23 +239,31 @@
 .chat-row .chat-delete:hover,
 .chat-row .chat-pin:hover {
   color: var(--text);
-  background: var(--sidebar, var(--bg));
+  background: var(--bg);
 }
 
-/* A chat with a job running: a small faceless avatar before its title, cycling its effects
-   (still, for anyone who asks for less motion). */
+/* A chat with a job running: a small avatar before its title, cycling its effects (still, for
+   anyone who asks for less motion). */
 .chat-link .job-avatar {
   vertical-align: -3px;
   margin-right: 9px;
 }
 
-.sidebar-foot .nav + .nav {
-  margin-top: 1px;
+/* Settings: the cog alone, in the window's bottom-left corner: in the foot when there is one,
+   else at the foot of the sidebar. */
+.settings-cog {
+  width: 40px;
+  height: 40px;
+  color: var(--icon);
 }
 
-/* Jobs, Approvals and Scheduled are a group; Settings stands apart below them. */
-.sidebar-foot .nav.settings {
-  margin-top: 40px;
+.settings-cog[aria-current="page"] {
+  color: var(--text);
+}
+
+.sidebar-cog {
+  flex: none;
+  padding: 0 0 0 22px;
 }
 
 .icon-button {
@@ -191,8 +274,8 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--accent);
-  cursor: pointer;
+  color: var(--icon);
+  cursor: default;
 }
 
 .icon-button:hover {
@@ -206,36 +289,93 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  container-type: inline-size; /* the title lines up with the column below it */
 }
 
 .main-top {
+  position: relative;
   height: 52px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px 0 24px;
 }
 
-/* The sidebar button, when the sidebar is hidden: its icon starts 8 points after the green window
+.main-top > .icon-button {
+  position: absolute;
+  top: 10px;
+  z-index: 2;
+}
+
+.main-top > .icon-button.left {
+  left: 16px;
+}
+
+.main-top > .icon-button.right {
+  right: 16px;
+}
+
+/* The sidebar button, when the sidebar is hidden: its icon starts 18 points after the green window
    button (whose right edge is 71 points in), whatever the zoom. The icon sits 5px into its button. */
-.mac .main-top.wide {
-  padding-left: calc(79px / var(--zoom, 0.9) - 5px);
+.mac .main-top > .icon-button.left {
+  left: calc(89px / var(--zoom, 0.9) - 5px);
+}
+
+/* The title starts where the avatars, the replies and Chat / Brief start: the column's left edge.
+   With the sidebar hidden, it keeps clear of the window buttons in a narrow window. */
+.main-top .column {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.main-top.wide .column {
+  padding-left: max(32px, calc(140px - (100cqw - 780px) / 2));
+}
+
+/* Jobs, Approvals, Scheduled, a handover: their wider column. */
+.main-top .column.at-wide {
+  max-width: 960px;
+}
+
+.main-top.wide .column.at-wide {
+  padding-left: max(32px, calc(140px - (100cqw - 960px) / 2));
+}
+
+/* Settings: over its list of pages, level with their icons, at the window's left. */
+.main-top .column.at-settings {
+  max-width: none;
+  margin: 0;
+  padding-left: 24px;
+}
+
+.main-top.wide .column.at-settings {
+  padding-left: 140px;
 }
 
 .main-top .title {
   flex: 1;
+  min-width: 0;
   font-size: 16px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-right: 32px;
 }
 
+/* Words scroll all the way down to the foot, over the halftone, with no fade. (Tried: fading them
+   out just above the halftone, mask from calc(100% - 190px) to calc(100% - 112px) with 120px of
+   padding; it read as wasted space.) */
 .page {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding-bottom: 32px;
+}
+
+.main:has(.greeting-turn) > .page {
+  padding-bottom: 0;
 }
 
 .column {
@@ -248,7 +388,7 @@
 /* -- the conversation --------------------------------------------------------------- */
 
 .lines {
-  padding: 28px 0 24px;
+  padding: 28px 0 0;
   display: flex;
   flex-direction: column;
   gap: 30px;
@@ -270,20 +410,20 @@
 /* The Lead's turns: its avatar in a gutter on the left, its words beside it. Its further lines in
    the same turn line up with the words. */
 .lines {
-  --gutter: 45px; /* the 28px avatar and its shadow (33px), and 12px */
+  --gutter: 38px; /* the 24px avatar, square to the page, and 14px */
 }
 
 .turn {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   align-items: flex-start;
 }
 
-/* Raised a little, so the first line of words sits level with the middle of the face. */
+/* The first line of words level with the middle of the grid. */
 .reply-avatar {
   display: block;
   flex: none;
-  margin-top: -3px;
+  margin-top: 1px;
 }
 
 .turn > :last-child {
@@ -395,15 +535,17 @@
   padding: 0;
   background: none;
   color: var(--link);
-  cursor: pointer;
+  cursor: default;
   font-weight: 600;
 }
 
-/* Every link in the app: the brand's blue, underlined, the same once visited. */
+/* Every link in the app: the teal of the buttons, underlined, the same once visited. An app, not a
+   web page: the arrow over links and buttons, never the pointing hand. */
 a,
 a:visited {
   color: var(--link);
   text-decoration: underline;
+  cursor: default;
 }
 
 /* A proposal's changes from the current file: folded away, wrapped, never wider than the page. */
@@ -412,7 +554,7 @@ a:visited {
 }
 
 .changes summary {
-  cursor: pointer;
+  cursor: default;
   color: var(--muted);
   font-size: 14px;
 }
@@ -508,38 +650,78 @@ a:visited {
 
 /* -- the foot: thinking, quick answers, input, footer --------------------------------- */
 
-.foot {
+/* The foot: across the bottom of the window from its left edge (under the sidebar's cog) to the
+   side panel, standing proud of the page. It grows with what you type, and the halftone above it
+   rises with it. */
+.foot-bar {
+  position: relative;
+  z-index: 2;
   flex: none;
-  padding: 8px 0 18px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--foot-bg);
 }
 
-/* "Thinking", "Working in the background": Ombro's own, but about the Lead at work, so in its voice. */
-.thinking {
-  font-family: var(--voice);
-  font-size: 15px;
+.foot-left {
+  flex: none;
+  width: var(--sidebar-w, 258px);
+  height: 72px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  height: 44px; /* a 24px avatar with its shadow, and air above and below */
-  padding-left: 0; /* the avatar lines up with the input box's left edge */
-  margin-bottom: 4px; /* a little air between it and the input */
+  padding-left: 22px;
 }
 
-/* Set apart from the chat: a pill as long as what it says, its left edge on the input box's. */
+.foot-right {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.foot {
+  position: relative;
+  padding: 16px 0;
+}
+
+/* "Thinking", "Working in the background": a turn of the Lead's, at the end of the chat, just above
+   the foot. In its voice, its avatar where every reply's is. */
+.thinking {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 70px); /* above the halftone's darker half */
+  pointer-events: none;
+}
+
+.thinking:empty {
+  display: none;
+}
+
+/* Under the last message: the thinking line, where the next reply will be, then room for that
+   reply to come in: a quarter of the window at least, so the newest message never sits on the foot. */
+.thinking-slot {
+  padding-bottom: max(70px, 25vh);
+}
+
+.thinking-slot .thinking {
+  position: static;
+  margin-top: 30px; /* the gap between turns */
+}
+
 .working-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 18px; /* as much as the curve at each end (36px high), clear of it */
-  border-radius: 18px;
-  background: var(--working-bg);
+  gap: 14px;
+  font-family: var(--voice);
+  font-size: 17px;
+  color: var(--text);
+  pointer-events: auto;
 }
 
 .thinking .esc {
   margin-left: 6px;
+  font-family: var(--font);
   font-size: 13px;
-  opacity: 0.8;
+  color: var(--muted);
 }
 
 .editing p {
@@ -584,7 +766,7 @@ a:visited {
   font-size: 15px;
   padding: 7px 12px;
   border-radius: 8px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .choice:hover,
@@ -599,12 +781,12 @@ a:visited {
 }
 
 .secondary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--button);
   background: var(--bg);
-  color: var(--accent);
+  color: var(--button);
   border-radius: 999px;
   padding: 6px 16px;
-  cursor: pointer;
+  cursor: default;
   font-size: 14px;
 }
 
@@ -612,33 +794,89 @@ a:visited {
   background: var(--hover);
 }
 
+/* Not positioned: the slash menu spans the whole foot, not just the column. */
 .composer {
-  position: relative;
+  position: static;
 }
 
+/* One row: Chat / Brief, what you type, the paperclip and send. No box around it: the foot is the
+   box. As the text runs to more lines, the buttons stay level with its first. */
 .input-box {
+  position: relative; /* the drawn caret is placed in here */
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  border: 1.5px solid var(--input-border);
-  border-radius: 8px;
-  background: var(--bg);
-  padding: 14px 14px 14px 22px;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 40px;
+}
+
+/* The caret: a 2px bar, flashing; solid while you type. The field's own is hidden under it. */
+.caret {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  pointer-events: none;
+  animation: caret-blink 1.06s steps(1, end) infinite;
+}
+
+.caret.typing {
+  animation: none;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.input-box > .modes,
+.input-box > .icon-button {
+  flex: none;
+  align-self: flex-start;
+}
+
+.input-box > .modes {
+  margin-top: 1px;
+}
+
+.input-box > .icon-button {
+  margin-top: 1px;
+}
+
+/* In the row: Chat / Brief, what you type, the model and hints, the paperclip, send. */
+.input-box > .modes {
+  order: 0;
+  margin-right: 14px;
+}
+
+.input-box > textarea,
+.input-box > input {
+  order: 1;
+}
+
+.input-box > .attach {
+  order: 3;
+}
+
+.input-box > .send {
+  order: 4;
 }
 
 .input-box textarea,
 .input-box input {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
   color: var(--text);
+  caret-color: transparent; /* the app draws its own (.caret) */
   font: inherit;
-  font-size: 15px; /* the size of your own lines in the chat */
-  line-height: 1.5;
-  max-height: 160px;
-  padding: 4px 0;
+  font-size: 16px; /* the size of your own lines in the chat */
+  line-height: 1.55;
+  max-height: 200px;
+  padding: 4px 0 8px; /* the words level with Chat / Brief and the buttons, and the caret's middle */
 }
 
 .input-box textarea::placeholder,
@@ -654,9 +892,7 @@ a:visited {
 /* Attaching files: the paperclip, the chips above the input, and the hint while a file is dragged in. */
 .input-box .attach {
   flex: none;
-  color: var(--muted);
-  margin-left: -10px;
-  align-self: flex-end;
+  color: var(--icon);
 }
 
 .input-box .attach:hover {
@@ -696,8 +932,9 @@ a:visited {
 }
 
 .composer.dropping .input-box {
-  border-style: dashed;
-  border-color: var(--accent);
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 6px;
+  border-radius: 8px;
   background: var(--hover);
 }
 
@@ -708,134 +945,121 @@ a:visited {
   font-weight: 600;
 }
 
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 12px;
-  font-size: 14px;
-  color: var(--accent);
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.footer > * {
-  flex: none;
-}
-
-.footer .model {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.footer .hint {
-  margin-left: auto;
-  color: var(--muted);
-}
-
+/* Chat / Brief: a grey track with an outline, and the one in use a whole pill of its own on top of
+   it (over the outline too), so which is on can't be mistaken. */
 .modes {
   display: inline-flex;
-  border: 1.5px solid var(--pill);
   border-radius: 999px;
-  overflow: hidden;
+  background: var(--pill-off);
+  box-shadow: inset 0 0 0 1.5px var(--pill); /* under the pill in use, so it covers it */
 }
 
 .modes button {
   border: 0;
+  border-radius: 999px;
   background: none;
   padding: 5px 16px;
-  cursor: pointer;
-  color: var(--pill);
-  font-weight: 600;
+  cursor: default;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 15px;
 }
 
 .modes button[aria-pressed="true"] {
   background: var(--pill);
-  color: var(--bg);
+  color: var(--pill-text);
 }
 
-/* -- toasts: notices in the top-right corner, below the title bar ----------------------- */
+/* -- toasts: notices across the top of the page, under the title bar ---------------------- */
 
+/* Over the page, not pushing it down: each one the width of the page, stacked, a shade lighter
+   down the stack. No shadow, no border. */
 .toasts {
-  position: fixed;
-  top: 60px;
-  right: 16px;
+  position: absolute;
+  top: 52px;
+  left: 0;
+  right: 0;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
-  pointer-events: none; /* the gaps between toasts don't block what's under them */
+  pointer-events: none; /* only the notices themselves take the pointer */
 }
 
 .toast {
   pointer-events: auto;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px 10px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
-  background: var(--menu-bg);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.45;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
+  height: 45px;
+  background: var(--toast-1);
+  color: var(--toast-text);
   animation: toast-in 0.18s ease-out;
 }
 
-.toast.error {
-  border-left-color: var(--error);
-  color: var(--error);
+.toast:nth-child(2) {
+  background: var(--toast-2);
 }
 
+.toast:nth-child(n + 3) {
+  background: var(--toast-3);
+}
+
+.toast > .column {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.toast .alert-dot {
+  width: 12px;
+  height: 12px;
+}
+
+/* One line, cut with an ellipsis; the whole of it on hover. */
 .toast-text {
-  white-space: pre-line; /* several problems at once go one to a line */
-  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--voice);
+  font-size: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .toast-action {
-  display: block;
-  margin-top: 6px;
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
-  font: inherit;
+  color: var(--alert);
+  font-family: var(--font);
+  font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 
 .toast-action:hover {
-  color: var(--strong);
+  text-decoration: underline;
 }
 
 .toast-close {
   flex: none;
   display: grid;
   place-items: center;
-  margin: -2px -4px -2px 0;
+  margin-right: -4px;
   padding: 3px;
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--muted);
-  cursor: pointer;
+  color: var(--toast-text);
+  cursor: default;
 }
 
 .toast-close:hover {
-  background: var(--hover);
-  color: var(--text);
+  background: rgb(255 255 255 / 0.12);
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-6px);
   }
 }
 
@@ -865,38 +1089,63 @@ a:visited {
   }
 }
 
-/* the slash menu */
+/* The slash menu: across the whole page, rising from the foot, frosted over the chat. Two columns,
+   the command and what it does, the command on the column's left edge; a hairline between rows,
+   a darker one along the top. */
 .slash {
   position: absolute;
-  bottom: calc(100% + 10px);
+  bottom: 100%;
   left: 0;
-  min-width: 380px;
-  max-height: min(440px, calc(100vh - 220px));
+  right: 0;
+  max-height: min(460px, calc(100vh - 200px));
   overflow-y: auto;
-  scroll-padding: 10px;
-  background: var(--menu-bg);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.08);
-  padding: 10px;
+  scroll-padding: 8px;
+  background: var(--frost);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+  border-top: 1px solid var(--frost-edge);
+  padding: 4px 0 10px;
   margin: 0;
   list-style: none;
   z-index: 5;
 }
 
 .slash li {
-  padding: 7px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 15px;
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: baseline;
+  margin: 0 8px;
+  /* The command starts where the column does (less the row's 8px inset). */
+  padding: 8px 24px 8px max(24px, calc((100cqw - 780px) / 2 + 24px));
+  border-bottom: 1px solid var(--slash-rule);
+  cursor: default;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.slash li:last-child {
+  border-bottom: 0;
 }
 
 .slash li[aria-selected="true"] {
   background: var(--menu-pick);
+  border-bottom-color: transparent;
+}
+
+.slash li:has(+ li[aria-selected="true"]) {
+  border-bottom-color: transparent;
+}
+
+.slash .cmd {
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .slash .help {
-  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* macOS hides scroll bars until you scroll; this one stays, so you can see there is more. */
@@ -920,7 +1169,7 @@ a:visited {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 32px 92px;
+  padding: 40px 32px 150px; /* a little higher than before: more below than above */
 }
 
 /* The avatar sits level with "Working with …": its middle on that line's middle. */
@@ -937,9 +1186,9 @@ a:visited {
   margin: -40px 0; /* taller than the line: let it overhang rather than push the facts down */
 }
 
-/* Its panel's middle (not its shadow's) on the line's: the shadow hangs 15% below, so down 7.5%. */
+/* Square to the page, no tile: its middle on the line's. */
 .home-avatar {
-  transform: translateY(13px);
+  display: block;
 }
 
 .home .who {
@@ -990,18 +1239,26 @@ a:visited {
   font-weight: 700;
 }
 
-/* The Lead's first line, as it will be in the conversation: same type, same left edge. */
+/* The Lead's first line, as it will be in the conversation: its avatar, the same type, the same
+   left edge; over the halftone, just above the foot. */
+.greeting-turn {
+  padding: 8px 32px 128px; /* above the halftone (120px): no words on the dots */
+}
+
 .greeting {
   text-align: left;
-  padding: 0 0 2px;
 }
 
 /* -- the wordmark ---------------------------------------------------------------------- */
 
+/* Its glow overhangs what's around it (Logo.tsx): it never takes the pointer from the buttons it
+   lies over. */
 .logo-img {
   display: block;
+  max-width: none;
   height: auto;
   user-select: none;
+  pointer-events: none;
 }
 
 /* -- pages to come ------------------------------------------------------------------- */
@@ -1095,14 +1352,8 @@ body.resizing * {
   width: var(--panel-w, 50%);
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--rule);
-  background: var(--panel-glass);
-}
-
-/* Hairlines under the title bars of the chat and the panel. */
-.main-top,
-.inspector-top {
-  border-bottom: 1px solid var(--rule);
+  /* Behind the page: darkest where it meets it, fading out to the right. */
+  background: linear-gradient(to right, var(--panel-edge), var(--panel-near) 22px, var(--panel-far) 60%);
 }
 
 .inspector-top {
@@ -1111,7 +1362,7 @@ body.resizing * {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px 0 22px;
+  padding: 0 16px 0 34px;
 }
 
 .inspector-top .title {
@@ -1134,7 +1385,8 @@ body.resizing * {
 /* The status area stays at the top; below it, the work or the handover scrolls. */
 .status-area {
   flex: none;
-  padding: 18px 22px 16px;
+  margin: 0 34px;
+  padding: 18px 0 18px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -1197,13 +1449,13 @@ body.resizing * {
 }
 
 .pad {
-  padding: 18px 22px;
+  padding: 18px 34px;
 }
 
 /* -- the background work, newest first ---------------------------------------------- */
 
 .feed {
-  padding: 20px 22px;
+  padding: 20px 34px;
 }
 
 .switch.feed-switch {
@@ -1237,7 +1489,8 @@ body.resizing * {
 /* -- the handover and the deliverables ---------------------------------------------- */
 
 .handover {
-  padding: 22px 22px 24px;
+  margin: 0 34px;
+  padding: 24px 0 26px;
 }
 
 .handover-head {
@@ -1288,8 +1541,9 @@ body.resizing * {
    little, on the page's own colour. */
 .deliverables {
   flex: 1 0 auto;
-  padding: 20px 16px 24px 22px;
-  background: var(--deliver-bg);
+  margin: 0 34px;
+  padding: 22px 0 28px;
+  background: transparent;
   border-top: 1px solid var(--rule);
 }
 
@@ -1303,8 +1557,8 @@ body.resizing * {
 
 .deliverable {
   background: var(--deliver-card);
-  border-radius: 8px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.03);
+  border: 1px solid var(--deliver-stroke);
+  border-radius: 6px;
   overflow: hidden;
 }
 
@@ -1321,7 +1575,7 @@ body.resizing * {
 
 .deliverable.readable .deliverable-head {
   align-items: center;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--deliver-stroke);
 }
 
 .deliverable-head svg {
@@ -1343,7 +1597,7 @@ body.resizing * {
 
 .deliverable-head .text-button {
   gap: 8px;
-  margin-left: 14px;
+  margin-left: 9px; /* plus its 5px of padding (.text-button) */
 }
 
 .deliverable-body {
@@ -1372,11 +1626,11 @@ body.resizing * {
   padding: 22px 26px 22px 22px;
   border: 0;
   border-radius: 8px;
-  background: var(--deliver-bg);
+  background: var(--panel-bg);
   color: var(--text);
   text-align: left;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
 
 .delivered-callout:hover {
@@ -1395,13 +1649,12 @@ body.resizing * {
 
 /* A handover as a page of its own (Jobs › View handover): the same parts, in one column. */
 .handover-page .handover {
+  margin: 0;
   padding: 0 0 24px;
 }
 
 .handover-page .deliverables {
-  border-radius: 8px;
-  border-top: 0;
-  margin-bottom: 32px;
+  margin: 0 0 32px;
 }
 
 /* a switch, from a checkbox */
@@ -1410,7 +1663,7 @@ body.resizing * {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .switch input {
@@ -1421,7 +1674,7 @@ body.resizing * {
   border: 1.5px solid var(--border);
   background: var(--bg);
   position: relative;
-  cursor: pointer;
+  cursor: default;
   flex: none;
   margin: 0;
 }
@@ -1480,7 +1733,6 @@ body.resizing * {
 }
 
 .row-actions .text-button {
-  color: var(--strong);
   font-weight: 600;
 }
 
@@ -1507,25 +1759,37 @@ body.resizing * {
   vertical-align: middle;
 }
 
+/* Buttons that read as links (Edit, Delete, Rename, Read the brief…): the links' teal, and a faint
+   wash of it under the pointer. The padding gives the wash room; the margin takes it back, so the
+   words sit where they would without it. */
 .text-button {
   border: 0;
+  border-radius: 6px;
   background: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--accent);
+  padding: 2px 5px;
+  margin: -2px -5px;
+  cursor: default;
+  color: var(--link);
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
+.text-button:hover:not(:disabled) {
+  background: var(--link-hover);
+}
+
 .text-button.strong {
-  color: var(--strong);
   font-weight: 600;
 }
 
 .text-button.plain {
   color: var(--text);
   text-align: left;
+}
+
+.text-button.plain:hover {
+  background: none;
 }
 
 .confirm {
@@ -1538,20 +1802,35 @@ body.resizing * {
 .primary {
   border: 0;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--button);
+  color: var(--button-text);
   padding: 10px 24px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--button-hover);
 }
 
 .primary.small {
   padding: 6px 16px;
 }
 
+/* Not yet usable: a solid grey, never see-through (the halftone would show through it). */
 .primary:disabled,
+.chatgpt-button:disabled {
+  opacity: 1;
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  cursor: default;
+}
+
 .secondary:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  background: var(--bg);
+  border-color: var(--disabled-line);
+  color: var(--dim);
   cursor: default;
 }
 
@@ -1576,7 +1855,7 @@ body.resizing * {
   font-size: 14px;
   color: var(--muted);
   margin-bottom: 6px;
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Ticks: a little larger than the system's, in the brand's mid-dark blue. */
@@ -1585,7 +1864,7 @@ input[type="checkbox"]:not([role="switch"]) {
   height: 18px;
   margin: 0;
   accent-color: var(--accent);
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Approvals: the title across the width, the crew and job under it, the disclosure arrow at the
@@ -1607,7 +1886,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background: none;
   padding: 0;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   color: inherit;
   min-width: 0;
 }
@@ -1632,7 +1911,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background: none;
   padding: 2px;
   color: var(--muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-grid;
   place-items: center;
 }
@@ -1733,7 +2012,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231c5665' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 11px center;
-  cursor: pointer;
+  cursor: default;
 }
 
 :root[data-theme="dark"] .form-row select {
@@ -1843,7 +2122,7 @@ input[type="checkbox"]:not([role="switch"]) {
   font: inherit;
   font-size: 16px;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .settings-link:hover,
@@ -2150,7 +2429,7 @@ input[type="checkbox"]:not([role="switch"]) {
   padding: 20px 22px 22px;
   border: 1px solid var(--rule);
   border-radius: 8px;
-  background: var(--panel-glass);
+  background: var(--bg);
 }
 
 .inline-form h3 {
@@ -2227,8 +2506,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .back-link {
-  margin-bottom: 14px;
-  color: var(--accent);
+  margin-bottom: 12px; /* plus its 2px of padding (.text-button) */
   font-weight: 500;
 }
 
@@ -2322,10 +2600,10 @@ input[type="checkbox"]:not([role="switch"]) {
   padding: 16px 18px;
   border: 1px solid var(--rule);
   border-radius: 8px;
-  background: var(--panel-glass);
+  background: var(--bg);
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
 
 .where-choice:hover,
@@ -2372,7 +2650,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .paste-answer summary {
-  cursor: pointer;
+  cursor: default;
 }
 
 .paste-answer .field {
@@ -2384,7 +2662,7 @@ input[type="checkbox"]:not([role="switch"]) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 4px 0 12px;
+  margin: 9px 0 12px; /* a little air between the offer and its buttons */
 }
 
 /* Use your ChatGPT plan (Settings › Setup): OpenAI's "Continue with ChatGPT" button is black
@@ -2396,12 +2674,9 @@ input[type="checkbox"]:not([role="switch"]) {
   color: #fff;
   padding: 10px 24px;
   font-weight: 600;
-  cursor: pointer;
-}
-.chatgpt-button:disabled {
-  opacity: 0.45;
   cursor: default;
 }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chatgpt-button {
     background: #fff;
@@ -2428,7 +2703,7 @@ input[type="checkbox"]:not([role="switch"]) {
 /* Open, a link, looks as Copy does beside it. */
 .deliverable-head a.text-button,
 .deliverable-head a.text-button:visited {
-  color: inherit;
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -2472,7 +2747,7 @@ input[type="checkbox"]:not([role="switch"]) {
 .crew-answer {
   padding: 16px 20px;
   border-radius: 8px;
-  background: var(--deliver-bg);
+  background: var(--panel-bg);
 }
 
 .crew-who {
@@ -2536,6 +2811,9 @@ input[type="checkbox"]:not([role="switch"]) {
   color: var(--bg);
   font-weight: 600;
 }
+.circle-invite .text-button:hover {
+  background: rgb(127 127 127 / 0.2);
+}
 /* Rows on Your circle stand apart by space alone, with no rule between them. */
 .rows.spaced .row-block + .row-block {
   border-top: none;
@@ -2562,16 +2840,10 @@ input[type="checkbox"]:not([role="switch"]) {
   margin: 0 0 10px;
 }
 
-/* The sidebar's Jobs: a check while a finished job's handover is unopened. */
-.nav .jobs-new {
-  color: var(--accent);
-  margin-left: -6px;
-}
-
 /* A job's name on the Jobs page opens its handover: a button that looks like plain text. */
 .item-name-link {
   all: unset;
-  cursor: pointer;
+  cursor: default;
 }
 
 .item-name-link:focus-visible {
@@ -2596,7 +2868,7 @@ input[type="checkbox"]:not([role="switch"]) {
   gap: 10px;
   align-items: flex-start;
   padding: 6px 0;
-  cursor: pointer;
+  cursor: default;
 }
 
 .web-modes label input {
@@ -2645,5 +2917,10 @@ input[type="checkbox"]:not([role="switch"]) {
 .live-view-page img {
   display: block;
   width: 100%;
-  cursor: pointer;
+  cursor: default;
+}
+
+/* "Thinking …", as the design has it: the dots drawn, so the word is the word. */
+.thinking-word::after {
+  content: " …";
 }

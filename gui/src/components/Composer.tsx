@@ -1,16 +1,18 @@
-// The foot of the conversation: the thinking line, quick answers, the input with its slash
-// menu, and the footer (Chat/Brief, the commands hint, the model). Questions from the Lead are answered
+// The foot of the conversation: the thinking line (just above it, at the end of the chat), quick
+// answers, and one row: Chat/Brief, the input with its slash menu and its drawn caret, the paperclip
+// and send. Questions from the Lead are answered
 // here, as in the terminal; a secret switches the input to hidden.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowUp, FileText, FolderOpen, Paperclip, X } from "lucide-react";
 import type { CommandView } from "../api/types";
 import type { Attachment } from "../api/serve";
 import { listAnswers, quickAnswers, type Conversation } from "../store/conversation";
 import { useStore } from "../store/store";
-import { modelLabel } from "../store/models";
 import { fileManager } from "../platform";
 import { ThinkingAvatar } from "./Avatar";
+import { Caret } from "./Caret";
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -98,7 +100,7 @@ function useHeld(on: boolean, ms: number): boolean {
 }
 
 export function Composer({ conversation }: { conversation: Conversation | null }) {
-  const { send, answer, interrupt, setMode, commands, summary, models, doneEditing, say } = useStore();
+  const { send, answer, interrupt, setMode, commands, doneEditing, say } = useStore();
   const { attached, attaching, attachFiles, unattach } = useStore();
   const title = useStore((s) => (conversation ? (s.titles[conversation.id] ?? "") : ""));
   // A job from the chat on screen is running: the thinking line stays, working in the background.
@@ -131,6 +133,37 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   useEffect(() => {
     area.current?.focus();
   }, [question?.id, conversation?.id]);
+
+  // The conversation's slot for the thinking line, under its last message (none on the new chat
+  // screen). Looked for after each render: the conversation is drawn in the same pass as this.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = document.getElementById("thinking-slot");
+    if (el !== slot) setSlot(el);
+  });
+
+  // The input is where the window's typing goes: a click on the page or the foot that isn't on
+  // something of its own (a button, a link, a field, text being selected) puts the caret back in it,
+  // and so does coming back to the window when nothing in it has focus.
+  useEffect(() => {
+    const MINE = "a, button, input, textarea, select, summary, label, [contenteditable], [role='button'], [role='option'], [tabindex]";
+    function click(e: MouseEvent) {
+      const t = e.target as Element | null;
+      if (!t || !t.closest(".main, .foot-bar") || t.closest(MINE)) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return; // reading or copying: leave the selection be
+      area.current?.focus({ preventScroll: true });
+    }
+    function back() {
+      if (!document.activeElement || document.activeElement === document.body) area.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("click", click);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("click", click);
+      window.removeEventListener("focus", back);
+    };
+  }, []);
 
   useEffect(() => {
     setPick(0);
@@ -191,10 +224,29 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     el?.scrollIntoView?.({ block: "nearest" });
   }, [pick]);
 
+  // The box is as tall as its lines. They rewrap when its width changes (a pane dragged wider or
+  // narrower, the window resized), not only as you type, so it's measured again then too.
   function grow(el: HTMLTextAreaElement) {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
+
+  useLayoutEffect(() => {
+    if (area.current instanceof HTMLTextAreaElement) grow(area.current);
+  }, [text, secret]);
+
+  useEffect(() => {
+    const el = area.current;
+    if (!(el instanceof HTMLTextAreaElement) || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return; // its own height changing: nothing to rewrap
+      width = el.clientWidth;
+      grow(el);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [secret]);
 
   function submit(value = text) {
     if (question && (secret || !value.trim().startsWith("/"))) {
@@ -209,7 +261,6 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     }
     setText("");
     setMenuClosed(false);
-    if (area.current instanceof HTMLTextAreaElement) area.current.style.height = "auto";
   }
 
   function take(cmd: CommandView) {
@@ -247,35 +298,41 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     }
   }
 
-  // The hint shows on an empty chat only; once it's under way the box is left blank.
+  // The hint shows on an empty chat; once it's under way, a quiet "Reply to Ombro…" says where to type.
   const started = (conversation?.lines.length ?? 0) > 0;
   const placeholder = secret
     ? "Hidden as you type"
     : started
-      ? ""
+      ? " Reply to Ombro…"
       : question
         ? "Your answer"
         : mode === "Brief"
           ? "Complete the brief interview, or /chat"
-          : "Chat or /brief";
+          : " Chat or /brief";
+
+  const thinkingLine = (
+    <div className="thinking" aria-live="polite">
+      {thinking ? (
+        <span className="working-pill">
+          <ThinkingAvatar title={title} /> <span className="thinking-word">Thinking</span>
+          {canStop && <span className="esc">Esc stops this reply; jobs in the background carry on</span>}
+        </span>
+      ) : (
+        jobOn && !working && (
+          <span className="working-pill">
+            <ThinkingAvatar title={title} background /> Working in the background
+          </span>
+        )
+      )}
+    </div>
+  );
 
   return (
     <div className="foot">
       <div className="column">
-        <div className="thinking" aria-live="polite">
-          {thinking ? (
-            <span className="working-pill">
-              <ThinkingAvatar title={title} /> Thinking
-              {canStop && <span className="esc">Esc stops this reply; jobs in the background carry on</span>}
-            </span>
-          ) : (
-            jobOn && !working && (
-              <span className="working-pill">
-                <ThinkingAvatar title={title} background /> Working in the background
-              </span>
-            )
-          )}
-        </div>
+        {/* At the end of the conversation, under the last message, when there is one (the slot the
+            conversation leaves for it); otherwise just above the foot. */}
+        {slot ? createPortal(thinkingLine, slot) : thinkingLine}
         {editing && (
           <Editing paths={editing.paths} onDone={() => void doneEditing()} onProblem={(p) => say(p, "error")} />
         )}
@@ -330,12 +387,21 @@ export function Composer({ conversation }: { conversation: Conversation | null }
                     take(c);
                   }}
                 >
-                  {c.name} <span className="help">– {c.help}</span>
+                  <span className="cmd">{c.name}</span>
+                  <span className="help">{c.help}</span>
                 </li>
               ))}
             </ul>
           )}
           <div className="input-box">
+            <div className="modes" role="group" aria-label="Mode">
+              <button aria-pressed={mode === "Chat"} onClick={() => void setMode("Chat")}>
+                Chat
+              </button>
+              <button aria-pressed={mode === "Brief"} onClick={() => void setMode("Brief")}>
+                Brief
+              </button>
+            </div>
             {!secret && (
               <>
                 <button
@@ -385,30 +451,15 @@ export function Composer({ conversation }: { conversation: Conversation | null }
                 onChange={(e) => {
                   setText(e.target.value);
                   setMenuClosed(false);
-                  grow(e.target);
                 }}
                 onKeyDown={onKey}
               />
             )}
+            <Caret field={area} text={text} />
             <button className="icon-button send" aria-label="Send" onClick={() => submit()}>
               <ArrowUp size={22} />
             </button>
           </div>
-        </div>
-        <div className="footer">
-          <div className="modes" role="group" aria-label="Mode">
-            <button aria-pressed={mode === "Chat"} onClick={() => void setMode("Chat")}>
-              Chat
-            </button>
-            <button aria-pressed={mode === "Brief"} onClick={() => void setMode("Brief")}>
-              Brief
-            </button>
-          </div>
-          {/* No usage line here: what a chat costs is small; briefed work is where the spend is. */}
-          <span className="hint">/ for commands</span>
-          <span className="model" title="The model Ombro uses in this chat. A job's crew may use others: see the inspector.">
-            {summary?.model ? `Ombro: ${modelLabel(summary.model, models)}` : "No model"}
-          </span>
         </div>
       </div>
     </div>
