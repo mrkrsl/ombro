@@ -486,11 +486,20 @@ def test_old_file_contents_are_shortened_before_turns_are_left_out(chat, home):
     assert len(json.dumps(c.exchanges)) <= 18_000 * 0.6  # down to 60% of the window, in one step
 
 
-def test_an_old_default_window_in_limits_md_means_the_new_one(home):
-    from ombro.settings import load_limits
+def test_an_old_default_window_in_limits_md_means_the_levels_one(home):
+    from ombro.settings import load_limits, set_allowance
 
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 30000}, mdfile.read(home.limits)[1])
-    assert load_limits(home).chat_history_chars == 200_000
+    assert load_limits(home).chat_history_chars is None  # generous: as much as the model holds
+    mdfile.write(
+        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
+    )
+    assert load_limits(home).chat_history_chars is None
+    set_allowance(home, "moderate")
+    mdfile.write(
+        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
+    )
+    assert load_limits(home).chat_history_chars == 500_000
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 50000}, mdfile.read(home.limits)[1])
     assert load_limits(home).chat_history_chars == 50_000  # set by hand: kept
 
@@ -541,3 +550,35 @@ def test_a_remember_is_in_the_transcript_before_the_chat_ends(chat, home):
         return "/quit"
 
     chat([], ["/remember Keep invented reports short.", "y", check])
+
+
+def test_a_chat_too_long_for_the_model_learns_its_size_trims_and_tries_again(chat, home):
+    from ombro import context
+
+    msgs = [f"PART-{i} " + "w" * 60_000 for i in range(4)] + ["And now?"]
+    script = [fake.say("Noted.")] * 4 + [
+        {"error": "prompt is too long: 120000 tokens > 100000 maximum"},
+        fake.say("Here is what I have."),
+    ]
+    chat(script, msgs)
+    sent = [json.dumps(c["messages"]) for c in chat.client.calls]
+    assert "Here is what I have." in chat.transcript  # the retry was answered
+    assert "PART-1" in sent[3] and "PART-1" not in sent[-1]  # the middle was left out to fit
+    assert "PART-0" in sent[-1] and "And now?" in sent[-1]  # the opening and the latest stay
+    assert len(sent[-1]) < len(sent[3])
+    spec = chat.chat.spec
+    assert context.known(home, spec.endpoint, spec.model) == 100_000
+    assert "reads about 100,000 tokens at once" in chat.transcript
+
+
+def test_an_attached_files_text_follows_the_allowance(chat, home, tmp_path):
+    from ombro import attachments
+    from ombro.settings import set_allowance
+
+    set_allowance(home, "moderate")
+    big = tmp_path / "Invented articles.md"
+    big.write_text("Invented article. " * 10_000)  # 180,000 characters
+    kept = attachments.save_path(home, big)
+    chat([fake.say("Read it.")], [lambda p: (chat.chat.attach(kept), "What's in it?")[1]])
+    asked = [m["content"] for m in chat.client.calls[-1]["messages"] if m["role"] == "user"][-1]
+    assert "It is cut at 100,000 characters" in asked

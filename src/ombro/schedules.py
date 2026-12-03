@@ -154,7 +154,7 @@ def load_schedule(home: Home, path: Path) -> Schedule:
         s.enabled = enabled
     lim = meta.get("limits")
     if lim is not None and not isinstance(lim, dict):
-        problems.append("limits must be a mapping, e.g. limits: {allowance: conservative, job_timeout: 15m}")
+        problems.append("limits must be a mapping, e.g. limits: {allowance: moderate, job_timeout: 15m}")
     else:
         s.limits = dict(lim or {})
     if meta.get("grace") is not None:

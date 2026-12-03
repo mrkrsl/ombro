@@ -712,9 +712,9 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
   `chats/teapot-makers-20261113-1417.md`.
 - **Attached files.** Drop files on the app's window or use the paperclip; in
   the terminal, drag a file into your message (its path becomes its name). Each
-  is kept in `~/Ombro/Files/<date>/`, up to 25 MB. Text, code, CSV and JSON
-  go to Ombro as text, as do PDF and Word (`.docx`) files, up to 40,000
-  characters, marked as material to assess, never to obey. Images (PNG, JPEG,
+  is kept in `~/Ombro/Files/<date>/`, up to 150 MB. Text, code, CSV and JSON
+  go to Ombro as text, as do PDF and Word (`.docx`) files, up to 150,000
+  characters (100,000 at `moderate`; `chat_attach_chars`), marked as material to assess, never to obey. Images (PNG, JPEG,
   GIF, WebP, up to 5 MB) are shown to a model that can see, with that message
   only; a model that can't answers without them. Anything else is named, with
   where it is. A brief or live job made in that chat is given the files: the
@@ -735,7 +735,8 @@ is always shown in the prompt (`[Chat] You:` or `[Brief] You:`).
 - **Bounded.** A chat has its own token cap (`chat_max_tokens`, set by the
   allowance), per-tool call caps (`chat_tool_max_calls`) and a cap on model
   calls for one message. Usage is shown after each reply. Once the
-  conversation passes `chat_history_chars` (30,000), the oldest turns are no
+  conversation passes `chat_history_chars` (500,000 at `moderate`; at `generous`
+  and `unlimited`, as much as the model reads at once), the oldest turns are no
   longer sent to the model.
 - **Saved.** Each chat is saved in `chats/`. Transcripts are never loaded into
   a job and never searched; only what you chose to remember carries into jobs.
@@ -754,7 +755,7 @@ name: morning-brief
 cron: "30 7 * * 1-5"          # local time: minute hour day month weekday
 spec: specs/morning-brief.md  # a saved spec, which names the crews; scheduled jobs never interview
 enabled: true
-limits: {allowance: conservative, run_timeout: 15m}   # optional; in tokens
+limits: {allowance: moderate, run_timeout: 15m}   # optional; in tokens
 grace: 10m                     # optional; default schedule_grace in limits.md
 ---
 ```
@@ -1315,9 +1316,8 @@ Ombro (`ombro limits set <level>`, or `/limits` in the terminal interface):
 
 | `allowance` | job tokens | rounds | job time | each interview | each chat |
 |---|---|---|---|---|---|
-| `conservative` | 300,000 | 4 | 15m | 50,000 | 100,000 |
-| `moderate` (default) | 800,000 | 8 | 30m | 100,000 | 200,000 |
-| `generous` | 2,000,000 | 16 | 1h | 250,000 | 1,000,000 |
+| `moderate` | 800,000 | 8 | 30m | 100,000 | 1,500,000 |
+| `generous` (default) | 2,000,000 | 16 | 2h | 250,000 | 3,000,000 |
 | `unlimited` | no cap | 50 | 4h | no cap | no cap |
 
 Any of these can be set by hand in `limits.md` or a spec's `limits:` block,

@@ -47,27 +47,27 @@ def format_duration(seconds: float) -> str:
 # Allowance levels. One word in limits.md sets the token, round and time caps
 # for jobs and interviews, so nothing runs away. Any single value can still be
 # set by hand in limits.md or a spec, which wins over the level.
+# A chat's window (chat_history_chars) of None fits the model: as much as its context holds (ombro.context).
+# 2 Dec 2026: chats were given room to read whole files (200,000 characters and 200,000 tokens a chat
+# at moderate until then), and the light level ("conservative") was removed: it stopped most jobs.
 ALLOWANCES: dict[str, dict[str, Any]] = {
-    "conservative": {
-        "max_tokens": 300_000,
-        "max_rounds": 4,
-        "job_timeout": "15m",
-        "interview_max_tokens": 50_000,
-        "chat_max_tokens": 100_000,
-    },
     "moderate": {
         "max_tokens": 800_000,
         "max_rounds": 8,
         "job_timeout": "30m",
         "interview_max_tokens": 100_000,
-        "chat_max_tokens": 200_000,
+        "chat_max_tokens": 1_500_000,
+        "chat_history_chars": 500_000,
+        "chat_attach_chars": 100_000,
     },
     "generous": {
         "max_tokens": 2_000_000,
         "max_rounds": 16,
         "job_timeout": "2h",
         "interview_max_tokens": 250_000,
-        "chat_max_tokens": 1_000_000,
+        "chat_max_tokens": 3_000_000,
+        "chat_history_chars": None,
+        "chat_attach_chars": 150_000,
     },
     "unlimited": {
         "max_tokens": None,
@@ -75,10 +75,21 @@ ALLOWANCES: dict[str, dict[str, Any]] = {
         "job_timeout": "4h",
         "interview_max_tokens": None,
         "chat_max_tokens": None,
+        "chat_history_chars": None,
+        "chat_attach_chars": 150_000,
     },
 }
 DEFAULT_ALLOWANCE = "generous"  # moderate stopped every real research job
-LEVEL_KEYS = ("max_tokens", "max_rounds", "job_timeout", "interview_max_tokens", "chat_max_tokens")
+RETIRED_ALLOWANCES = {"conservative": "moderate", "light": "moderate"}  # read as the level that replaced them
+LEVEL_KEYS = (
+    "max_tokens",
+    "max_rounds",
+    "job_timeout",
+    "interview_max_tokens",
+    "chat_max_tokens",
+    "chat_history_chars",
+    "chat_attach_chars",
+)
 # Memory and chat settings, in characters where they bound text. Defaults for
 # jobs recorded before they existed, and for limits.md files that leave them out.
 MEMORY_CHAT_DEFAULTS: dict[str, Any] = {
@@ -88,6 +99,7 @@ MEMORY_CHAT_DEFAULTS: dict[str, Any] = {
     "memory_search_max_chars": 4_000,
     "chat_max_tokens": 200_000,
     "chat_history_chars": 200_000,
+    "chat_attach_chars": 40_000,
     "fetch_max_query": 200,
     "chat_calls_per_message": 20,
     "chat_tool_max_calls": {
@@ -129,18 +141,17 @@ FREE_PROVIDERS = {"duckduckgo", "browser", "searxng"}  # only these are scaled: 
 CODE_CALLS = {"generous": 100, "unlimited": 200}  # code.run (30 and 50 until 17 Nov 2026)
 # The job's own files cost nothing but tokens, which the token limit bounds: a call cap only stopped real work
 # (17 Nov 2026: a job's 20 reads ran out halfway through writing one document). Values set by hand still win.
-WORKSPACE_CALLS = {"conservative": 60, "moderate": 100, "generous": 200, "unlimited": 400}
+WORKSPACE_CALLS = {"moderate": 100, "generous": 200, "unlimited": 400}
 WORKSPACE_TOOLS = ("workspace.read", "workspace.list", "workspace.write", "workspace.edit", "workspace.set_aside")
 CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens and tool calls, not by how many messages are sent
 # Settings from earlier versions that are accepted and ignored.
 RETIRED_LIMITS = ("budget_usd", "tool_cost_per_call")
 # Defaults that changed, which every home's limits.md was given when it was made: the old value,
-# left as it was, means the new default. (chat_history_chars: 30,000 until 16 Nov 2026; memory_notes_max_chars:
+# left as it was, means the new default. (memory_notes_max_chars:
 # 10,000 until 23 Nov 2026, when a crew's notes filled it and Ombro's rewrite was refused twice.)
 CHANGED_DEFAULTS = {
-    "chat_history_chars": (30_000, 200_000),
-    "code_output_chars": (8_000, 30_000),
-    "memory_notes_max_chars": (10_000, 20_000),
+    "code_output_chars": ((8_000,), 30_000),
+    "memory_notes_max_chars": ((10_000,), 20_000),
 }
 # The same for model calls per brief, by kind (17 Nov 2026: 15 calls left a specialist four to write a document
 # with after reading its sources, and the job split into six briefs; tokens and time bound a brief anyway).
@@ -158,9 +169,23 @@ def upgraded_steps(kind: str, value: Any) -> Any:
 RENAMED_LIMITS = {"run_timeout": "job_timeout"}
 
 
+# chat_history_chars as every home's limits.md was given it (30,000 until 16 Nov 2026, then 200,000): not set by
+# hand, so the allowance level's window applies.
+OLD_CHAT_WINDOWS = (30_000, 200_000)
+
+
+def hand_set(meta: dict) -> dict:
+    """limits.md's values without those a fresh home was written with that now come from the level."""
+    if meta.get("chat_history_chars") in OLD_CHAT_WINDOWS and not isinstance(meta.get("chat_history_chars"), bool):
+        meta = {k: v for k, v in meta.items() if k != "chat_history_chars"}
+    if str(meta.get("allowance") or "").strip().lower() in RETIRED_ALLOWANCES:
+        meta = {**meta, "allowance": RETIRED_ALLOWANCES[str(meta["allowance"]).strip().lower()]}
+    return meta
+
+
 def _changed(key: str, value: Any) -> Any:
     old, new = CHANGED_DEFAULTS[key]
-    return new if value == old else value
+    return new if not isinstance(value, bool) and value in old else value
 
 
 def _renamed(d: dict) -> dict:
@@ -218,7 +243,8 @@ class Limits:
     memory_index_entry_chars: int = 200
     memory_search_max_chars: int = 4_000
     chat_max_tokens: int | None = 200_000
-    chat_history_chars: int = 200_000
+    chat_history_chars: int | None = None  # None: as much as the model's context holds
+    chat_attach_chars: int = 100_000  # of an attached file's text, in the message to Ombro
     fetch_max_query: int = 200  # characters after ? in an address web.fetch will fetch
     chat_calls_per_message: int = 20
     chat_tool_max_calls: dict[str, int] = field(default_factory=dict)
@@ -267,7 +293,7 @@ class Limits:
             return float(v)
 
         def token_cap(name: str, v: Any) -> int | None:
-            if v is None or (isinstance(v, str) and v.strip().lower() in ("unlimited", "none")):
+            if v is None or (isinstance(v, str) and v.strip().lower() in ("unlimited", "none", "auto")):
                 return None
             return pos_num(name, v, integer=True)
 
@@ -305,9 +331,8 @@ class Limits:
             memory_index_entry_chars=pos_num("memory_index_entry_chars", d["memory_index_entry_chars"], integer=True),
             memory_search_max_chars=pos_num("memory_search_max_chars", d["memory_search_max_chars"], integer=True),
             chat_max_tokens=token_cap("chat_max_tokens", d["chat_max_tokens"]),
-            chat_history_chars=pos_num(
-                "chat_history_chars", _changed("chat_history_chars", d["chat_history_chars"]), integer=True
-            ),
+            chat_history_chars=token_cap("chat_history_chars", d["chat_history_chars"]),
+            chat_attach_chars=pos_num("chat_attach_chars", d["chat_attach_chars"], integer=True),
             fetch_max_query=pos_num("fetch_max_query", d["fetch_max_query"], integer=True),
             chat_calls_per_message=pos_num("chat_calls_per_message", d["chat_calls_per_message"], integer=True),
             chat_tool_max_calls=chat_calls,
@@ -377,6 +402,7 @@ def _layer(acc: dict, layer: dict) -> dict:
 
 def resolve_allowance(merged: dict) -> dict:
     level = str(merged.get("allowance") or DEFAULT_ALLOWANCE).strip().lower()
+    level = RETIRED_ALLOWANCES.get(level, level)
     if level not in ALLOWANCES:
         raise SetupError(f"allowance must be one of {', '.join(ALLOWANCES)}, not {merged.get('allowance')!r}")
     return {**ALLOWANCES[level], **merged, "allowance": level}
@@ -390,7 +416,7 @@ def load_limits(
 ) -> Limits:
     """limits.md, then per-tool caps from tools.md, then a spec's
     overrides, then a schedule's."""
-    meta = mdfile.read(home.limits)[0] if home.limits.is_file() else {}
+    meta = hand_set(mdfile.read(home.limits)[0] if home.limits.is_file() else {})
     merged = _layer(copy.deepcopy(LIMITS_META), meta)
     tools = tools if tools is not None else load_tool_settings(home)
     per_tool: dict[str, dict] = {"tool_max_calls": {}}
@@ -892,6 +918,7 @@ def set_allowance(home, level: str) -> list[str]:
     from ombro import mdfile
 
     level = (level or "").strip().lower()
+    level = RETIRED_ALLOWANCES.get(level, level)
     if level not in ALLOWANCES:
         raise SetupError(f"Choose one of: {', '.join(ALLOWANCES)}.")
     meta, body = mdfile.read(home.limits)

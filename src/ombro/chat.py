@@ -77,6 +77,7 @@ BRIEF_CONTEXT_CHARS = 4_000
 TRIM_TO = 0.6  # trimmed down to this share of chat_history_chars
 HEAD_CHARS = 12_000  # the opening turns, which say what the chat is for: always kept
 RECENT_EXCHANGES = 2  # the latest exchanges keep their tool results whole
+OVERHEAD_CHARS = 60_000  # a first guess at the instructions and tools sent with a chat, until one is sent
 STUB_OVER = 1_500  # an older tool result longer than this is cut to a note first
 LEFT_OUT = "[App note: "  # how the note on left-out turns starts
 # What the Lead said and read in the chat, carried into a brief so the interview knows what the
@@ -446,6 +447,9 @@ class Chat:
         self.lead = load_lead(home, self.base_limits)
         self.spec = self.models.get(self.lead.model) or self.models["default"]
         self._client_factory = client_factory or (lambda spec: make_client(spec, home))
+        self._context: tuple[tuple, int | None] | None = None  # (model, its context size in tokens)
+        self._overhead = OVERHEAD_CHARS  # characters of instructions and tools sent with the conversation, as last sent
+        self._window_chars: tuple[tuple, int] | None = None  # the window, fixed per model so the cache keeps working
         self._client: ChatClient | None = None
         self.clock = clock
         self.gate = Gate(self.limits, clock, what="chat")
@@ -678,7 +682,8 @@ class Chat:
         from ombro import attachments
 
         path = Path(path)
-        got = attachments.read(path)
+        # Never more than half of what the model can keep in view, so the file and the chat both fit.
+        got = attachments.read(path, limit=min(self.limits.chat_attach_chars, self._window() // 2))
         size = attachments.size_text(path.stat().st_size) if path.is_file() else "gone"
         kinds = {"pdf": "PDF", "word": "Word document", "image": "image", "text": "text", "other": "file"}
         where = self._shown_path(path)
@@ -884,7 +889,10 @@ class Chat:
             out += [found[w].schema() for w in sorted(self._loaded) if w in found]
         return out
 
-    def _model_call(self, messages: list[dict]):
+    def _model_call(self, messages: list[dict], rebuild: Callable[[], list[dict]] | None = None):
+        """One call to the model. `rebuild` makes the messages again: if the provider says the chat is
+        longer than the model reads, Ombro learns how much it does read, trims the chat to fit and tries
+        once more."""
         tools = prompts.CHAT_TOOLS + [t.schema() for n in WEB_TOOLS.values() if (t := self.registry.get(n))]
         tools += [
             t.schema()
@@ -897,6 +905,8 @@ class Chat:
         if not skills.library(self.home):  # nothing to read: an empty library costs no tool
             tools = [t for t in tools if t["function"]["name"] != "skills__read"]
         est = estimate_tokens(messages, tools) + IMAGE_TOKENS * len(self.turn_images)
+        system = messages[0].get("content") if messages and messages[0].get("role") == "system" else ""
+        self._overhead = len(str(system or "")) + len(json.dumps(tools, ensure_ascii=False))
         max_out, timeout = self.gate.check_model_call(self.spec.name, est, None)
         if self._client is None:
             self._client = self._client_factory(self.spec)
@@ -907,6 +917,8 @@ class Chat:
             reply = self._client.complete(sent, tools=tools, max_output_tokens=max_out, timeout=min(timeout, 300))
         except ModelError as e:
             self.gate.record_lost_calls(self.spec.name, e.lost_attempts, est, max_out)
+            if rebuild is not None and self._learn_context(str(e), est):
+                return self._model_call(rebuild())  # once: a second refusal is reported as it is
             if not self.turn_images:
                 raise
             # Most likely the model can't see images: carry on without them, and say so.
@@ -931,6 +943,55 @@ class Chat:
             reasoning=getattr(u, "reasoning", 0),
         )
         return reply
+
+    # -- how much of the chat the model can see ------------------------------
+
+    def _context_tokens(self) -> int | None:
+        """The model's context size in tokens: asked of the provider once, or learned (ombro.context)."""
+        from ombro import context
+
+        model = (self.spec.endpoint, self.spec.model)
+        if self._context is None or self._context[0] != model:
+            if self._client is None:
+                self._client = self._client_factory(self.spec)
+            self._context = (model, context.discover(self.home, self.spec, self._client))
+        return self._context[1]
+
+    def _window(self) -> int:
+        """How many characters of conversation are kept in view: the allowance's chat_history_chars, or
+        for generous and unlimited, as much as the model's context holds; never more than it holds."""
+        from ombro import context
+
+        tokens = self._context_tokens()
+        key = (self.spec.endpoint, self.spec.model, tokens, self.limits.chat_history_chars)
+        if self._window_chars is None or self._window_chars[0] != key:
+            # Worked out once for a model and kept: it is in the instructions, which must stay the same from
+            # one call to the next for the provider's cache to serve them.
+            fits = context.window_chars(tokens, self._overhead, self.limits.max_output_tokens)
+            set_ = self.limits.chat_history_chars
+            if set_ is None:
+                chars = fits or context.UNKNOWN_CHARS
+            else:
+                chars = min(set_, fits) if fits else set_
+            self._window_chars = (key, chars)
+        return self._window_chars[1]
+
+    def _learn_context(self, error: str, sent_tokens: int) -> bool:
+        """After a refusal: if it says the chat was too long for the model, keep the model's size, trim the
+        chat to fit, and say so. True when there is something smaller to send."""
+        from ombro import context
+
+        tokens = context.learn(self.home, self.spec.endpoint, self.spec.model, error, sent_tokens)
+        if tokens is None:
+            return False
+        self._context = ((self.spec.endpoint, self.spec.model), tokens)
+        self._window_chars = None  # worked out again, with the instructions and tools as last sent
+        before = _size(self.exchanges)
+        self._trim()
+        if _size(self.exchanges) >= before:
+            return False  # nothing more could go
+        self.transcript.note(f"The model reads about {tokens:,} tokens at once, so the chat was trimmed to fit.")
+        return True
 
     def _crews_text(self) -> str:
         lines = []
@@ -993,7 +1054,7 @@ class Chat:
             f"- tool calls for this chat: {caps}\n"
             f"- model calls for one message: {self.limits.chat_calls_per_message}\n"
             f"- older turns stop being sent once the conversation passes "
-            f"{self.limits.chat_history_chars:,} characters"
+            f"{self._window():,} characters"
         )
 
     def _messages(self) -> list[dict]:
@@ -1009,7 +1070,7 @@ class Chat:
             projects.prompt_text(projects.load(self.home)),
             self._circle(),
         )
-        if _size(self.exchanges) > self.limits.chat_history_chars:
+        if _size(self.exchanges) > self._window():
             self._trim()
         return [{"role": "system", "content": system}] + [m for ex in self.exchanges for m in ex]
 
@@ -1018,8 +1079,9 @@ class Chat:
         become a short note first, then turns are left out from the middle. The opening turns
         (HEAD_CHARS) and the latest exchange always stay. Until the chat fills up again, what is
         sent only grows at the end, so the provider's cache keeps serving it."""
-        target = int(self.limits.chat_history_chars * TRIM_TO)
-        keep_head = min(HEAD_CHARS, self.limits.chat_history_chars // 5)
+        window = self._window()
+        target = int(window * TRIM_TO)
+        keep_head = min(HEAD_CHARS, window // 5)
         head, used = 0, 0
         for ex in self.exchanges[:-1]:
             used += _size([ex])
@@ -1257,7 +1319,7 @@ class Chat:
             self.set_title(words_title(text), "first words")  # a model title follows after the reply
         self._save()
         for _ in range(self.limits.chat_calls_per_message):
-            reply = self._model_call(self._messages())
+            reply = self._model_call(self._messages(), rebuild=self._messages)
             self.exchanges[-1].append(reply.as_message())
             said = (reply.content or "").strip()
             offering = any(
@@ -1343,7 +1405,8 @@ class Chat:
         n = self.limits.chat_calls_per_message
         said = ""
         try:
-            reply = self._model_call(self._messages() + [{"role": "system", "content": prompts.CHAT_LAST_CALL}])
+            last = [{"role": "system", "content": prompts.CHAT_LAST_CALL}]
+            reply = self._model_call(self._messages() + last, rebuild=lambda: self._messages() + last)
             said = (reply.content or "").strip()
         except (ModelError, LimitReached, OSError) as e:
             self.transcript.note(f"Ombro's last answer for this message could not be had: {_short(str(e), 200)}")

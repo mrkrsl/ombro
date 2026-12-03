@@ -827,7 +827,7 @@ def test_limits_shows_and_sets_the_one_level(home):
             texts = "\n".join(_texts(app))
             assert "generous: jobs 2,000,000" in texts
             await command(pilot, app, "/limits set")
-            await answer(pilot, app, "3")  # generous
+            await answer(pilot, app, "2")  # generous
             await settle(pilot, app)
             assert "now uses the generous level" in "\n".join(_texts(app))
 

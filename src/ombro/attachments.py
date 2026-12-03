@@ -16,6 +16,7 @@ A brief made from that chat is given the files: they are copied into its
 from __future__ import annotations
 
 import re
+import threading
 import unicodedata
 import zipfile
 from dataclasses import dataclass
@@ -25,8 +26,10 @@ from xml.etree import ElementTree
 
 from ombro.home import Home
 
-MAX_BYTES = 25 * 1024 * 1024  # one attached file
-TEXT_CHARS = 40_000  # of one file's text, in the message to Ombro
+MAX_BYTES = (
+    150 * 1024 * 1024
+)  # one attached file, or one a crew reads (25 MB until 2 Dec 2026; a PDF is mostly pictures)
+TEXT_CHARS = 100_000  # of one file's text, in the message to Ombro (40,000 until 2 Dec 2026)
 INPUTS = "inputs"  # in a job's workspace
 
 TEXT_SUFFIXES = {
@@ -261,15 +264,36 @@ def plain_text(path: Path) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
+_EXTRACTED: dict[tuple[str, int, int], str] = {}  # (path, size, mtime) -> text, for the latest few files
+_EXTRACTED_KEEP = 4
+_EXTRACTED_LOCK = threading.Lock()
+
+
+def _extracted(path: Path, kind: str) -> str:
+    """A PDF's or Word file's text, kept for the next read: a crew reads a large file in pieces, and
+    pulling the text out of a 150 MB PDF again for each piece would take minutes."""
+    st = path.stat()
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+    with _EXTRACTED_LOCK:
+        if key in _EXTRACTED:
+            return _EXTRACTED[key]
+    text = pdf_text(path) if kind == "pdf" else docx_text(path)
+    with _EXTRACTED_LOCK:
+        while len(_EXTRACTED) >= _EXTRACTED_KEEP:
+            _EXTRACTED.pop(next(iter(_EXTRACTED)))
+        _EXTRACTED[key] = text
+    return text
+
+
 def read(path: Path, limit: int = TEXT_CHARS) -> Read:
     """The text of an attached file, for Ombro, cut at `limit` characters."""
     kind = kind_of(path)
     try:
         if kind == "pdf":
-            text = pdf_text(path)
+            text = _extracted(path, kind)
             problem = "" if text.strip() else "it has no text to read (a scan, perhaps)"
         elif kind == "word":
-            text, problem = docx_text(path), ""
+            text, problem = _extracted(path, kind), ""
         elif kind == "text":
             text = plain_text(path)
             problem = "" if text is not None else "it isn't a text file"

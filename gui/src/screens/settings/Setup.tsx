@@ -15,7 +15,6 @@ import { ModelOptions } from "../../components/ModelOptions";
 import { modelChoices } from "../../store/models";
 
 export const LIMITS: [string, string][] = [
-  ["conservative", "Light: up to 300k tokens a job"],
   ["moderate", "Moderate: up to 800k tokens a job"],
   ["generous", "Generous: up to 2 million tokens a job"],
   ["unlimited", "No limit"],

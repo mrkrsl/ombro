@@ -163,7 +163,7 @@ def _read(args: dict, ctx: ToolContext) -> dict[str, Any]:
     from ombro import attachments
 
     kind = attachments.kind_of(target)
-    if target.stat().st_size > (attachments.MAX_BYTES if kind in ("pdf", "word") else FILE_MAX_BYTES * 2):
+    if target.stat().st_size > attachments.MAX_BYTES:
         raise ToolInputError(f"{args['path']} is too large to read")
     if kind in ("pdf", "word"):  # read as their text, as an attached file is
         got = attachments.read(target.resolve(), limit=attachments.MAX_BYTES)

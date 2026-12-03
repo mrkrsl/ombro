@@ -319,6 +319,35 @@ class OpenAICompatibleClient:
             return {"reasoning_effort": self.reasoning_effort}
         return openai_fields(level, self.endpoint, self.model)
 
+    def context_tokens(self, timeout: float = 10.0) -> int | None:
+        """How many tokens this model reads at once, where the provider says: in its model list (OpenRouter,
+        Groq, Mistral, Together and others), or for Google, in Gemini's own API. None if it doesn't say."""
+        from ombro.context import from_model_entry
+
+        key = self.key_getter()
+        try:
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(timeout)) as http:
+                if (urlparse(self.endpoint).hostname or "").lower() == "generativelanguage.googleapis.com":
+                    name = self.model.removeprefix("models/")
+                    resp = http.get(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{name}",
+                        headers={"x-goog-api-key": key} if key else {},
+                    )
+                    n = resp.json().get("inputTokenLimit") if resp.status_code == 200 else None
+                    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1000 else None
+                headers = {"Authorization": f"Bearer {key}"} if key else {}
+                resp = http.get(self.url.removesuffix("/chat/completions") + "/models", headers=headers)
+                if resp.status_code != 200:
+                    return None
+                data = resp.json()
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+        entries = data.get("data") if isinstance(data, dict) else data
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict) and entry.get("id") == self.model:
+                return from_model_entry(entry)
+        return None
+
     def list_models(self, timeout: float = 20.0) -> list[str]:
         """The models this endpoint offers to this key (GET {endpoint}/models), sorted.
         Raises ModelError if the endpoint does not say."""
