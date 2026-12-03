@@ -409,23 +409,18 @@ class _Waiting:
         return self
 
 
-def _once_asked(w: "_Waiting", fn) -> threading.Thread:
-    """The user does it once Ombro has asked them, as a person would (a real window loads more slowly)."""
+def _once_asked(w: "_Waiting", fn, times: int = 1) -> threading.Thread:
+    """The user does it once Ombro has asked them (the `times`th ask), as a person would (a real window
+    loads more slowly, and a slow test machine may take longer than any fixed wait)."""
 
     def run():
         deadline = time.time() + 20
-        while not w.said and time.time() < deadline:
+        while len(w.said) < times and time.time() < deadline:
             time.sleep(0.1)
         time.sleep(0.5)
         fn()
 
     t = threading.Thread(target=run, daemon=True)
-    t.start()
-    return t
-
-
-def _later(seconds: float, fn) -> threading.Thread:
-    t = threading.Thread(target=lambda: (time.sleep(seconds), fn()), daemon=True)
     t.start()
     return t
 
@@ -475,9 +470,9 @@ def test_the_user_finishes_a_step_and_the_job_carries_on(real, site):
     w = _Waiting().attach(ctx)
     out = t["browser.open"].handler({"url": site.url + "components"}, ctx)
     t["browser.type"].handler({"ref": ref(out, '"Title"'), "text": "Invented loaves"}, ctx)
-    # The user presses the button themselves, a second later.
+    # The user presses the button themselves, once asked.
     press = "document.querySelector('post-composer').shadowRoot.getElementById('save').click()"
-    _later(1.0, lambda: b.pages["researcher"].eval(press))
+    _once_asked(w, lambda: b.pages["researcher"].eval(press))
     done = t["browser.hand_over"].handler({"do": "Press Save draft", "done_when": "Saved:"}, ctx)
     assert w.said == [
         "I need you to press Save draft on shop.test. It's open in Helium: switch to it, and I'll carry on when it's done."
@@ -485,7 +480,7 @@ def test_the_user_finishes_a_step_and_the_job_carries_on(real, site):
     assert done["done"] is True and "Saved: Invented loaves" in done["text"] and "never press it again" in done["note"]
     # Or the page moves on to another address.
     t["browser.open"].handler({"url": site.url}, ctx)
-    _later(1.0, lambda: b.pages["researcher"].eval("location.href = '/menu'"))
+    _once_asked(w, lambda: b.pages["researcher"].eval("location.href = '/menu'"), times=2)
     moved = t["browser.hand_over"].handler({"do": "choose a loaf"}, ctx)
     assert moved["done"] is True and "invented spelt" in moved["text"]
     # No one comes: the job is told what's left for the user.
@@ -695,8 +690,8 @@ def test_an_expired_sign_in_asks_the_user_to_sign_in_again_and_carries_on(real, 
     t, ctx, b = real
     b.signed_in = ["shop.test"]
     w = _Waiting().attach(ctx)
-    # The user signs in a second later: the site takes them on from its sign-in page.
-    _later(1.0, lambda: b.pages["researcher"].eval("location.href = '/whoami'"))
+    # The user signs in once asked: the site takes them on from its sign-in page.
+    _once_asked(w, lambda: b.pages["researcher"].eval("location.href = '/whoami'"))
     out = t["browser.open"].handler({"url": site.url + "login"}, ctx)
     assert w.said == [
         "Your sign-in to shop.test has expired. I need you to sign in again. It's open in Helium: "
