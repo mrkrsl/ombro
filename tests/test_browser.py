@@ -1360,6 +1360,7 @@ def test_a_browser_the_user_closes_isnt_opened_again(real, site):
     assert b.user_quit
     b.close()  # Ombro's own close: a later start (chat's next message) may open it again
     b.user_quit = False
+    b.window = "headless"  # started again hidden: a test machine may have no screen for a window
     assert b.page("researcher", 20) is not None
 
 
