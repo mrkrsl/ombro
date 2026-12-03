@@ -4,7 +4,7 @@ Ombro is the other you: a crew of AI agents with skills that you brief, that
 works in the background, and that never moves without you. It's free, open
 source, works with any model and runs on your desktop or server.
 
-![The Ombro desktop app: Ombro's home screen](.github/images/screenshot-home.webp)
+![The Ombro desktop app: a chat with Ombro, its brief for a job, and the job's handover in the side panel](.github/images/screenshot-conversation.webp)
 
 Ombro assumes models will try to do too much, so it puts deterministic limits
 around them. You brief Ombro, which turns what you want into a spec;
