@@ -1,5 +1,5 @@
 /* Monochrome: black, white and greys, with one colour for alerts (an orange dot, and a red one for
-   problems). The window follows the preference (data-theme on <html>), else the system. Dark mode
+   problems), and a deep teal for links and buttons (a pale one in dark mode). The window follows the preference (data-theme on <html>), else the system. Dark mode
    isn't the negative of light: the page is a dark grey, so the side panels can fall away from it
    into black. */
 :root {
@@ -13,7 +13,11 @@
   --dim: #a3a3a3;
   --accent: #1e1e1e; /* buttons and the odd emphasis: as near black as the text */
   --icon: #696969; /* the panel buttons, the settings cog */
-  --link: #000000;
+  --link: #205360;
+  --link-hover: rgb(32 83 96 / 0.08); /* the faint wash under a link-like button */
+  --button: #205360; /* a primary button's fill; a secondary one's outline and words */
+  --button-text: #ffffff; /* on a primary button */
+  --button-hover: #2b6878; /* a primary button under the pointer: a shade lighter */
   --greeting: #000000;
   --working-bg: #f5f5f5;
   --you-bg: #f5f5f5; /* your chat bubbles */
@@ -31,9 +35,9 @@
   --deliver-bg: transparent; /* the deliverables sit on the panel itself */
   --deliver-card: #ffffff;
   --deliver-stroke: #d8d8d8;
-  --pill: #303030; /* Chat / Brief */
+  --pill: #000000; /* Chat / Brief: the one in use, and the track's outline */
   --pill-text: #ffffff;
-  --pill-off: #ffffff;
+  --pill-off: #eeeeee; /* the track, behind the one not in use */
   --error: #c60000;
   --notice: #000000;
 
@@ -82,7 +86,11 @@
   --dim: #6e6e6e;
   --accent: #f1f1f1;
   --icon: #696969;
-  --link: #ffffff;
+  --link: #c7e3eb;
+  --link-hover: rgb(199 227 235 / 0.09);
+  --button: #c7e3eb;
+  --button-text: #000000;
+  --button-hover: #b0d5df; /* a shade deeper */
   --greeting: #ffffff;
   --working-bg: #0a0a0a;
   --you-bg: #0a0a0a;

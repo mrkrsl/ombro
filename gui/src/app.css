@@ -110,7 +110,7 @@
   border-radius: 8px;
   background: none;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   font-size: 15px;
 }
 
@@ -175,7 +175,7 @@
   border-radius: 8px;
   background: none;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
@@ -204,7 +204,7 @@
   border-radius: 6px;
   background: var(--hover);
   color: var(--muted);
-  cursor: pointer;
+  cursor: default;
 }
 
 .chat-row .chat-pin {
@@ -275,7 +275,7 @@
   border-radius: 6px;
   background: none;
   color: var(--icon);
-  cursor: pointer;
+  cursor: default;
 }
 
 .icon-button:hover {
@@ -535,15 +535,17 @@
   padding: 0;
   background: none;
   color: var(--link);
-  cursor: pointer;
+  cursor: default;
   font-weight: 600;
 }
 
-/* Every link in the app: the brand's blue, underlined, the same once visited. */
+/* Every link in the app: the teal of the buttons, underlined, the same once visited. An app, not a
+   web page: the arrow over links and buttons, never the pointing hand. */
 a,
 a:visited {
   color: var(--link);
   text-decoration: underline;
+  cursor: default;
 }
 
 /* A proposal's changes from the current file: folded away, wrapped, never wider than the page. */
@@ -552,7 +554,7 @@ a:visited {
 }
 
 .changes summary {
-  cursor: pointer;
+  cursor: default;
   color: var(--muted);
   font-size: 14px;
 }
@@ -764,7 +766,7 @@ a:visited {
   font-size: 15px;
   padding: 7px 12px;
   border-radius: 8px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .choice:hover,
@@ -779,12 +781,12 @@ a:visited {
 }
 
 .secondary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--button);
   background: var(--bg);
-  color: var(--accent);
+  color: var(--button);
   border-radius: 999px;
   padding: 6px 16px;
-  cursor: pointer;
+  cursor: default;
   font-size: 14px;
 }
 
@@ -943,20 +945,21 @@ a:visited {
   font-weight: 600;
 }
 
-/* Chat / Brief: a pill, the one in use filled. */
+/* Chat / Brief: a grey track with an outline, and the one in use a whole pill of its own on top of
+   it (over the outline too), so which is on can't be mistaken. */
 .modes {
   display: inline-flex;
-  border: 1.5px solid var(--pill);
   border-radius: 999px;
-  overflow: hidden;
   background: var(--pill-off);
+  box-shadow: inset 0 0 0 1.5px var(--pill); /* under the pill in use, so it covers it */
 }
 
 .modes button {
   border: 0;
+  border-radius: 999px;
   background: none;
-  padding: 5px 14px;
-  cursor: pointer;
+  padding: 5px 16px;
+  cursor: default;
   color: var(--text);
   font-weight: 500;
   font-size: 15px;
@@ -1030,7 +1033,7 @@ a:visited {
   font-family: var(--font);
   font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 
 .toast-action:hover {
@@ -1047,7 +1050,7 @@ a:visited {
   border-radius: 6px;
   background: none;
   color: var(--toast-text);
-  cursor: pointer;
+  cursor: default;
 }
 
 .toast-close:hover {
@@ -1115,7 +1118,7 @@ a:visited {
   /* The command starts where the column does (less the row's 8px inset). */
   padding: 8px 24px 8px max(24px, calc((100cqw - 780px) / 2 + 24px));
   border-bottom: 1px solid var(--slash-rule);
-  cursor: pointer;
+  cursor: default;
   font-size: 16px;
   color: var(--text);
 }
@@ -1248,10 +1251,14 @@ a:visited {
 
 /* -- the wordmark ---------------------------------------------------------------------- */
 
+/* Its glow overhangs what's around it (Logo.tsx): it never takes the pointer from the buttons it
+   lies over. */
 .logo-img {
   display: block;
+  max-width: none;
   height: auto;
   user-select: none;
+  pointer-events: none;
 }
 
 /* -- pages to come ------------------------------------------------------------------- */
@@ -1590,7 +1597,7 @@ body.resizing * {
 
 .deliverable-head .text-button {
   gap: 8px;
-  margin-left: 14px;
+  margin-left: 9px; /* plus its 5px of padding (.text-button) */
 }
 
 .deliverable-body {
@@ -1623,7 +1630,7 @@ body.resizing * {
   color: var(--text);
   text-align: left;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
 
 .delivered-callout:hover {
@@ -1656,7 +1663,7 @@ body.resizing * {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  cursor: pointer;
+  cursor: default;
 }
 
 .switch input {
@@ -1667,7 +1674,7 @@ body.resizing * {
   border: 1.5px solid var(--border);
   background: var(--bg);
   position: relative;
-  cursor: pointer;
+  cursor: default;
   flex: none;
   margin: 0;
 }
@@ -1726,7 +1733,6 @@ body.resizing * {
 }
 
 .row-actions .text-button {
-  color: var(--strong);
   font-weight: 600;
 }
 
@@ -1753,25 +1759,37 @@ body.resizing * {
   vertical-align: middle;
 }
 
+/* Buttons that read as links (Edit, Delete, Rename, Read the brief…): the links' teal, and a faint
+   wash of it under the pointer. The padding gives the wash room; the margin takes it back, so the
+   words sit where they would without it. */
 .text-button {
   border: 0;
+  border-radius: 6px;
   background: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--accent);
+  padding: 2px 5px;
+  margin: -2px -5px;
+  cursor: default;
+  color: var(--link);
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
+.text-button:hover:not(:disabled) {
+  background: var(--link-hover);
+}
+
 .text-button.strong {
-  color: var(--strong);
   font-weight: 600;
 }
 
 .text-button.plain {
   color: var(--text);
   text-align: left;
+}
+
+.text-button.plain:hover {
+  background: none;
 }
 
 .confirm {
@@ -1784,11 +1802,15 @@ body.resizing * {
 .primary {
   border: 0;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--button);
+  color: var(--button-text);
   padding: 10px 24px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--button-hover);
 }
 
 .primary.small {
@@ -1833,7 +1855,7 @@ body.resizing * {
   font-size: 14px;
   color: var(--muted);
   margin-bottom: 6px;
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Ticks: a little larger than the system's, in the brand's mid-dark blue. */
@@ -1842,7 +1864,7 @@ input[type="checkbox"]:not([role="switch"]) {
   height: 18px;
   margin: 0;
   accent-color: var(--accent);
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Approvals: the title across the width, the crew and job under it, the disclosure arrow at the
@@ -1864,7 +1886,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background: none;
   padding: 0;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   color: inherit;
   min-width: 0;
 }
@@ -1889,7 +1911,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background: none;
   padding: 2px;
   color: var(--muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-grid;
   place-items: center;
 }
@@ -1990,7 +2012,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231c5665' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 11px center;
-  cursor: pointer;
+  cursor: default;
 }
 
 :root[data-theme="dark"] .form-row select {
@@ -2100,7 +2122,7 @@ input[type="checkbox"]:not([role="switch"]) {
   font: inherit;
   font-size: 16px;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .settings-link:hover,
@@ -2484,8 +2506,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .back-link {
-  margin-bottom: 14px;
-  color: var(--accent);
+  margin-bottom: 12px; /* plus its 2px of padding (.text-button) */
   font-weight: 500;
 }
 
@@ -2582,7 +2603,7 @@ input[type="checkbox"]:not([role="switch"]) {
   background: var(--bg);
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
 
 .where-choice:hover,
@@ -2629,7 +2650,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .paste-answer summary {
-  cursor: pointer;
+  cursor: default;
 }
 
 .paste-answer .field {
@@ -2653,7 +2674,7 @@ input[type="checkbox"]:not([role="switch"]) {
   color: #fff;
   padding: 10px 24px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -2682,7 +2703,7 @@ input[type="checkbox"]:not([role="switch"]) {
 /* Open, a link, looks as Copy does beside it. */
 .deliverable-head a.text-button,
 .deliverable-head a.text-button:visited {
-  color: inherit;
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -2790,6 +2811,9 @@ input[type="checkbox"]:not([role="switch"]) {
   color: var(--bg);
   font-weight: 600;
 }
+.circle-invite .text-button:hover {
+  background: rgb(127 127 127 / 0.2);
+}
 /* Rows on Your circle stand apart by space alone, with no rule between them. */
 .rows.spaced .row-block + .row-block {
   border-top: none;
@@ -2819,7 +2843,7 @@ input[type="checkbox"]:not([role="switch"]) {
 /* A job's name on the Jobs page opens its handover: a button that looks like plain text. */
 .item-name-link {
   all: unset;
-  cursor: pointer;
+  cursor: default;
 }
 
 .item-name-link:focus-visible {
@@ -2844,7 +2868,7 @@ input[type="checkbox"]:not([role="switch"]) {
   gap: 10px;
   align-items: flex-start;
   padding: 6px 0;
-  cursor: pointer;
+  cursor: default;
 }
 
 .web-modes label input {
@@ -2893,7 +2917,7 @@ input[type="checkbox"]:not([role="switch"]) {
 .live-view-page img {
   display: block;
   width: 100%;
-  cursor: pointer;
+  cursor: default;
 }
 
 /* "Thinking …", as the design has it: the dots drawn, so the word is the word. */

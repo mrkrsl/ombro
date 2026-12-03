@@ -224,10 +224,29 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     el?.scrollIntoView?.({ block: "nearest" });
   }, [pick]);
 
+  // The box is as tall as its lines. They rewrap when its width changes (a pane dragged wider or
+  // narrower, the window resized), not only as you type, so it's measured again then too.
   function grow(el: HTMLTextAreaElement) {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
+
+  useLayoutEffect(() => {
+    if (area.current instanceof HTMLTextAreaElement) grow(area.current);
+  }, [text, secret]);
+
+  useEffect(() => {
+    const el = area.current;
+    if (!(el instanceof HTMLTextAreaElement) || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return; // its own height changing: nothing to rewrap
+      width = el.clientWidth;
+      grow(el);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [secret]);
 
   function submit(value = text) {
     if (question && (secret || !value.trim().startsWith("/"))) {
@@ -242,7 +261,6 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     }
     setText("");
     setMenuClosed(false);
-    if (area.current instanceof HTMLTextAreaElement) area.current.style.height = "auto";
   }
 
   function take(cmd: CommandView) {
@@ -433,7 +451,6 @@ export function Composer({ conversation }: { conversation: Conversation | null }
                 onChange={(e) => {
                   setText(e.target.value);
                   setMenuClosed(false);
-                  grow(e.target);
                 }}
                 onKeyDown={onKey}
               />
