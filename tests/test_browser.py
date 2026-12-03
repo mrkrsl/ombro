@@ -712,8 +712,21 @@ def test_a_job_start_asks_the_user_to_sign_in_to_a_site_it_needs_and_isnt_signed
         "I'm not signed in to shop.test any more, and this job needs it. I need you to sign in there. "
         "It's open in Helium: switch to it, and I'll carry on when it's done."
     ]
-    # The window keeps its tab (closing a window's last tab would close the window), blank.
-    assert page().eval("location.href") == "about:blank"
+    # The window keeps its tab (closing a window's last tab would close the window), blank. The page
+    # may still be on its way there: reading it mid-move is refused, so look until it has arrived.
+    assert _eventually(lambda: page().eval("location.href") == "about:blank")
+
+
+def _eventually(check, seconds: float = 5.0) -> bool:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            if check():
+                return True
+        except browser_mod.BrowserError:
+            pass  # the page is between addresses
+        time.sleep(0.1)
+    return False
 
 
 def test_a_job_start_carries_on_at_once_when_its_sites_are_signed_in(real, site):
