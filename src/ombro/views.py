@@ -503,6 +503,9 @@ def browser_view(home: Home) -> vt.BrowserView:
     from ombro import browser
     from ombro.settings import load_tool_settings
 
+    from ombro.settings import load_preferences
+
+    prefs = load_preferences(home)
     cfg = load_tool_settings(home).providers.get("browser") or {}
     choice = "off" if cfg.get("off") else str(cfg.get("path") or "auto")
     found = browser.find_browser(cfg)
@@ -525,6 +528,9 @@ def browser_view(home: Home) -> vt.BrowserView:
         "installed": browser.installed(),
         "endpoint": endpoint,
         "problem": problem,
+        "web_mode": prefs.web_mode,
+        "allowed_sites": prefs.allowed_sites,
+        "signed_in_sites": prefs.signed_in_sites,
     }
 
 

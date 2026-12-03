@@ -143,6 +143,7 @@ def create_job(
         shared, left_out = folders_mod.for_job(home, spec_meta)
     except SetupError as e:
         shared, left_out = [], [f"no shared folder was given: {e}"]
+    signed_in, sites_left_out = signed_in_for_job(home, spec_meta, spec_body)
     jobs_dir = home.jobs_dir
     jobs_dir.mkdir(parents=True, exist_ok=True)
     slug, n = job_slug(spec_meta, spec_body), 1
@@ -182,11 +183,45 @@ def create_job(
         "outward": outward,
         "folders": shared,
         **({"folders_left_out": left_out} if left_out else {}),
+        **({"signed_in": signed_in} if signed_in else {}),
+        **({"signed_in_left_out": sites_left_out} if sites_left_out else {}),
         "usage": {},
         **(extra or {}),
     }
     mdfile.write(job_dir / "job.md", meta, JOB_BODY)
     return job_dir
+
+
+def signed_in_for_job(home: Home, spec_meta: dict[str, Any], spec_body: str = "") -> tuple[list[str], list[str]]:
+    """The signed-in sites a job is given, fixed at its start: those its spec names in `signed_in`
+    that the user has signed in to (ombro.signedin), and why any it named were left out. A signed-in
+    site the brief itself names ("my forum karma", "on example.com") is given too, even when the
+    interview didn't list it: the user signed in there, and asked for it by name. Every other site is
+    signed out for the job."""
+    from ombro import signedin
+    from ombro.settings import allowed_sites
+
+    wanted = allowed_sites(spec_meta.get("signed_in"))
+    known = signedin.sites_here(home)
+    text = " ".join([str(spec_meta.get("name") or ""), str(spec_meta.get("title") or ""), spec_body or ""])
+    named = [s for s in known if s not in wanted and names_site(text, s)]
+    given = [s for s in wanted if s in set(known)] + named
+    left = [
+        f"the spec names signed-in site {s}, which isn't signed in (`ombro sites add {s}`), so it was left out"
+        for s in wanted
+        if s not in set(known)
+    ]
+    return given, left
+
+
+def names_site(text: str, site: str) -> bool:
+    """Whether text names a site: its address (forum.com) or, for a name of four letters or more,
+    the name alone as a word (Forum). A shorter name (x.com) only by its address."""
+    low = text.lower()
+    if re.search(r"(?<![a-z0-9.-])" + re.escape(site.lower()) + r"(?![a-z0-9-])", low):
+        return True
+    name = site.lower().split(".")[0]
+    return len(name) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", low) is not None
 
 
 def detached_env(home: Home) -> dict[str, str]:

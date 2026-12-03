@@ -43,6 +43,9 @@ SPEC = "# Survey of invented teapot makers\n\nList three fictional teapot makers
 def no_browser(monkeypatch):
     """No browser unless a test asks for one (tests/test_browser.py), whatever this machine has."""
     monkeypatch.setenv("OMBRO_BROWSER", "off")
+    # No windows from the test suite, unless asked: OMBRO_TEST_BROWSER_WINDOW=real runs the browser
+    # tests in a real window, as Ombro uses it on a desktop.
+    monkeypatch.setenv("OMBRO_BROWSER_WINDOW", os.environ.get("OMBRO_TEST_BROWSER_WINDOW") or "headless")
 
 
 @pytest.fixture(autouse=True)

@@ -716,6 +716,8 @@ def approve(home: Home, a: Action, *, pool_factory: PoolFactory | None = None) -
             return _approve_place(home, a)
         if a.tool == SKILL_TOOL:
             return _approve_skill(home, a)
+        if a.tool == RUN_AGAIN_TOOL:
+            return _approve_run_again(home, a)
         if a.tool.startswith("api."):
             return _approve_api(home, a)
         if a.tool.startswith("composio."):
@@ -821,6 +823,60 @@ def _approve_api(home: Home, a: Action, composio: bool = False, browser: bool = 
     _save(a, status="executed", executed_at=utc_now(), decided_at=utc_now(), result=text)
     _journal(job_dir, "outbox_executed", a, text[:300])
     _record(job_dir, a, "approved" + (" after editing" if a.edited else "") + "; done")
+    return a
+
+
+RUN_AGAIN_TOOL = "job.run_again"
+# A job that got as far as a step that was the user's (browser.hand_over), when no one came: approving
+# runs it again, as a new job, and the step is the user's again when it gets there. Nothing is edited.
+RUN_AGAIN_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["left"],
+    "properties": {
+        "left": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "page": {"type": "string", "maxLength": 2000},
+    },
+}
+
+
+def stage_run_again(job_dir: Path, *, left: str, page: str, role: str) -> tuple[Action, bool]:
+    """Stage running the job again, for the step(s) the user wasn't there for (`left`, in words)."""
+    return stage(
+        job_dir,
+        tool=RUN_AGAIN_TOOL,
+        effect="internal",
+        arguments={"left": left, **({"page": page} if page else {})},
+        reason=f"It got everything ready, but no one was there to {left}. Run it again, and it will ask you "
+        "to do that yourself when it gets there",
+        role=role,
+        input_schema=RUN_AGAIN_SCHEMA,
+    )
+
+
+def _approve_run_again(home: Home, a: Action) -> Action:
+    """Start the job again on the same brief, under the lock approve() holds."""
+    from ombro.session import StartError, start_again
+
+    job_dir = a.job_dir
+    left = str((a.arguments or {}).get("left") or "")
+    _save(a, status="executing", executing_at=utc_now(), executing_pid=os.getpid())
+    _journal(job_dir, "outbox_approved", a, "approved")
+    plan = {
+        "kind": "again",
+        "why": f"It got everything ready, but no one was there to {left}.",
+        "next": f"When you get to that step again, hand it to the user (browser.hand_over): {left}.",
+    }
+    try:
+        new = start_again(home, a.job_id, plan=plan)
+    except StartError as e:
+        _save(a, status="pending", last_error=str(e), executing_at=None, executing_pid=None)
+        _journal(job_dir, "outbox_not_reached", a, f"not started: {e}")
+        _record(job_dir)
+        raise OutboxError(f"{a.ref}: the job couldn't be run again: {e}. It is still waiting") from None
+    _save(a, status="executed", executed_at=utc_now(), decided_at=utc_now(), result=f"started job {new}")
+    _journal(job_dir, "outbox_executed", a, f"started job {new}")
+    _record(job_dir, a, f"approved; run again as job {new}")
     return a
 
 

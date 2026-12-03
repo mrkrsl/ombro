@@ -21,7 +21,7 @@ import type {
   SpecRow,
   Summary,
 } from "../api/types";
-import { isMac, notify, openFile, openLink, revealFile } from "../platform";
+import { bringForward, isMac, notify, openFile, openLink, revealFile } from "../platform";
 import { readCopy, saveCopy, saveFolder } from "../copies";
 import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
 import { SHORTCUTS, shortcutText } from "../shortcuts";
@@ -56,8 +56,8 @@ export type FeedLine = { key: number; jobId: string; name: string; line: string;
 export type Screen = "home" | "chat" | "jobs" | "approvals" | "scheduled" | "settings" | "report" | "brief";
 export type Theme = "light" | "dark";
 export type ThemeChoice = "auto" | "light" | "dark"; // auto: as the system
-export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "skills" | "setup";
-const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "tools", "skills", "setup"];
+export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "skills" | "setup" | "browser";
+const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "tools", "skills", "setup", "browser"];
 /** Pages that were split or renamed, for a server that still names them. */
 const OLD_PAGES: Record<string, SettingsPage> = { general: "setup" };
 
@@ -100,6 +100,9 @@ type State = {
   themeChoice: ThemeChoice;
   settingsPage: SettingsPage;
   toasts: Toast[]; // in the corner, newest last: notices, problems, "Reconnecting…"
+  // The page a job or chat waits on, or a site being signed in to, shown here: with Done and what
+  // closing it means, when signing in.
+  live: { key: string; text: string; done?: () => void; cancel?: () => void } | null;
   restarting: boolean; // switching where Ombro runs: the app is about to restart
   chatOn: string | null; // the saved chat on screen, by name
   inspector: boolean;
@@ -278,6 +281,7 @@ export const useStore = create<State & Actions>((set, get) => {
   }
 
   function connect(hs: { port: number; token: string }) {
+    connection = hs;
     socket = events(
       hs,
       (m) => get().receive(m),
@@ -321,6 +325,7 @@ export const useStore = create<State & Actions>((set, get) => {
     themeChoice: keptThemeChoice(),
     settingsPage: "you",
     toasts: [],
+    live: null,
     restarting: false,
     chatOn: null,
     inspector: false,
@@ -507,6 +512,15 @@ export const useStore = create<State & Actions>((set, get) => {
           jobsFetched = Date.now();
           void api.get<JobRow[]>("/jobs").then((jobs) => set({ jobs: jobs.slice().reverse() }), () => undefined);
         }
+        if (m.event.type === "job_progress" && m.event.action === "needs_you") {
+          // A job needs you in the browser (a CAPTCHA, a step that's yours): Ombro's own words say what
+          // and where, and the job waits for you.
+          if (get().prefs?.notifications !== false) void notify(m.name, m.event.note);
+          showNeedsYou(get(), `needs-${m.job_id}`, `${m.name}: ${m.event.note}`, m.event.browser, m.event.pid, m.event.live);
+        }
+        if (m.event.type === "job_progress" && (m.event.action === "user_done" || m.event.action === "user_away")) {
+          doneNeedsYou(get(), `needs-${m.job_id}`);
+        }
         if (m.event.type === "job_ended") {
           const e = m.event;
           // A job of the chat on screen is delivered: the side panel opens on its handover, unless
@@ -547,6 +561,11 @@ export const useStore = create<State & Actions>((set, get) => {
       set((s) => ({ conversations: { ...s.conversations, [id]: next } }));
       // Set-up changes what the home screen and footer show (the home, then the model): keep up.
       if (m.type === "question" && (get().welcome || c.kind === "setup")) void get().refresh();
+      if (m.type === "event" && m.event.type === "needs_you") {
+        // Ombro, in this chat, needs you in the browser: it says so in the chat, and this offers the way there.
+        if (m.event.done) doneNeedsYou(get(), `needs-${id}`, m.event.live);
+        else showNeedsYou(get(), `needs-${id}`, m.event.text, m.event.browser, m.event.pid, m.event.live);
+      }
       if (m.type === "event" && m.event.type === "open_page") {
         // Ombro suggests a page (Schedule it): go there, with the brief picked.
         get().show(m.event.screen as Screen, m.event.args);
@@ -1087,6 +1106,31 @@ export const useStore = create<State & Actions>((set, get) => {
 });
 
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let connection: { port: number; token: string } | null = null;
+
+/** Where serve is (for the live view's own socket). */
+export function currentConnection(): { port: number; token: string } | null {
+  return connection;
+}
+
+/** Ombro needs you in the browser: a toast that stays until the wait is over, with a button that
+ * brings the browser forward where the app can (a Mac, the browser on this computer). Ombro never
+ * brings it forward by itself. */
+function showNeedsYou(s: State & Actions, id: string, text: string, browser?: string, pid?: number, live?: string) {
+  const can = isMac && !s.remote && Boolean(pid);
+  const action = live
+    ? { label: "Open the page", run: () => useStore.setState({ live: { key: live, text } }) }
+    : can
+      ? { label: `Switch to ${browser || "the browser"}`, run: () => void bringForward(pid ?? 0) }
+      : null;
+  s.toast({ id, text, dismissable: true, ...(action ? { action } : {}) });
+}
+
+/** The wait is over: its toast goes, and the live view if it shows that page. */
+function doneNeedsYou(s: State & Actions, id: string, live?: string) {
+  s.dismissToast(id);
+  if (s.live && (!live || s.live.key === live)) useStore.setState({ live: null });
+}
 const shownNotes = new Set<string>();
 
 // Which saved chat each session shows, so picking it again in the sidebar returns to it.

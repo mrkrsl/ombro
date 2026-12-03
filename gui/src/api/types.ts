@@ -14,6 +14,7 @@ export type CoreEvent =
   | JobStarted
   | LeadSaid
   | ModeChanged
+  | NeedsYou
   | Note
   | OpenPage
   | PastTurn
@@ -47,6 +48,7 @@ export interface OmbroApi {
     | JobStarted
     | LeadSaid
     | ModeChanged
+    | NeedsYou
     | Note
     | OpenPage
     | PastTurn
@@ -187,11 +189,14 @@ export interface Brief {
  * via the `definition` "BrowserView".
  */
 export interface BrowserView {
+  allowed_sites: string[];
   choice: string;
   endpoint: string | null;
   installed: InstalledBrowser[];
   problem: string | null;
+  signed_in_sites: SignedInSite[];
   using: string | null;
+  web_mode: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -200,6 +205,18 @@ export interface BrowserView {
 export interface InstalledBrowser {
   name: string;
   path: string;
+}
+/**
+ * A site signed in to in Ombro's own browser: when it was added and last used by a job.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "SignedInSite".
+ */
+export interface SignedInSite {
+  added: string;
+  browser: string;
+  site: string;
+  used: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -759,7 +776,8 @@ export interface EventMessage {
     | JobEnded
     | OpenPage
     | ConsultStarted
-    | ConsultEnded;
+    | ConsultEnded
+    | NeedsYou;
   seq: number;
   session: string | null;
   type: "event";
@@ -897,9 +915,12 @@ export interface JobStarted {
  */
 export interface JobProgress {
   action: string;
+  browser?: string;
   job_id: string;
+  live?: string;
   name: string;
   note: string;
+  pid?: number;
   role: string;
   text: string;
   type: "job_progress";
@@ -987,6 +1008,22 @@ export interface ConsultEnded {
   text: string;
   type: "consult_ended";
   who: string;
+}
+/**
+ * Ombro needs the user in the browser (a CAPTCHA, a step that's theirs), or no longer does (`done`).
+ * `browser` is its name ("Helium") and `pid` its process on this machine (0 if it isn't), so the
+ * app can offer to bring it forward.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "NeedsYou".
+ */
+export interface NeedsYou {
+  browser?: string;
+  done?: boolean;
+  live?: string;
+  pid?: number;
+  text: string;
+  type: "needs_you";
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema

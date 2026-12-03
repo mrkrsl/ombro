@@ -3,13 +3,13 @@
   "bundle": {
     "linux": {
       "deb": {
-        "depends": ["bubblewrap", "openssh-client"],
+        "depends": ["bubblewrap", "openssh-client", "libsecret-tools"],
         "recommends": ["gnome-keyring"],
         "postInstallScript": "linux/postinst.sh",
         "preRemoveScript": "linux/prerm.sh"
       },
       "rpm": {
-        "depends": ["bubblewrap", "openssh-clients"],
+        "depends": ["bubblewrap", "openssh-clients", "libsecret"],
         "recommends": ["gnome-keyring"],
         "postInstallScript": "linux/postinst.sh",
         "preRemoveScript": "linux/prerm.sh"

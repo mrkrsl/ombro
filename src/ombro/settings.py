@@ -131,6 +131,9 @@ SKILL_DEFAULTS: dict[str, Any] = {
     "skill_max_chars": 10_000,
     "skill_proposals_waiting": 10,
 }
+# The browser: how long a job or chat waits for the user when it needs them there (a CAPTCHA, or a
+# step they finish themselves). Waiting isn't work: it doesn't count towards the job's time limit.
+BROWSER_DEFAULTS: dict[str, Any] = {"browser_wait": "30m"}
 # Your circle: the most of what people in it said that Ombro is given, in characters.
 CIRCLE_DEFAULTS: dict[str, Any] = {"circle_updates_max_chars": 3_000}
 CODE_DEFAULT_CALLS = 10  # code.job's max_calls when neither limits.md nor tools.md sets one
@@ -257,6 +260,7 @@ class Limits:
     code_max_total: int = 2 * 1024**3  # all the files in workspace/ and scratch/ together
     skills_list_chars: int = 4_000
     circle_updates_max_chars: int = 3_000
+    browser_wait: float = 1800.0
     skill_read_chars: int = 20_000
     skill_max_chars: int = 10_000
     skill_proposals_waiting: int = 10
@@ -272,6 +276,7 @@ class Limits:
             **copy.deepcopy(MEMORY_CHAT_DEFAULTS),
             **SCHEDULE_DEFAULTS,
             **CODE_DEFAULTS,
+            **BROWSER_DEFAULTS,
             **SKILL_DEFAULTS,
             **CIRCLE_DEFAULTS,
             **{k: v for k, v in _renamed(d).items() if k not in RETIRED_LIMITS},
@@ -310,6 +315,8 @@ class Limits:
         tool_calls.setdefault("code.run", CODE_DEFAULT_CALLS)
         chat_calls = int_map("chat_tool_max_calls", d["chat_tool_max_calls"])
         chat_calls.setdefault("default", 10)
+        for tool, n in BROWSER_CALLS.items():  # browsing in chat is a job's work: as many pages as a job
+            chat_calls.setdefault(tool, n)
         return cls(
             allowance=str(d["allowance"]),
             max_tokens=token_cap("max_tokens", d["max_tokens"]),
@@ -345,6 +352,7 @@ class Limits:
                 "code_output_chars", _changed("code_output_chars", d["code_output_chars"]), integer=True
             ),
             code_max_total=pos_num("code_max_total", parse_size(d["code_max_total"]), integer=True),
+            browser_wait=pos_num("browser_wait", parse_duration(d["browser_wait"])),
             **{k: pos_num(k, d[k], integer=True) for k in SKILL_DEFAULTS},
             **{k: pos_num(k, d[k], integer=True) for k in CIRCLE_DEFAULTS},
         )
@@ -516,6 +524,7 @@ BROWSER_CALLS = {
     "browser.type": 60,
     "browser.screenshot": 20,
     "browser.submit": 10,
+    "browser.hand_over": 10,
 }
 _TOOL_FIELDS = {"provider", "max_calls", "class", "permission"}
 # Accepted in tools.md from earlier versions, and ignored.
@@ -827,6 +836,10 @@ THEMES = ("auto", "light", "dark")
 @dataclass
 class Preferences:
     name: str = ""
+    web_mode: str = "permissive"  # how much Ombro does in the browser by itself (WEB_MODES)
+    allowed_sites: list[str] = field(default_factory=list)  # sites where it types and fills forms freely
+    # Sites signed in to in Ombro's own browser profile (ombro.signedin): {"site", "added", "used"}.
+    signed_in_sites: list[dict[str, str]] = field(default_factory=list)
     theme: str = "auto"
     default_crew: str = DEFAULT_CREW
     editor: str = ""
@@ -836,6 +849,32 @@ class Preferences:
     notifications: bool = True  # the desktop app's system notifications when a job ends
     open_handover: bool = True  # the desktop app opens its side panel on a job's handover when it's delivered
     thinking: str = ""  # how much models think (ombro.thinking.LEVELS); empty: ombro.thinking.DEFAULT
+
+
+# How much Ombro does in the browser by itself (ombro.browser.WebRules), for the whole web:
+# cautious: reads, clicks ordinary buttons and types a little; forms with the user's details and
+#   anything that commits them wait for approval (Ombro's rules before 0.7.0);
+# permissive: on the user's allowed sites it also types at length and fills in forms; the final press
+#   that posts, sends, pays or books is the user's (in chat Ombro asks, then presses it);
+# unrestricted: it does whatever the job needs, the final press and card or password fields included.
+WEB_MODES = ("cautious", "permissive", "unrestricted")
+DEFAULT_WEB_MODE = "permissive"
+
+
+def allowed_sites(value: Any) -> list[str]:
+    """The allowed sites as kept: each a site (example.co.uk), from an address or a name, in order, once."""
+    from ombro.carry import site_of
+
+    items = value if isinstance(value, list) else str(value or "").splitlines()
+    out: list[str] = []
+    for item in items:
+        text = str(item or "").strip()
+        if not text or text.startswith("#"):
+            continue
+        site = site_of(text if "//" in text else "https://" + text.lstrip("/"))
+        if site and "." in site and site not in out:
+            out.append(site)
+    return out
 
 
 def set_preference(home: Home, key: str, value: Any) -> None:
@@ -871,6 +910,19 @@ def load_preferences(home: Home) -> Preferences:
         prefs.background_feed = meta.get("background_feed") is not False
         prefs.notifications = meta.get("notifications") is not False
         prefs.open_handover = meta.get("open_handover") is not False
+        mode = str(meta.get("web_mode") or DEFAULT_WEB_MODE).strip().lower()
+        prefs.web_mode = mode if mode in WEB_MODES else DEFAULT_WEB_MODE
+        prefs.allowed_sites = allowed_sites(meta.get("allowed_sites"))
+        prefs.signed_in_sites = [
+            {
+                "site": str(r["site"]),
+                "added": str(r.get("added") or ""),
+                "used": str(r.get("used") or ""),
+                "browser": str(r.get("browser") or ""),
+            }
+            for r in (meta.get("signed_in_sites") or [])
+            if isinstance(r, dict) and r.get("site")
+        ]
         from ombro.thinking import level_of
 
         prefs.thinking = level_of(meta.get("thinking")) or ""

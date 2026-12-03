@@ -43,6 +43,20 @@ class LeadSaid(Event):
 
 
 @dataclass
+class NeedsYou(Event):
+    """Ombro needs the user in the browser (a CAPTCHA, a step that's theirs), or no longer does (`done`).
+    `browser` is its name ("Helium") and `pid` its process on this machine (0 if it isn't), so the
+    app can offer to bring it forward."""
+
+    kind: ClassVar[str] = "needs_you"
+    text: str
+    browser: str = ""
+    pid: int = 0
+    done: bool = False
+    live: str = ""  # a browser with no window (a server): the page in the app, by this key (/live/<key>)
+
+
+@dataclass
 class Progress(Event):
     """Where something stands: interview topics covered, a test call under way."""
 
@@ -147,6 +161,9 @@ class JobProgress(Event):
     action: str  # the journal's action: briefed, returned, staged, finish, failed...
     note: str
     text: str  # the line as an interface shows it
+    browser: str = ""  # needs_you: the browser the user is asked to switch to, and its process here
+    pid: int = 0
+    live: str = ""  # needs_you on a server: the page in the app, by this key (/live/<key>)
 
 
 @dataclass

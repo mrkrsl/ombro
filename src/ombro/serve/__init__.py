@@ -177,6 +177,11 @@ def run_service(port: int = SERVICE_PORT, host: str = HOST, allow: list[str] | N
     """The long-running server: device tokens and pairing, a fixed port, stays up until stopped."""
     import uvicorn
 
+    from ombro import browser
+
+    # No one sees a server's screen: its jobs' browsers are headless (ombro.browser.window_mode).
+    os.environ[browser.SERVER_ENV] = "1"
+
     from ombro.home import Home, tidy_layout
     from ombro.pairing import Devices
     from ombro.serve.app import NOTES, build_app

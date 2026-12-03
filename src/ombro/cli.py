@@ -1353,6 +1353,74 @@ def cmd_folders(args) -> int:
     return run(args)
 
 
+def cmd_sites(args) -> int:
+    """`ombro sites`: the signed-in sites, signing in to one (a window opens; close it when you're
+    signed in), and removing one."""
+    from ombro import signedin
+
+    if args.action in ("bring-over", "browsers"):
+        # Run by the desktop app where the user's own browser is: no Ombro home is needed here.
+        import json as json_mod
+
+        from ombro import bring_over
+
+        if args.action == "browsers":
+            print(json_mod.dumps(bring_over.browsers()))
+            return 0
+        if not args.site or not args.from_browser:
+            raise CliError(
+                'Give the site and the browser: `ombro sites bring-over example.com --from "Google Chrome"`.'
+            )
+        try:
+            cookies = bring_over.read(args.from_browser, args.site)
+        except bring_over.BringOverError as e:
+            raise CliError(str(e)) from None
+        from ombro.carry import site_of
+
+        print(json_mod.dumps({"site": site_of("https://" + args.site.split("//")[-1]), "cookies": cookies}))
+        return 0
+    home = _home()
+    try:
+        if args.action in (None, "list"):
+            rows = signedin.sites(home)
+            if not rows:
+                print("No signed-in sites yet. Add one with `ombro sites add example.com`.")
+            for r in rows:
+                used = f", last used {r['used']}" if r.get("used") else ""
+                print(f"{r['site']}  (added {r['added'] or '?'}{used})")
+            return 0
+        if not args.site:
+            raise CliError("Give the site: `ombro sites add example.com`.")
+        if args.action == "add":
+            s = signedin.SignIn(home, args.site)
+            print(f"A browser window is open at {s.url}, on Ombro's own profile. Sign in as usual,")
+            print("then close that window (or press Return here).")
+            import select
+
+            while s.open():
+                ready, _, _ = select.select([sys.stdin], [], [], 1.0) if sys.stdin.isatty() else ([], [], [])
+                if ready:
+                    sys.stdin.readline()
+                    break
+                if not sys.stdin.isatty():
+                    time.sleep(1.0)
+            out = s.done()
+            if out["signed_in"]:
+                print(f"Signed in to {out['site']}: jobs you name it for can use it.")
+                return 0
+            print(
+                f"No sign-in was kept for {out['site']} (no cookies were left). Try again, and sign in before closing."
+            )
+            return 1
+        if args.action == "remove":
+            signedin.forget(home, args.site)
+            print(f"Removed {args.site}: its sign-in is gone from Ombro's browser.")
+            return 0
+    except signedin.SignedInError as e:
+        raise CliError(str(e)) from None
+    return 0
+
+
 def cmd_circle(args) -> int:
     from ombro.circle_cmd import cmd_circle as run
 
@@ -1806,6 +1874,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="do not ask (add): read unless --access write")
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_folders)
+
+    s = sub.add_parser("sites", help="signed-in sites, in Ombro's own browser: list, add <site>, remove <site>")
+    s.add_argument("action", nargs="?", choices=["list", "add", "remove", "bring-over", "browsers"])
+    s.add_argument("site", nargs="?", help="a site or address, e.g. example.com")
+    s.add_argument("--from", dest="from_browser", help='for bring-over: your browser, e.g. Helium or "Google Chrome"')
+    s.set_defaults(func=cmd_sites)
 
     s = sub.add_parser(
         "circle",

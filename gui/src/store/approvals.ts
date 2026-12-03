@@ -4,6 +4,7 @@
 // arguments as labelled lines instead of JSON.
 
 const SKILL_TOOL = "skills.propose";
+const RUN_AGAIN_TOOL = "job.run_again"; // a job that got to a step of yours when no one was there
 
 /** Words from a name: `post_message` → "post message", `sendEmail` → "send email". */
 function words(name: string): string {
@@ -30,6 +31,7 @@ export function toolPlace(tool: string): string {
 export function toolAction(tool: string): string {
   if (tool === SKILL_TOOL) return "Add or change a skill";
   if (tool === "browser.submit") return "Submit a form on a website";
+  if (tool === RUN_AGAIN_TOOL) return "Run the job again";
   const last = tool.split(".").slice(-1)[0] || tool;
   // Composio's tool names are in capitals: GOOGLEDOCS_CREATE_DOCUMENT reads as "Create document".
   const action = capital(tool.startsWith("composio.") ? words(last).toLowerCase() : words(last));
@@ -80,6 +82,10 @@ function host(url: string | undefined): string {
 }
 
 export function approvalTitle(tool: string, args: unknown): string {
+  if (tool === RUN_AGAIN_TOOL && args && typeof args === "object") {
+    const left = String((args as Record<string, unknown>).left ?? "").trim();
+    return left ? `Run the job again, for you to ${left}` : "Run the job again";
+  }
   if (tool === "browser.submit" && args && typeof args === "object") {
     const a = args as StagedForm;
     const button = (a.button?.label ?? "").trim();
@@ -106,6 +112,13 @@ export function argumentLines(args: unknown, tool = ""): [string, string][] {
       ...(a.fields ?? []).map((f): [string, string] => [f.field || f.selector || "Field", f.value ?? ""]),
       ["Button", a.button?.label ?? ""],
       ...(a._why ? [["Why it waits", a._why] as [string, string]] : []),
+    ];
+  }
+  if (tool === RUN_AGAIN_TOOL && typeof args === "object" && !Array.isArray(args)) {
+    const a = args as Record<string, unknown>;
+    return [
+      ["Left for you", String(a.left ?? "")],
+      ...(a.page ? [["Where it stopped", String(a.page)] as [string, string]] : []),
     ];
   }
   if (typeof args !== "object" || Array.isArray(args)) return [["Value", plain(args)]];

@@ -31,6 +31,11 @@ export function events(hs: Handshake, onMessage: (m: ServerMessage) => void, onC
   return ws;
 }
 
+/** The page a job or chat waits on, on a server: pictures of it in, the user's clicks and typing out. */
+export function liveSocket(hs: Handshake, key: string): WebSocket {
+  return new WebSocket(`ws://127.0.0.1:${hs.port}/live/${encodeURIComponent(key)}`, ["ombro", hs.token]);
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);

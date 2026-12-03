@@ -169,3 +169,25 @@ describe("jobs in the chat", () => {
     expect(opening("Ada", false, at)).toBe(greeting("Ada", at));
   });
 });
+
+describe("Ombro needs you in the browser", () => {
+  const ev = (seq: number, event: object) => ({ type: "event", session: S, seq, event }) as unknown as ServerMessage;
+
+  it("puts the way there in the chat, and settles it when the wait is over", () => {
+    const text = "I need you to press Comment on example.com. Open the page in the Ombro app, and I'll carry on when it's done.";
+    let c = run([ev(1, { type: "needs_you", text, browser: "Google Chrome", pid: 0, live: "ombro-live-abc", done: false })]);
+    const line = c.lines.at(-1);
+    expect(line).toMatchObject({ kind: "needs", live: "ombro-live-abc", done: false });
+    c = [ev(2, { type: "needs_you", text, browser: "Google Chrome", pid: 0, live: "ombro-live-abc", done: true })].reduce(apply, c);
+    expect(c.lines.find((l) => l.kind === "needs")).toMatchObject({ done: true });
+  });
+
+  it("gives a job's step the same way there", () => {
+    const step = { type: "job_progress", job_id: "j1", name: "Post", role: "writer", text: "Post · writer needs you",
+                   note: "I need you to press Post on example.com.", browser: "Google Chrome", pid: 42, live: "" };
+    let c = run([ev(1, { ...step, action: "needs_you" })]);
+    expect(c.lines.map((l) => l.kind)).toEqual(["job", "needs"]);
+    c = [ev(2, { ...step, action: "user_done", note: "you finished it" })].reduce(apply, c);
+    expect(c.lines.find((l) => l.kind === "needs")).toMatchObject({ done: true, pid: 42 });
+  });
+});

@@ -1,14 +1,14 @@
 // Settings › Setup: how Ombro is set up to run. Where it runs, model providers (add, edit,
-// delete), the default model, the token usage limit, thinking, the browser, the approval mode,
+// delete), the default model, the token usage limit, thinking, the approval mode,
 // the theme and the version.
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { BrowserView, Connection, ModelList, Preferences, ProviderPreset } from "../../api/types";
+import type { Connection, ModelList, Preferences, ProviderPreset } from "../../api/types";
 import { useStore, type ThemeChoice } from "../../store/store";
 import { Field, Item, Problem, RemovePanel, Saved, useAction, useRemoval, useView, type Check } from "./common";
 import { ServerForm } from "../Connect";
 import { describe, forgotten, useKept, useThisComputer } from "../../where";
-import { appVersion, catchSignIn, chooseBrowser, openLink } from "../../platform";
+import { appVersion, catchSignIn, openLink } from "../../platform";
 import { inTauri } from "../../api/serve";
 import { autoCheck, checkForUpdate, setAutoCheck } from "../../updates";
 import { ModelOptions } from "../../components/ModelOptions";
@@ -391,11 +391,8 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
   const { run, problem } = useAction();
   const prefs = useView<Preferences>("/preferences");
   const limits = useView<{ allowance: string }>("/limits");
-  const browser = useView<BrowserView>("/browser");
-  const { themeChoice, setThemeChoice, remote, setPref } = useStore();
+  const { themeChoice, setThemeChoice, setPref } = useStore();
   const openHandover = useStore((s) => s.prefs?.open_handover !== false);
-  const [other, setOther] = useState<string | null>(null); // "Other…": the path being typed
-  const [checking, setChecking] = useState(false);
   const [saved, setSaved] = useState<Record<string, number>>({});
   const mark = (k: string) => setSaved((s) => ({ ...s, [k]: Date.now() }));
   const current = modelChoices(models).find((m) => m.default)?.name ?? "";
@@ -460,88 +457,6 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
         </span>
       </Field>
     </section>
-    {browser.data && (() => {
-      const b = browser.data;
-      const listed = ["auto", "off", ...b.installed.map((x) => x.path)];
-      const chosenOther = !listed.includes(b.choice); // a path given with Other…
-      const choose = async (choice: string) => {
-        const v = await run((api) => api.put<BrowserView>("/browser", { choice }));
-        if (v) { browser.set(v); mark("browser"); setOther(null); }
-        return v;
-      };
-      return (
-      <section className="settings-section">
-        <h2>Browser</h2>
-        <Setting
-          hint={
-            b.problem ??
-            `Crews and chat read web pages in ${b.using} without a window, with a new, empty profile each time. Forms with your details wait for your approval.`
-          }
-        >
-          <span className="form-row tight">
-            <select
-              aria-label="Browser"
-              value={other !== null ? "other" : b.choice}
-              onChange={async (e) => {
-                if (e.target.value === "other") { setOther(chosenOther ? b.choice : ""); return; }
-                await choose(e.target.value);
-              }}
-            >
-              <option value="auto">
-                Automatic{b.choice === "auto" && b.using ? ` (${b.using})` : ""}
-              </option>
-              {b.installed.map((x) => (
-                <option key={x.path} value={x.path}>
-                  {x.name}
-                </option>
-              ))}
-              {chosenOther && <option value={b.choice}>{b.using ?? b.choice}</option>}
-              <option value="other">Other…</option>
-              <option value="off">Don't use a browser</option>
-            </select>
-            <Saved when={saved.browser ?? 0} />
-          </span>
-        </Setting>
-        {other !== null && (
-          <Field
-            label={remote ? "Path of the browser on the server" : "Path of the browser"}
-            hint={
-              (remote
-                ? "Jobs run on the server, so the browser must be installed there. "
-                : "") +
-              "Any browser built on Chromium works (Opera, Arc, Thorium…); Firefox and Safari don't. Ombro starts it once to check."
-            }
-          >
-            <span className="form-row">
-              <input
-                aria-label="Browser path"
-                value={other}
-                placeholder={remote ? "/usr/bin/vivaldi" : "/Applications/Helium.app"}
-                onChange={(e) => setOther(e.target.value)}
-              />
-              {!remote && inTauri && (
-                <button
-                  className="secondary"
-                  onClick={async () => { const p = await chooseBrowser(); if (p) setOther(p); }}
-                >
-                  Choose…
-                </button>
-              )}
-              <button
-                className="primary"
-                disabled={!other.trim() || checking}
-                onClick={async () => { setChecking(true); try { await choose(other.trim()); } finally { setChecking(false); } }}
-              >
-                {checking ? "Checking…" : "Use this browser"}
-              </button>
-              <button className="secondary" onClick={() => setOther(null)}>Cancel</button>
-            </span>
-          </Field>
-        )}
-        {other !== null && <Problem text={problem} />}
-      </section>
-      );
-    })()}
     <section className="settings-section">
       <h2>Approval mode</h2>
       <Setting hint={MODES.find(([v]) => v === mode)?.[2]}>
@@ -588,7 +503,7 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
           />
         </label>
       </Setting>
-      {other === null && <Problem text={problem} />}
+      <Problem text={problem} />
     </section>
     </>
   );

@@ -48,6 +48,7 @@ TOKEN_MIN = 12  # a single unspaced token this long (an id, a key, an account nu
 KEEP_MAX = 4_000_000  # characters of private material kept to check against, per job
 OPENED = "run/opened"  # in the home: a hash for each address opened, one a line
 OPENED_MAX = 20_000  # hashes kept; the oldest go first
+SIGNED_IN = "your signed-in pages on {site}"  # a source: what a page read signed in to a site shows
 
 # Native tools whose results are the user's own material. Every outward tool (MCP, API, Composio) is too.
 PRIVATE_TOOLS = {"memory.search", "memory.read", "memory.list", "folders.read", "folders.list", "circle.search"}
@@ -226,28 +227,42 @@ class Carry:
 
     # -- checks ---------------------------------------------------------------
 
-    def found(self, text: str) -> str | None:
-        """Why `text` carries private material the job has read, or None."""
+    def found(self, text: str, skip: int | None = None) -> str | None:
+        """Why `text` carries private material the job has read, or None. `skip`: a source not
+        counted (a signed-in site's own pages, when typing on that site)."""
         for n, t in enumerate(_decodings(text)):
             how = "an encoded copy of" if n and t not in (unquote(text), unquote_plus(text)) else "words from"
             words = _words(t)
             for k in range(max(0, len(words) - RUN_WORDS + 1)):
                 i = self._runs.get(hash(" ".join(words[k : k + RUN_WORDS])))
-                if i is not None:
+                if i is not None and i != skip:
                     return f"it carries {how} {self.sources[i]}"
             for w in words:
-                if _long_token(w) and w in self._tokens:
+                if _long_token(w) and w in self._tokens and self._tokens[w] != skip:
                     return f"it carries {how} {self.sources[self._tokens[w]]}"
         return None
+
+    def saw_signed_in(self, site: str, value: Any) -> None:
+        """A page of a signed-in site: the user's own material, as an inbox is. It holds back what
+        goes to every other site, but not to that site itself (a reply on the page it came from)."""
+        self.saw(SIGNED_IN.format(site=site), value)
+
+    def _own(self, where: str) -> int | None:
+        name = SIGNED_IN.format(site=where)
+        return self.sources.index(name) if name in self.sources else None
+
+    def _only_own(self, where: str) -> bool:
+        own = self._own(where)
+        return own is not None and len(self.sources) == 1
 
     def typing(self, where: str, text: str, count: int | None = None) -> list[str]:
         """Why typing or submitting `text` on site `where` is held back, or []. `count` is what it adds
         to the site's budget (all of `text` unless said: a form's fields typed earlier are counted
         already). Nothing when the job has read no private material."""
-        if not self.private or not text:
+        if not self.private or not text or self._only_own(where):
             return []
         why = []
-        problem = self.found(text)
+        problem = self.found(text, skip=self._own(where))
         if problem:
             why.append(problem)
         used, more = self.typed.get(where, 0), len(text) if count is None else count
@@ -265,7 +280,7 @@ class Carry:
     def address(self, url: str) -> list[str]:
         """Why opening `url` is held back, or []. Nothing when the job has read no private material,
         or when Ombro has opened this address before."""
-        if not self.private or self.opened_before(url):
+        if not self.private or self.opened_before(url) or self._only_own(site_of(url)):
             return []
         parts = urlsplit(url)
         why = []

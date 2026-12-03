@@ -300,6 +300,15 @@ class InstalledBrowser(TypedDict):
     path: str
 
 
+class SignedInSite(TypedDict):
+    """A site signed in to in Ombro's own browser: when it was added and last used by a job."""
+
+    site: str
+    added: str
+    used: str
+    browser: str  # the browser it was signed in to: another one needs signing in again
+
+
 class BrowserView(TypedDict):
     """Settings › Setup › Browser: the choice, and what each would be."""
 
@@ -308,6 +317,9 @@ class BrowserView(TypedDict):
     installed: list[InstalledBrowser]  # on the machine Ombro runs on
     endpoint: str | None  # a browser elsewhere (the Docker container), if one is set
     problem: str | None  # why there is none now, in words
+    web_mode: str  # cautious, permissive or unrestricted (ombro.settings.WEB_MODES)
+    allowed_sites: list[str]  # where Ombro types and fills in forms freely, in Permissive
+    signed_in_sites: list[SignedInSite]  # signed in to in Ombro's own browser profile
 
 
 class SearchSettings(TypedDict):

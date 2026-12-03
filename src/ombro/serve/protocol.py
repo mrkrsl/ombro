@@ -39,6 +39,7 @@ CoreEvent = (
     | ui.OpenPage
     | ui.ConsultStarted
     | ui.ConsultEnded
+    | ui.NeedsYou
 )
 FieldDict = ui.Field  # a field's to_dict()
 

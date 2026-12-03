@@ -6,6 +6,7 @@ import { panelWidth } from "./components/Splitter";
 import { PanelLeft, PanelRight } from "lucide-react";
 import { Composer } from "./components/Composer";
 import { Sidebar } from "./components/Sidebar";
+import { LiveView } from "./components/LiveView";
 import { Restarting, Toasts } from "./components/Toasts";
 import { Conversation } from "./screens/Conversation";
 import { Home, HomeGreeting } from "./screens/Home";
@@ -181,6 +182,7 @@ export default function App() {
       </main>
       {showInspector && <Inspector />}
       <Toasts />
+      <LiveView />
       {s.restarting && <Restarting />}
     </div>
   );
