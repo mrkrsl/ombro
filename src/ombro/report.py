@@ -696,10 +696,11 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     tools = sp.get("tool_calls") or {}
     caps = lim.get("tool_max_calls") or {}
 
-    def cap(name: str) -> Any:
-        return caps.get(name, caps.get("default", "?"))
+    def calls(name: str, n: int) -> str:
+        cap = caps.get(name, caps.get("default"))  # only paid services are counted, unless set by hand
+        return f"{name} {n} of {cap}" if cap else f"{name} {n}"
 
-    out.append("- Tool calls: " + (", ".join(f"{k} {v} of {cap(k)}" for k, v in sorted(tools.items())) or "none"))
+    out.append("- Tool calls: " + (", ".join(calls(k, v) for k, v in sorted(tools.items())) or "none"))
     refused = sp.get("tool_refused") or {}
     if refused:
         out.append("  - refused at their cap: " + ", ".join(f"{k} {v}" for k, v in sorted(refused.items())))

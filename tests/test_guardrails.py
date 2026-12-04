@@ -225,7 +225,7 @@ def test_unlimited_allowance_has_no_token_cap_but_keeps_rounds(job):
             fake.brief("researcher", f"Task {i}.")
             if i % 2 == 0
             else fake.result(usage={"input": 900_000, "output": 10})
-            for i in range(2 * 50)
+            for i in range(2 * 100)
         ]
         + [fake.brief("researcher", "One more."), fake.keep_notes(), LEAD_REPORT],
         limits={"allowance": "unlimited"},

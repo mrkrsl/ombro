@@ -180,19 +180,16 @@ def test_a_models_own_output_maximum_is_learned_from_its_refusal():
     assert asked == [32000, 8192, 8192] and c.learned_max == 8192
 
 
-def test_free_providers_get_more_calls_than_billed_ones(home):
+def test_only_providers_that_bill_per_call_are_counted(home):
     from ombro import tool_cmd
     from ombro.settings import load_limits, load_tool_settings
 
     def calls(tool):
         return load_limits(home, None, load_tool_settings(home)).max_calls_for(tool)
 
-    assert (calls("web.search"), calls("web.fetch")) == (
-        120,
-        200,
-    )  # DuckDuckGo and the browser: free, doubled on generous
+    assert (calls("web.search"), calls("web.fetch")) == (None, None)  # DuckDuckGo and the browser: free
     tool_cmd.set_tool(home, "web.search", provider="firecrawl")
-    assert calls("web.search") == 20  # billed per call
+    assert calls("web.search") == 60  # billed per call: 20, three times at generous
     tool_cmd.set_tool(home, "web.search", max_calls=45)
     assert calls("web.search") == 45  # what tools.md says wins
 

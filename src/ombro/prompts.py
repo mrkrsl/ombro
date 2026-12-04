@@ -1294,9 +1294,9 @@ with this one through folders both sides sync. These rules are fixed too.
 """
 
 CHAT_LAST_CALL = (
-    "You have used the model calls allowed for this message, so no tool will run now. Answer the user in "
-    "a few lines with what you have: the result or your draft so far, what is left, and that they can say "
-    "carry on. Do not call a tool."
+    "The user said to stop here for this message, so no tool will run now. Answer them in a few lines with "
+    "what you have: the result or your draft so far, what is left, and that they can say carry on. Do not "
+    "call a tool."
 )
 
 
@@ -1435,11 +1435,25 @@ CHAT_TOOLS = [
     ),
     _fn(
         "folders__edit",
-        "folders.edit: one exact replacement in a text file in a folder shared for writing: `old` must occur "
-        "once and becomes `new` (each at most 2,000 characters). For a correction or a detail filled in. The "
-        "change is shown to the user.",
-        {"path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
-        ["path", "old", "new"],
+        "folders.edit: exact replacements in a text file in a folder shared for writing: `old` must occur "
+        "once and becomes `new` (each at most 2,000 characters). For several changes to one file, give them "
+        "all at once in `edits`, applied in order and saved together. For corrections and details filled in. "
+        "The changes are shown to the user.",
+        {
+            "path": {"type": "string"},
+            "old": {"type": "string"},
+            "new": {"type": "string"},
+            "edits": {
+                "type": "array",
+                "description": "several replacements in this file, instead of old and new",
+                "items": {
+                    "type": "object",
+                    "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                    "required": ["old", "new"],
+                },
+            },
+        },
+        ["path"],
     ),
     _fn(
         "offer_work",

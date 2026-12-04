@@ -168,8 +168,13 @@ def describe(home: Home, tool: str) -> list[str]:
         lines.append(f"browser: {browser.describe(settings.providers.get('browser'))}")
     from ombro.settings import load_limits
 
-    lines.append(f"max calls in a job: {load_limits(home, None, settings).max_calls_for(tool)}")
+    lines.append(f"max calls in a job: {_calls_text(load_limits(home, None, settings).max_calls_for(tool))}")
     return lines
+
+
+def _calls_text(n: object) -> str:
+    """A call cap as shown: only a service that bills per call has one (unless one is set)."""
+    return str(n) if n else "no cap (only paid services are counted)"
 
 
 def set_browser(home: Home, choice: str) -> None:
@@ -408,7 +413,7 @@ def api_flow(home: Home, ui: UI, action: str, name: str | None, given: dict, yes
         if name in apis or name in load_tool_settings(home).servers:
             raise SetupError(f"There's already a tool called {name}. Change it with `ombro tools edit {name}`.")
         old = None
-        form: dict = {"send_key": "bearer", "access": "external", "max_calls": apitool.DEFAULT_CALLS}
+        form: dict = {"send_key": "bearer", "access": "external"}
     else:
         if not name:
             raise SetupError("Name the API, e.g. `ombro tools edit podcasts`.")
@@ -473,7 +478,7 @@ def api_flow(home: Home, ui: UI, action: str, name: str | None, given: dict, yes
             f"what it's for: {entry['about'] or '(not said)'}",
             f"key: {entry['key'] + (' (typed now)' if key_value else '') if entry.get('key') else 'none'}"
             + (f", sent {entry['send_key']}" if entry.get("key") else ""),
-            f"max calls in a job: {entry.get('max_calls') or apitool.DEFAULT_CALLS}",
+            f"max calls in a job: {_calls_text(entry.get('max_calls') if entry.get('max_calls') != apitool.OLD_DEFAULT_CALLS else None)}",
         ],
     )
     if not yes and not ui.yes("save", "Save it?", True):

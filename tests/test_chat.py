@@ -390,10 +390,10 @@ def test_chat_usage_has_its_own_cap(chat, job, home):
     assert mdfile.read(chat.chat.path)[0]["ended"].startswith("stopped by the chat limit max_tokens")
     # A job keeps its own allowance.
     job([fake.finish(), LEAD_REPORT])
-    assert job.meta["limits"]["max_tokens"] == 2_000_000
+    assert job.meta["limits"]["max_tokens"] == 10_000_000  # generous
 
 
-def test_chat_tool_calls_are_capped(chat, job, home):
+def test_a_tool_capped_by_hand_asks_before_more_and_a_no_refuses(chat, job, home):
     past_job(job, "Found invented teapots.")
     mdfile.write(
         home.limits,
@@ -406,9 +406,39 @@ def test_chat_tool_calls_are_capped(chat, job, home):
             fake.call("memory__search", {"query": "kettles"}),
             fake.say("Done."),
         ],
-        ["Search twice."],
+        ["Search twice.", "n"],
     )
-    assert "has used all 1 calls" in chat.tool_replies()[1]["error"]
+    assert "has used all 1 calls allowed in this chat" in chat.tool_replies()[1]["error"]
+    assert "I've used the 1 memory.search calls allowed in this chat." in chat.output
+    assert any("Allow 1 more?" in a for a in chat.answers.asked)
+
+
+def test_a_yes_allows_a_capped_tool_as_many_calls_again(chat, job, home):
+    past_job(job, "Found invented teapots.")
+    mdfile.write(
+        home.limits,
+        {**mdfile.read(home.limits)[0], "chat_tool_max_calls": {"memory.search": 1}},
+        mdfile.read(home.limits)[1],
+    )
+    chat(
+        [
+            fake.call("memory__search", {"query": "teapots"}),
+            fake.call("memory__search", {"query": "kettles"}),
+            fake.say("Done."),
+        ],
+        ["Search twice.", "y"],
+    )
+    assert "error" not in chat.tool_replies()[1]
+    assert chat.chat.gate.usage.tool_calls["memory.search"] == 2 and not chat.chat.gate.usage.tool_refused
+
+
+def test_tools_that_cost_nothing_are_not_counted_in_a_chat(chat, job, home):
+    """Memory, files and the like are never counted (memory.search had 20 a chat until 4 Dec 2026)."""
+    past_job(job, "Found invented teapots.")
+    calls = [fake.call("memory__search", {"query": f"invented teapot {i}"}) for i in range(30)]
+    chat([*calls, fake.say("Searched thirty times.")], ["Search a lot."])
+    assert len(chat.tool_replies()) == 30 and not any("error" in r for r in chat.tool_replies())
+    assert not any("Allow" in a for a in chat.answers.asked)
 
 
 def test_the_lead_gets_a_set_number_of_calls_per_message(chat, home):
@@ -419,21 +449,39 @@ def test_the_lead_gets_a_set_number_of_calls_per_message(chat, home):
             fake.call("memory__list", {"crew": "default"}),
             fake.say("Here's what I have."),
         ],
-        ["List things.", "/quit"],
+        ["List things.", "n", "/quit"],
     )
-    # The calls ran out, so one more is told to answer now with what it has.
+    # The calls ran out: Ombro asked whether to keep going, you said no, so one more call is told to
+    # answer now with what it has.
+    assert "I've made 2 model calls on this and I'm still going." in chat.output
+    assert any("Keep going?" in a for a in chat.answers.asked)
     assert len(chat.client.calls) == 3
     last = chat.client.calls[2]["messages"][-1]
     assert last["role"] == "system" and "no tool will run now" in last["content"]
     assert "Here's what I have." in chat.output
-    assert "used all 2 model calls allowed for one message" in chat.output and "carry on" in chat.output
+    assert "Ombro stopped there, as you said" in chat.output and "carry on" in chat.output
+
+
+def test_a_yes_lets_the_lead_carry_on_past_the_calls_for_one_message(chat, home):
+    mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_calls_per_message": 2}, mdfile.read(home.limits)[1])
+    chat(
+        [
+            fake.call("memory__list", {}),
+            fake.call("memory__list", {"crew": "default"}),
+            fake.call("memory__list", {"crew": "default", "job_id": "none"}),
+            fake.say("All listed."),
+        ],
+        ["List things.", "y", "/quit"],
+    )
+    assert len(chat.client.calls) == 4 and len(chat.tool_replies()) == 3
+    assert "All listed." in chat.output and "stopped there" not in chat.output
 
 
 def test_a_tool_asked_for_after_the_last_call_is_not_run(chat, home):
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_calls_per_message": 1}, mdfile.read(home.limits)[1])
     chat(
         [fake.call("memory__list", {}), fake.call("memory__list", {"crew": "default"}), fake.say("Next message.")],
-        ["List things.", "/quit"],
+        ["List things.", "n", "/quit"],
     )
     assert len(chat.client.calls) == 2
     assert len(chat.tool_replies()) == 1

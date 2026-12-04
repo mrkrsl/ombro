@@ -150,7 +150,7 @@ def test_a_due_slot_starts_once_detached_with_limits_fixed(home):
     meta = jobs.read_job(r.started[0])[0]
     assert meta["schedule"] == "morning" and meta["due"] == "2026-11-12T07:30"
     assert meta["source"] == "schedule morning (schedules/morning.md), due 2026-11-12 07:30"
-    assert meta["limits"]["max_tokens"] == 800_000 and meta["limits"]["job_timeout"] == 900
+    assert meta["limits"]["max_tokens"] == 2_000_000 and meta["limits"]["job_timeout"] == 900
     assert "fictional teapot makers" in (r.started[0] / "spec.md").read_text()
     # The same minute again, and the next minute: nothing new.
     assert not tick(home, ts(2026, 11, 12, 7, 30, 50), starter).started
@@ -356,7 +356,7 @@ def test_schedule_limits_layer_over_the_spec_and_limits_md(home):
     add_schedule(home, spec="big", limits={"max_tokens": 50_000, "budget_usd": 0.5})
     [job_dir] = tick(home, ts(2026, 11, 12, 7, 30, 5)).started
     lim = jobs.read_job(job_dir)[0]["limits"]
-    assert lim["max_tokens"] == 50_000 and lim["max_rounds"] == 3 and lim["job_timeout"] == 7200
+    assert lim["max_tokens"] == 50_000 and lim["max_rounds"] == 3 and lim["job_timeout"] == 4 * 3600
     assert "budget_usd" not in lim
 
 
@@ -554,7 +554,7 @@ def test_schedule_add_saves_the_file_and_offers_the_install(home, monkeypatch, c
         == 0
     )
     out = capsys.readouterr().out
-    assert "allowance moderate: 800,000 tokens" in out and "not installed yet" in out
+    assert "allowance moderate: 2,000,000 tokens" in out and "not installed yet" in out
     assert "local.ombro.tick.plist" in out and "Installed." in out
     meta, _ = mdfile.read(home.schedules_dir / "morning.md")
     assert meta == {

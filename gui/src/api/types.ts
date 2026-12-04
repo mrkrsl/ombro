@@ -1277,7 +1277,7 @@ export interface ToolList {
 export interface ApiRow {
   about: string;
   access: string;
-  calls: number;
+  calls: number | null;
   get_looks_up: boolean;
   how_to: string;
   key: string | null;

@@ -59,6 +59,7 @@ from ombro import signedin as signedin_mod
 from ombro.journal import utc_now
 from ombro.roles import load_lead
 from ombro.settings import (
+    PROVIDER_TOOLS,
     ModelSpec,
     SetupError,
     format_tokens,
@@ -1057,7 +1058,8 @@ class Chat:
         caps = ", ".join(f"{k} {v}" for k, v in self.limits.tool_max_calls.items() if k != "default")
         return (
             f"- tokens for this chat: {format_tokens(self.limits.max_tokens)}\n"
-            f"- tool calls for this chat: {caps}\n"
+            f"- tool calls counted in this chat (paid services; the user can allow more): {caps or 'none'}; "
+            "every other tool is not counted, so use as many calls as the work needs\n"
             f"- model calls for one message: {self.limits.chat_calls_per_message}\n"
             f"- older turns stop being sent once the conversation passes "
             f"{self._window():,} characters"
@@ -1329,7 +1331,18 @@ class Chat:
         if not self.title and self.mode == "Chat":
             self.set_title(words_title(text), "first words")  # a model title follows after the reply
         self._save()
-        for _ in range(self.limits.chat_calls_per_message):
+        allowed, made = self.limits.chat_calls_per_message, 0
+        while True:
+            if made >= allowed:  # a runaway check, not a stop: you say whether it carries on
+                try:
+                    more = self._carry_on(made)
+                except SetAside as e:
+                    self.set_aside(e)
+                    return None
+                if not more:
+                    break
+                allowed += self.limits.chat_calls_per_message
+            made += 1
             reply = self._model_call(self._messages(), rebuild=self._messages)
             self.exchanges[-1].append(reply.as_message())
             said = (reply.content or "").strip()
@@ -1409,11 +1422,20 @@ class Chat:
         self._last_word()
         return None
 
+    def _carry_on(self, made: int) -> bool:
+        """Ombro has made a message's model calls (chat_calls_per_message, set by the level) and is still
+        working: you say whether it carries on, as many again. Yes is the default."""
+        self._lead_says(f"I've made {made} model calls on this and I'm still going.", level="lead")
+        if self.ui.yes("carry_on", "Keep going?", True, aside=True):
+            self.transcript.note(f"After {made} model calls, you said to keep going.")
+            return True
+        self.transcript.note(f"After {made} model calls, you said to stop there.")
+        return False
+
     def _last_word(self) -> None:
-        """The calls for one message have run out: one more call, told to answer now with what it has
-        (a draft, what it found, what is left), so a message never ends with nothing. Any tool it
+        """You said to stop after a message's model calls: one more call, told to answer now with what it
+        has (a draft, what it found, what is left), so a message never ends with nothing. Any tool it
         still asks for is not run."""
-        n = self.limits.chat_calls_per_message
         said = ""
         try:
             last = [{"role": "system", "content": prompts.CHAT_LAST_CALL}]
@@ -1425,17 +1447,11 @@ class Chat:
             self.exchanges[-1].append({"role": "assistant", "content": said})
             self.ui.show(LeadSaid(said))
             self.transcript.lead(said)
-            self.ui.say(
-                f"(That used all {n} model calls allowed for one message, so Ombro stopped there. "
-                "Say carry on to let it continue.)"
-            )
-            self.transcript.note("Ombro used all its model calls for this message and answered with what it had.")
+            self.ui.say("(Ombro stopped there, as you said. Say carry on to let it continue.)")
+            self.transcript.note("Ombro stopped as you said and answered with what it had.")
             return
-        self.ui.say(
-            f"(Ombro used all {n} model calls allowed for one message without answering. Say carry on, "
-            "or ask again more narrowly.)"
-        )
-        self.transcript.note("Ombro used all its model calls for this message without answering.")
+        self.ui.say("(Ombro stopped there, as you said, without answering. Say carry on, or ask again.)")
+        self.transcript.note("Ombro stopped as you said, without answering.")
 
     # -- tools -------------------------------------------------------------
 
@@ -1468,7 +1484,12 @@ class Chat:
         key = tc.raw_arguments if tc.arguments is None else json.dumps(tc.arguments, sort_keys=True)
         try:
             capped = internal is not None and not self._on_allowed_site(internal, tc.arguments)
-            self.gate.check_tool_call("lead", internal or name, key, brief=True, capped=capped)
+            try:
+                self.gate.check_tool_call("lead", internal or name, key, brief=True, capped=capped)
+            except ToolRefused as e:
+                if e.limit != "max_calls" or not self._more_calls(internal or name):
+                    raise
+                self.gate.allow_more(internal or name)
         except (BriefLimit, ToolRefused) as e:
             self.transcript.note(f"Refused {internal or name}: {e.detail}")
             return {"error": f"{e.detail}. Answer with what you have."}, None
@@ -1544,6 +1565,24 @@ class Chat:
             return {"error": str(e)}, None
         except Exception as e:
             return {"error": f"{type(e).__name__}: {e}"}, None
+
+    def _more_calls(self, tool: str) -> bool:
+        """A tool that is counted (a service that bills for each call, or one capped by hand) has used its
+        calls for this chat: you say whether it may make as many again."""
+        cap = self.limits.max_calls_for(tool) or 0
+        billed = ""
+        try:
+            settings = load_tool_settings(self.home)
+            if tool in PROVIDER_TOOLS:
+                billed = f", each one billed by {settings.provider_for(tool)}"
+        except SetupError:
+            pass
+        self._lead_says(f"I've used the {cap} {tool} calls allowed in this chat{billed}.", level="lead")
+        if self.ui.yes("tool_more", f"Allow {cap} more?", True, aside=True):
+            self.transcript.note(f"You allowed {cap} more {tool} calls in this chat.")
+            return True
+        self.transcript.note(f"You said no to more {tool} calls in this chat.")
+        return False
 
     def _no_code(self) -> bool:
         if not hasattr(self, "_code_reason"):
@@ -1864,18 +1903,25 @@ class Chat:
         return out
 
     def _folder_edit(self, ctx: ToolContext, path: str, args: dict) -> dict[str, Any]:
-        """One exact replacement in a text file in a folder shared for writing: a correction or a detail
-        filled in (asked first only under manual). The file is not sent again, and this is never work for a crew."""
+        """Exact replacements in a text file in a folder shared for writing: corrections or details filled
+        in, one (old, new) or several (edits), applied in order and saved once (asked first only under
+        manual). The file is not sent again, and this is never work for a crew."""
         from ombro import native
 
-        old, new = args.get("old"), args.get("new")
-        if not isinstance(old, str) or not old or not isinstance(new, str):
-            return {"error": "give path, old (the exact text to replace) and new"}
-        if len(old) > EDIT_MAX_CHARS or len(new) > EDIT_MAX_CHARS:
-            return {
-                "error": f"an edit is a small correction, at most {EDIT_MAX_CHARS:,} characters each way; "
-                "make several edits, or for a new document call offer_work"
-            }
+        pairs = args.get("edits")
+        if pairs is None:
+            pairs = [{"old": args.get("old"), "new": args.get("new")}]
+        if not isinstance(pairs, list) or not pairs:
+            return {"error": "give path and either old and new, or edits: a list of {old, new}"}
+        for p in pairs:
+            old, new = (p.get("old"), p.get("new")) if isinstance(p, dict) else (None, None)
+            if not isinstance(old, str) or not old or not isinstance(new, str):
+                return {"error": "each edit needs old (the exact text to replace) and new"}
+            if len(old) > EDIT_MAX_CHARS or len(new) > EDIT_MAX_CHARS:
+                return {
+                    "error": f"an edit is a correction, at most {EDIT_MAX_CHARS:,} characters each way; split it "
+                    "into several edits, or for a new document call offer_work"
+                }
         target = native.resolve_path(ctx, path, write=True)
         if target.is_symlink() or not target.is_file():
             return {"error": f"{path} is not a file in a shared folder"}
@@ -1883,20 +1929,28 @@ class Chat:
             text = target.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return {"error": f"{path} can't be read as text"}
-        n = text.count(old)
-        if n != 1:
-            return {"error": f"`old` occurs {n} times in {path}; give text that occurs exactly once"}
+        items: list[str] = []
+        for i, p in enumerate(pairs, 1):
+            n = text.count(p["old"])
+            if n != 1:
+                which = f"edit {i}'s `old`" if len(pairs) > 1 else "`old`"
+                return {
+                    "error": f"{which} occurs {n} times in {path} (after the edits before it); give text that "
+                    "occurs exactly once. Nothing was changed."
+                }
+            text = text.replace(p["old"], p["new"], 1)
+            items += [f"Replace: {p['old']}", f"With: {p['new']}"]
         shown = native._display(ctx, target.resolve())
-        items = [f"Replace: {old}", f"With: {new}"]
         if not self._may_change_folder(
             f"I'd like to change this in {shown} (the current version is kept in Archive/):", items
         ):
             self.transcript.note(f"The user said no to editing {shown}.")
             return {"declined": f"The user said no, so {shown} was not changed."}
-        out = native._write({"path": path, "content": text.replace(old, new, 1)}, ctx)
-        self.transcript.note(f"Edited {shown} (the version before is in Archive/).")
-        self.ui.say(f"Edited {shown} (the version before is in Archive/).", level="done", items=items)
-        return {**out, "replaced": 1}
+        out = native._write({"path": path, "content": text}, ctx)
+        what = "1 change" if len(pairs) == 1 else f"{len(pairs)} changes"
+        self.transcript.note(f"Edited {shown}: {what} (the version before is in Archive/).")
+        self.ui.say(f"Edited {shown}: {what} (the version before is in Archive/).", level="done", items=items)
+        return {**out, "replaced": len(pairs)}
 
     @staticmethod
     def _chat_path(ctx: ToolContext, path: str) -> None:

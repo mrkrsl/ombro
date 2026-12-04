@@ -181,8 +181,7 @@ def test_an_api_is_added_from_the_command_line_and_its_key_typed_hidden(home, mo
         "send_key": "header:X-API-Key",
         "about": "Invented weather.",
         "class": "read-only",
-        "max_calls": 30,
-    }
+    }  # no max_calls: an API is counted only when it says it charges per call
     assert keys.get_key(home, "WEATHER_API_KEY") == "pk-INVENTED-weather-0000"
     assert "pk-INVENTED" not in capsys.readouterr().out
     assert cli.main(["tools", "edit", "weather", "--class", "external", "--yes"]) == 0
