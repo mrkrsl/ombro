@@ -635,6 +635,6 @@ def test_a_site_signed_in_to_mid_chat_reaches_the_chats_browser(home, monkeypatc
     sites.append("ycombinator.com")
     c._refresh_sign_ins()
     assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]
-    assert "ycombinator.com" in registry.get("browser.open").description
+    assert registry.get("browser.open").description.count("ycombinator.com") == 1  # said once, not twice
     c._refresh_sign_ins()  # nothing new: nothing added twice
     assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]
