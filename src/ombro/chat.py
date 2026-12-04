@@ -1037,6 +1037,15 @@ class Chat:
             f"- shared/{n} ({'read and write' if f.writable else 'read only'}): {display_path(f.path)}"
             for n, f in ctx.shared.items()
         ]
+        if lines:
+            import socket
+
+            lines.append(
+                f"- These folders are read live, straight from the disk of the computer Ombro runs on "
+                f"({socket.gethostname()}), never from a copy or snapshot. A file the user made on another "
+                "computer is there only once their sync (iCloud, Dropbox, Obsidian, a network drive) has "
+                "brought it over: if one is missing, say that, rather than guessing why."
+            )
         return "\n".join(lines + [f"- {x}" for x in left])
 
     def _circle(self) -> str:
@@ -1323,7 +1332,34 @@ class Chat:
         finally:
             self.turn_images = []  # shown with the message they came with; Ombro's answer carries them on
 
+    def _refresh_sign_ins(self) -> None:
+        """Sites signed in to since this chat began: its browser gets them now, and Ombro is told. (A
+        chat took the list once, when it opened, so a site signed in to mid-chat stayed signed out.)"""
+        b = getattr(getattr(self, "registry", None), "browser", None)
+        if b is None or getattr(b, "home", None) is None:
+            return
+        try:
+            new = [s for s in signedin_mod.sites_here(self.home) if s not in b.signed_in]
+        except Exception:  # noqa: BLE001 - the sign-ins couldn't be read: the chat carries on as it was
+            return
+        if not new:
+            return
+        from ombro import browser as browser_mod
+
+        b.signed_in.extend(new)
+        tool = self.registry.get("browser.open")
+        if tool is not None:
+            tool.description = browser_mod.open_desc(b.signed_in)
+        if b.cdp is not None and not b.cdp.closed:  # already running: the new sites' cookies go in now
+            try:
+                b._sign_in()
+            except browser_mod.BrowserError as e:
+                self.transcript.note(f"The browser couldn't take the new sign-ins ({', '.join(new)}): {e}")
+                return
+        self.transcript.note(f"Signed in to {', '.join(new)} since this chat began: its browser has them now.")
+
     def _answer_turn(self, text: str) -> tuple[list[str], str] | None:
+        self._refresh_sign_ins()
         self.user_said.append(text)
         self.transcript.user(text, self.mode)
         # On record before any reply: a chat whose Lead is still answering, or asking a

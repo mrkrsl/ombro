@@ -621,3 +621,20 @@ def test_an_attached_files_text_follows_the_allowance(chat, home, tmp_path):
     chat([fake.say("Read it.")], [lambda p: (chat.chat.attach(kept), "What's in it?")[1]])
     asked = [m["content"] for m in chat.client.calls[-1]["messages"] if m["role"] == "user"][-1]
     assert "It is cut at 100,000 characters" in asked
+
+
+def test_a_site_signed_in_to_mid_chat_reaches_the_chats_browser(home, monkeypatch):
+    """A chat took its signed-in sites once, when it opened: one signed in to later stayed signed out."""
+    from ombro import signedin
+    from ombro.native import native_registry
+
+    registry = native_registry(home, load_tool_settings(home), signed_in=["reddit.com"], catalogue=True)
+    sites = ["reddit.com"]
+    monkeypatch.setattr(signedin, "sites_here", lambda h: list(sites))
+    c = Chat(home, ask=Answers([]), say=lambda *_: None, client_factory=lambda spec: None, registry=registry)
+    sites.append("ycombinator.com")
+    c._refresh_sign_ins()
+    assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]
+    assert "ycombinator.com" in registry.get("browser.open").description
+    c._refresh_sign_ins()  # nothing new: nothing added twice
+    assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]

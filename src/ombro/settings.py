@@ -307,9 +307,7 @@ class Limits:
             report_timeout=pos_num("report_timeout", parse_duration(d["report_timeout"])),
             interview_max_tokens=token_cap("interview_max_tokens", d["interview_max_tokens"]),
             interview_max_turns=pos_num("interview_max_turns", d["interview_max_turns"], integer=True),
-            memory_notes_max_chars=pos_num(
-                "memory_notes_max_chars", d["memory_notes_max_chars"], integer=True
-            ),
+            memory_notes_max_chars=pos_num("memory_notes_max_chars", d["memory_notes_max_chars"], integer=True),
             memory_index_entries=pos_num("memory_index_entries", d["memory_index_entries"], integer=True),
             memory_index_entry_chars=pos_num("memory_index_entry_chars", d["memory_index_entry_chars"], integer=True),
             memory_search_max_chars=pos_num("memory_search_max_chars", d["memory_search_max_chars"], integer=True),
@@ -324,9 +322,7 @@ class Limits:
             schedule_max_starts=pos_num("schedule_max_starts", d["schedule_max_starts"], integer=True),
             code_timeout=pos_num("code_timeout", parse_duration(d["code_timeout"])),
             code_max_memory=pos_num("code_max_memory", parse_size(d["code_max_memory"]), integer=True),
-            code_output_chars=pos_num(
-                "code_output_chars", d["code_output_chars"], integer=True
-            ),
+            code_output_chars=pos_num("code_output_chars", d["code_output_chars"], integer=True),
             code_max_total=pos_num("code_max_total", parse_size(d["code_max_total"]), integer=True),
             browser_wait=pos_num("browser_wait", parse_duration(d["browser_wait"])),
             **{k: pos_num(k, d[k], integer=True) for k in SKILL_DEFAULTS},
