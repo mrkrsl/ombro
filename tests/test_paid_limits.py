@@ -1,9 +1,10 @@
-"""Only paid services are counted: a home made before 4 Dec 2026 loses its old caps without an edit,
-and values set by hand still win. All invented."""
+"""Only paid services are counted. A home made before 4 Dec 2026 has limits.md written again, once,
+keeping its level; after that, what the file says applies. All invented."""
 
 from __future__ import annotations
 
 from ombro import mdfile
+from ombro.home import LIMITS_META, new_limits
 from ombro.settings import load_limits
 
 # limits.md as every home was given it until 4 Dec 2026.
@@ -39,17 +40,56 @@ def use_provider(home, tool, provider):
     mdfile.write(home.tools, meta, body)
 
 
-def test_an_old_home_loses_its_old_caps(home):
-    write(home, OLD)
+def forget_upgrade(home):
+    (home.root / ".upgrades").write_text("")
+
+
+def test_the_upgrade_writes_limits_md_again_keeping_only_the_level(home):
+    write(home, {**OLD, "allowance": "moderate", "loop_threshold": 5})
+    tools, body = mdfile.read(home.tools)
+    tools["tools"]["workspace.write"] = {"max_calls": 40}
+    tools["apis"] = {
+        "weather": {"url": "https://api.weather.invalid", "about": "Invented.", "max_calls": 30},
+        "paid": {"url": "https://api.paid.invalid", "about": "Invented.", "max_calls": 45},
+    }
+    mdfile.write(home.tools, tools, body)
+    forget_upgrade(home)
+
+    note = new_limits(home)
+    assert "your level, moderate, is kept" in note
+    meta, text = mdfile.read(home.limits)
+    assert meta == {**LIMITS_META, "allowance": "moderate"}  # every other value reset, loop_threshold too
+    assert "10,000,000" in text and "only where each one is billed" in text
+    tools = mdfile.read(home.tools)[0]
+    assert "workspace.write" not in tools["tools"] and "max_calls" not in tools["apis"]["weather"]
+    assert tools["apis"]["paid"]["max_calls"] == 45  # not one Ombro wrote: kept
     lim = load_limits(home)
-    for tool in ("memory.search", "workspace.write", "folders.write", "browser.open", "code.run", "anything"):
-        assert lim.max_calls_for(tool) is None, tool
-    chat = lim.for_chat()
-    assert chat.max_calls_for("folders.write") is None and chat.max_calls_for("memory.search") is None
-    assert lim.chat_calls_per_message == 100  # generous
-    assert lim.max_steps == {"lead": 100, "specialist": 100, "helper": 60}
-    assert lim.memory_search_max_chars == 12_000 and lim.code_timeout == 300
-    assert lim.max_tokens == 10_000_000 and lim.max_rounds == 40
+    assert lim.max_tokens == 2_000_000 and lim.chat_calls_per_message == 40
+    assert lim.max_calls_for("folders.write") is None and lim.for_chat().max_calls_for("folders.write") is None
+
+    # Once only: an edit made afterwards stays.
+    write(home, {"allowance": "moderate", "loop_threshold": 5})
+    assert new_limits(home) is None and mdfile.read(home.limits)[0]["loop_threshold"] == 5
+
+
+def test_a_fresh_home_is_not_upgraded_again(tmp_path):
+    from ombro.home import Home, ensure_home
+
+    h = Home(tmp_path / "h")
+    ensure_home(h)
+    assert "limits-2026-12" in (h.root / ".upgrades").read_text()
+    assert new_limits(h) is None
+
+
+def test_after_the_upgrade_any_value_typed_in_is_what_applies(home):
+    """Even one that matches an old default: nothing in limits.md is read as anything but itself."""
+    write(home, {**OLD, "memory_notes_max_chars": 10_000, "code_output_chars": 8_000, "chat_history_chars": 30_000})
+    lim = load_limits(home)
+    assert lim.max_calls_for("memory.search") == 8 and lim.max_calls_for("workspace.read") == 20
+    assert lim.for_chat().max_calls_for("folders.write") == 10
+    assert lim.chat_calls_per_message == 20 and lim.code_timeout == 60
+    assert lim.max_steps == {"lead": 40, "specialist": 40, "helper": 30}
+    assert (lim.memory_notes_max_chars, lim.code_output_chars, lim.chat_history_chars) == (10_000, 8_000, 30_000)
 
 
 def test_a_free_search_is_not_counted_and_a_paid_one_is_by_level(home):

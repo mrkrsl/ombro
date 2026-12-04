@@ -534,22 +534,13 @@ def test_old_file_contents_are_shortened_before_turns_are_left_out(chat, home):
     assert len(json.dumps(c.exchanges)) <= 18_000 * 0.6  # down to 60% of the window, in one step
 
 
-def test_an_old_default_window_in_limits_md_means_the_levels_one(home):
-    from ombro.settings import load_limits, set_allowance
+def test_a_window_written_in_limits_md_is_the_window(home):
+    """Since 4 Dec 2026 a value in limits.md is what it says, even one that was once a default (30,000)."""
+    from ombro.settings import load_limits
 
+    assert load_limits(home).chat_history_chars is None  # generous, not set: as much as the model holds
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 30000}, mdfile.read(home.limits)[1])
-    assert load_limits(home).chat_history_chars is None  # generous: as much as the model holds
-    mdfile.write(
-        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
-    )
-    assert load_limits(home).chat_history_chars is None
-    set_allowance(home, "moderate")
-    mdfile.write(
-        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
-    )
-    assert load_limits(home).chat_history_chars == 500_000
-    mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 50000}, mdfile.read(home.limits)[1])
-    assert load_limits(home).chat_history_chars == 50_000  # set by hand: kept
+    assert load_limits(home).chat_history_chars == 30_000
 
 
 # -- saved, not remembered ----------------------------------------------------------

@@ -13,7 +13,7 @@ from ombro.settings import Limits, SetupError
 KINDS = ("lead", "specialist", "helper")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 DEFAULT_MODEL = {"lead": "default", "specialist": "default", "helper": "cheap"}
-FALLBACK_STEPS = {"lead": 40, "specialist": 40, "helper": 30}
+FALLBACK_STEPS = {"lead": 100, "specialist": 100, "helper": 60}
 
 
 class RoleError(SetupError):

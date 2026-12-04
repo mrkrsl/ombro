@@ -43,9 +43,6 @@ from ombro.home import Home
 from ombro.settings import SERVER_NAME, TOOL_CLASSES, SetupError
 from ombro.tools import Tool, ToolContext, ToolError, ToolInputError
 
-# max_calls every API was given when it was added, until 4 Dec 2026: read as not set (no cap), since only a
-# service that bills per call is counted (ombro.settings PAID_SCALE).
-OLD_DEFAULT_CALLS = 30
 ABOUT_MAX = 600
 HOW_TO_MAX = 2_000
 REPLY_CHARS = 20_000

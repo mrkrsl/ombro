@@ -478,7 +478,7 @@ def api_flow(home: Home, ui: UI, action: str, name: str | None, given: dict, yes
             f"what it's for: {entry['about'] or '(not said)'}",
             f"key: {entry['key'] + (' (typed now)' if key_value else '') if entry.get('key') else 'none'}"
             + (f", sent {entry['send_key']}" if entry.get("key") else ""),
-            f"max calls in a job: {_calls_text(entry.get('max_calls') if entry.get('max_calls') != apitool.OLD_DEFAULT_CALLS else None)}",
+            f"max calls in a job: {_calls_text(entry.get('max_calls'))}",
         ],
     )
     if not yes and not ui.yes("save", "Save it?", True):

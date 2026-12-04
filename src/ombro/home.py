@@ -770,7 +770,7 @@ def tidy_layout(home: Home) -> list[str]:
     from ombro.models import move_to_anthropic_api
 
     out = []
-    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api):
+    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits):
         try:
             moved = step(home)
         except OSError as e:
@@ -778,6 +778,69 @@ def tidy_layout(home: Home) -> list[str]:
         if moved:
             out.append(moved)
     return out
+
+
+UPGRADES = ".upgrades"  # in the home: one line for each one-off upgrade already made, so each runs once
+
+
+def _upgraded(home: Home, name: str) -> bool:
+    try:
+        return name in (home.root / UPGRADES).read_text(encoding="utf-8").split()
+    except OSError:
+        return False
+
+
+def _mark_upgraded(home: Home, name: str) -> None:
+    with (home.root / UPGRADES).open("a", encoding="utf-8") as f:
+        f.write(name + "\n")
+
+
+def new_limits(home: Home) -> str | None:
+    """Once (4 Dec 2026): limits stop runaways, they don't ration work. limits.md is written again with
+    today's values and words, keeping only its allowance level (what Settings or `ombro limits set`
+    chose); tools.md loses the two caps every home was given, workspace.write's 40 and each API's 30.
+    After this, the files are the user's to edit, and what they say is what applies."""
+    name = "limits-2026-12"
+    if _upgraded(home, name):
+        return None
+    note = None
+    if home.limits.is_file():
+        try:
+            old = mdfile.read(home.limits)[0]
+        except mdfile.FrontMatterError:
+            old = {}
+        level = str(old.get("allowance") or "").strip().lower()
+        level = {"conservative": "moderate", "light": "moderate"}.get(level, level)
+        meta = dict(LIMITS_META)
+        if level in ("moderate", "generous", "unlimited"):
+            meta["allowance"] = level
+        mdfile.write(home.limits, meta, LIMITS_BODY)
+        note = (
+            f"limits.md now has Ombro's new limits (your level, {meta['allowance']}, is kept): only paid services "
+            "are counted, and every level allows more. Values you had set by hand there were reset."
+        )
+    if home.tools.is_file():
+        try:
+            meta, body = mdfile.read(home.tools)
+        except mdfile.FrontMatterError:
+            meta = None
+        if isinstance(meta, dict):
+            changed = False
+            tools = meta.get("tools")
+            if isinstance(tools, dict) and isinstance(tools.get("workspace.write"), dict):
+                if tools["workspace.write"].get("max_calls") == 40:
+                    del tools["workspace.write"]["max_calls"]
+                    if not tools["workspace.write"]:
+                        del tools["workspace.write"]
+                    changed = True
+            for cfg in (meta.get("apis") or {}).values() if isinstance(meta.get("apis"), dict) else ():
+                if isinstance(cfg, dict) and cfg.get("max_calls") == 30:
+                    del cfg["max_calls"]
+                    changed = True
+            if changed:
+                mdfile.write(home.tools, meta, body)
+    _mark_upgraded(home, name)
+    return note
 
 
 def migrate_to_files(home: Home) -> str | None:

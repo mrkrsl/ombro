@@ -147,22 +147,16 @@ FREE_PROVIDERS = {"duckduckgo", "browser", "searxng"}  # no cap: nothing is bill
 CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens, not by how many messages are sent
 # Settings from earlier versions that are accepted and ignored.
 RETIRED_LIMITS = ("budget_usd", "tool_cost_per_call")
-# Defaults that changed, which every home's limits.md was given when it was made: the old value,
-# left as it was, means the new default. (memory_notes_max_chars:
-# 10,000 until 23 Nov 2026, when a crew's notes filled it and Ombro's rewrite was refused twice.)
-CHANGED_DEFAULTS = {
-    "code_output_chars": ((8_000,), 30_000),
-    "memory_notes_max_chars": ((10_000,), 20_000),
-}
-# The same for model calls per brief, by kind (17 Nov 2026: 15 calls left a specialist four to write a document
-# with after reading its sources, and the job split into six briefs; tokens and time bound a brief anyway).
-# 19 Nov 2026: Ombro 6 to 40 and a helper 20 to 30, so a job isn't cut short by its step count.
-# 4 Dec 2026: 100, 100 and 60 (40, 40 and 30 until then): tokens bound a brief; steps only stop one going round.
+# max_steps a role's config.md was once written with (by the role interview), by kind: an old built-in default
+# there becomes today's. (17 Nov 2026: 15 calls left a specialist four to write a document with; 19 Nov: Ombro 6 to
+# 40, a helper 20 to 30; 4 Dec: 100, 100 and 60, since tokens bound a brief and steps only stop one going round.)
+# limits.md itself has no such rules: it was written again on 4 Dec 2026 (ombro.home.new_limits), and what it
+# says is what applies.
 CHANGED_STEPS = {"lead": ((6, 40), 100), "specialist": ((15, 40), 100), "helper": ((8, 20, 30), 60)}
 
 
 def upgraded_steps(kind: str, value: Any) -> Any:
-    """max_steps for a kind as written in a file: an old built-in default becomes today's."""
+    """max_steps for a kind as written in a role's file: an old built-in default becomes today's."""
     old, new = CHANGED_STEPS.get(kind, ((), None))
     return new if not isinstance(value, bool) and value in old else value
 
@@ -171,56 +165,11 @@ def upgraded_steps(kind: str, value: Any) -> Any:
 RENAMED_LIMITS = {"run_timeout": "job_timeout"}
 
 
-# chat_history_chars as every home's limits.md was given it (30,000 until 16 Nov 2026, then 200,000): not set by
-# hand, so the allowance level's window applies.
-OLD_CHAT_WINDOWS = (30_000, 200_000)
-
-
-# Values every home's limits.md was given when it was made (until 4 Dec 2026), which are not hand-set:
-# left as they were, they give way to today's defaults (no count, or the level's value).
-OLD_WRITTEN: dict[str, tuple] = {
-    "chat_calls_per_message": (20,),
-    "memory_search_max_chars": (4_000,),
-    "code_timeout": ("60s", 60),
-}
-OLD_TOOL_CAPS = {"default": 20, "memory.search": 8}
-OLD_TOOLS_CAPS = {"workspace.write": 40}  # tools.md, as every home was given it
-OLD_CHAT_CAPS = {
-    "memory.search": 20,
-    "memory.read": 30,
-    "memory.list": 30,
-    "web.search": 10,
-    "web.fetch": 15,
-    "folders.list": 30,
-    "folders.read": 40,
-    "folders.write": 10,
-    "default": 10,
-}
-
-
-def _not_old(value: Any, old: dict) -> Any:
-    """A per-tool caps mapping without the entries a fresh home was written with."""
-    if not isinstance(value, dict):
-        return value
-    return {k: v for k, v in value.items() if not (k in old and v == old[k] and not isinstance(v, bool))}
-
-
 def hand_set(meta: dict) -> dict:
-    """limits.md's values without those a fresh home was written with that now come from the level."""
-    if meta.get("chat_history_chars") in OLD_CHAT_WINDOWS and not isinstance(meta.get("chat_history_chars"), bool):
-        meta = {k: v for k, v in meta.items() if k != "chat_history_chars"}
-    meta = {k: v for k, v in meta.items() if not (k in OLD_WRITTEN and v in OLD_WRITTEN[k] and not isinstance(v, bool))}
-    for key, old in (("tool_max_calls", OLD_TOOL_CAPS), ("chat_tool_max_calls", OLD_CHAT_CAPS)):
-        if key in meta:
-            meta = {**meta, key: _not_old(meta[key], old)}
+    """limits.md's values as written, with a retired level's name read as the level that replaced it."""
     if str(meta.get("allowance") or "").strip().lower() in RETIRED_ALLOWANCES:
         meta = {**meta, "allowance": RETIRED_ALLOWANCES[str(meta["allowance"]).strip().lower()]}
     return meta
-
-
-def _changed(key: str, value: Any) -> Any:
-    old, new = CHANGED_DEFAULTS[key]
-    return new if not isinstance(value, bool) and value in old else value
 
 
 def _renamed(d: dict) -> dict:
@@ -359,7 +308,7 @@ class Limits:
             interview_max_tokens=token_cap("interview_max_tokens", d["interview_max_tokens"]),
             interview_max_turns=pos_num("interview_max_turns", d["interview_max_turns"], integer=True),
             memory_notes_max_chars=pos_num(
-                "memory_notes_max_chars", _changed("memory_notes_max_chars", d["memory_notes_max_chars"]), integer=True
+                "memory_notes_max_chars", d["memory_notes_max_chars"], integer=True
             ),
             memory_index_entries=pos_num("memory_index_entries", d["memory_index_entries"], integer=True),
             memory_index_entry_chars=pos_num("memory_index_entry_chars", d["memory_index_entry_chars"], integer=True),
@@ -376,7 +325,7 @@ class Limits:
             code_timeout=pos_num("code_timeout", parse_duration(d["code_timeout"])),
             code_max_memory=pos_num("code_max_memory", parse_size(d["code_max_memory"]), integer=True),
             code_output_chars=pos_num(
-                "code_output_chars", _changed("code_output_chars", d["code_output_chars"]), integer=True
+                "code_output_chars", d["code_output_chars"], integer=True
             ),
             code_max_total=pos_num("code_max_total", parse_size(d["code_max_total"]), integer=True),
             browser_wait=pos_num("browser_wait", parse_duration(d["browser_wait"])),
@@ -463,17 +412,14 @@ def load_limits(
         provider = tools.provider_for(name)
         if provider not in FREE_PROVIDERS and scale is not None:
             per_tool["tool_max_calls"][name] = PROVIDER_CALLS.get((name, provider), 30) * scale
-    steps = merged.get("max_steps")
-    if isinstance(steps, dict):
-        merged["max_steps"] = {k: upgraded_steps(k, v) for k, v in steps.items()}
-    from ombro.apitool import OLD_DEFAULT_CALLS, tool_names
+    from ombro.apitool import tool_names
 
     for api, cfg in tools.apis.items():  # a web API's tools are counted when it says it bills (max_calls)
-        if cfg.get("max_calls") and cfg["max_calls"] != OLD_DEFAULT_CALLS:
+        if cfg.get("max_calls"):
             for name in tool_names(api, cfg):
                 per_tool["tool_max_calls"][name] = cfg["max_calls"]
     for name, cfg in tools.tools.items():
-        if "max_calls" in cfg and OLD_TOOLS_CAPS.get(name) != cfg["max_calls"]:
+        if "max_calls" in cfg:
             per_tool["tool_max_calls"][name] = cfg["max_calls"]
     merged = _layer(_layer(_layer(merged, per_tool), overrides or {}), schedule or {})
     return Limits.from_dict(resolve_allowance(merged))

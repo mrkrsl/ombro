@@ -464,7 +464,7 @@ def tool_list(home: Home, settings=None, signing: dict | None = None, fresh: boo
             "send_key": c.get("send_key") or "bearer",
             "key": c.get("key"),
             "key_set": bool(c.get("key") and keys.get_key(home, c["key"])),
-            "calls": c.get("max_calls") if c.get("max_calls") != apitool.OLD_DEFAULT_CALLS else None,
+            "calls": c.get("max_calls"),
         }
         for n, c in settings.apis.items()
     ]

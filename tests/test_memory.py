@@ -405,13 +405,12 @@ def test_the_lead_edits_lessons_one_by_one_and_the_notes_call_thinks_not_at_all(
     assert "Added:\n- Invented makers cluster in Lowtown." in job.report
 
 
-def test_the_notes_cap_is_20000_and_an_old_written_10000_means_it(home):
+def test_the_notes_cap_is_20000_and_what_limits_md_says_applies(home):
     from ombro.settings import load_limits
 
     assert load_limits(home).memory_notes_max_chars == 20_000
     path = home.limits
     path.write_text(path.read_text().replace("memory_notes_max_chars: 20000", "memory_notes_max_chars: 10000"))
-    assert "memory_notes_max_chars: 10000" in path.read_text()
-    assert load_limits(home).memory_notes_max_chars == 20_000
+    assert load_limits(home).memory_notes_max_chars == 10_000  # even the old default, typed in
     path.write_text(path.read_text().replace("memory_notes_max_chars: 10000", "memory_notes_max_chars: 12000"))
     assert load_limits(home).memory_notes_max_chars == 12_000
