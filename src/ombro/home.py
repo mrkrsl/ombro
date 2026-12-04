@@ -770,7 +770,7 @@ def tidy_layout(home: Home) -> list[str]:
     from ombro.models import move_to_anthropic_api
 
     out = []
-    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits):
+    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits, new_tools_text):
         try:
             moved = step(home)
         except OSError as e:
@@ -841,6 +841,23 @@ def new_limits(home: Home) -> str | None:
                 mdfile.write(home.tools, meta, body)
     _mark_upgraded(home, name)
     return note
+
+
+def new_tools_text(home: Home) -> str | None:
+    """Once (4 Dec 2026): tools.md's guide, the words below its settings, is written again, since it
+    described every tool as counted. The settings (servers, APIs, providers, keys' names) stay as they are."""
+    name = "tools-text-2026-12"
+    if _upgraded(home, name):
+        return None
+    if home.tools.is_file():
+        try:
+            meta, body = mdfile.read(home.tools)
+        except mdfile.FrontMatterError:
+            meta = None  # a file that can't be read is left for the user, as it is
+        if isinstance(meta, dict) and body.strip() != TOOLS_BODY.strip():
+            mdfile.write(home.tools, meta, TOOLS_BODY)
+    _mark_upgraded(home, name)
+    return None
 
 
 def migrate_to_files(home: Home) -> str | None:

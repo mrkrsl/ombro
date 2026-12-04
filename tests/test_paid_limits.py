@@ -117,3 +117,18 @@ def test_values_set_by_hand_still_win(home):
     assert lim.max_calls_for("memory.search") == 9 and lim.max_calls_for("workspace.read") == 25
     assert lim.for_chat().max_calls_for("folders.write") == 50
     assert lim.chat_calls_per_message == 30
+
+
+def test_the_upgrade_writes_tools_md_guide_again_and_keeps_its_settings(home):
+    from ombro.home import TOOLS_BODY, new_tools_text
+
+    meta, _ = mdfile.read(home.tools)
+    meta["servers"] = {"sheets": {"command": "uvx", "args": ["invented-sheets==1.0.0"]}}
+    mdfile.write(home.tools, meta, "- max_calls: calls allowed per job. Tools not named use `default` in limits.md.\n")
+    forget_upgrade(home)
+    assert new_tools_text(home) is None
+    after, body = mdfile.read(home.tools)
+    assert after == meta and body.strip() == TOOLS_BODY.strip()
+    mdfile.write(home.tools, after, "My own words.\n")  # once only
+    new_tools_text(home)
+    assert mdfile.read(home.tools)[1] == "My own words.\n"
