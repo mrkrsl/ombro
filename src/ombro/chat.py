@@ -1156,8 +1156,9 @@ class Chat:
 
     def start(self) -> None:
         self.ui.say(
-            f"Chat with Ombro (default crew: {crew_phrase(self.home, self.crew)}). Mode: Chat. Nothing "
-            f"changes unless you say yes (a file in a shared folder, or a /remember). /brief turns this into a task "
+            f"Chat with Ombro (default crew: {crew_phrase(self.home, self.crew)}). Mode: Chat. Files in "
+            f"folders shared for writing change as you ask (the version before is kept in Archive/); what "
+            f"reaches outside waits for your yes. /brief turns this into a task "
             f"brief, /help lists commands, /quit ends. "
             f"(Up to {format_tokens(self.limits.max_tokens)} tokens.)\n"
         )
@@ -1745,7 +1746,7 @@ class Chat:
             self.transcript.note(f"Moved {out['from']} to {out['to']}, with the user's yes.")
             self.ui.say(f"Moved it to {out['to']}.", level="done")
             return out
-        # folders.write: the user sees what will be written, and says yes, before anything changes.
+        # folders.write: made without a question unless the setting is manual (_may_change_folder).
         target = native.resolve_path(ctx, path, write=True)
         content = args.get("content")
         if not isinstance(content, str):
@@ -1755,12 +1756,10 @@ class Chat:
         what = ("add to the end of" if mode == "append" else "replace") if target.exists() else "create"
         lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
         kept = " and keep the current version in Archive/" if what == "replace" else ""
-        self._lead_says(
-            f"I'd like to {what} {shown}{kept} ({lines:,} lines, {len(content):,} characters).",
-            level="lead",
-            items=[content] if content else [],
-        )  # in full; interfaces fold a long one
-        if not self.ui.yes("folder_write", "Go ahead?", False, aside=True):
+        items = [content] if content else []
+        if not self._may_change_folder(
+            f"I'd like to {what} {shown}{kept} ({lines:,} lines, {len(content):,} characters).", items
+        ):
             self.transcript.note(f"The user said no to writing {shown}.")
             return {"declined": f"The user said no, so {shown} was not changed. Ask what they would like instead."}
         out = native._write({"path": path, "content": content, "mode": mode}, ctx)
@@ -1770,9 +1769,25 @@ class Chat:
             "replace": f"Replaced {shown} (the old version is in Archive/)",
             "add to the end of": f"Added to the end of {shown}",
         }[what]
-        self.transcript.note(f"{done}, with the user's yes.")
-        self.ui.say(f"Saved {shown}.", level="done")
+        self.transcript.note(f"{done}.")
+        self.ui.say(f"{done}.", level="done", items=items)
         return out
+
+    def _may_change_folder(self, asking: str, items: list[str] | None = None) -> bool:
+        """A write, edit, copy or move in a folder shared for writing. Sharing a folder for writing is the
+        permission: unless the user's setting is manual, it goes ahead without a question (the version
+        before is kept in Archive/, and the change is shown once made). Under manual, they're asked
+        first, as for any internal change. False when they say no."""
+        from ombro import outward
+
+        try:
+            preset = outward.resolve(self.home, None)["preset"]
+        except SetupError:
+            preset = "manual"  # a setting that can't be read: ask, as the strictest would
+        if preset != "manual":
+            return True
+        self._lead_says(asking, level="lead", items=items or [])  # in full; interfaces fold a long one
+        return self.ui.yes("folder_write", "Go ahead?", False, aside=True)
 
     def _copy_source(self, ctx: ToolContext, path: str) -> tuple[Path, str]:
         """The file to copy or move: in a shared folder, this chat's own workspace/ or scratch/, or a job's
@@ -1829,10 +1844,9 @@ class Chat:
         verb = "move" if move else "copy"
         kept_note = " and keep the current version in Archive/" if replacing else ""
         size = src.stat().st_size
-        self._lead_says(
-            f"I'd like to {verb} {src_shown} to {shown}{kept_note} ({size:,} bytes, as it is).", level="lead"
-        )
-        if not self.ui.yes("folder_write", "Go ahead?", False, aside=True):
+        if not self._may_change_folder(
+            f"I'd like to {verb} {src_shown} to {shown}{kept_note} ({size:,} bytes, as it is)."
+        ):
             self.transcript.note(f"The user said no to {verb}ing {src_shown} to {shown}.")
             return {"declined": f"The user said no, so nothing was {'moved' if move else 'copied'}."}
         kept = native.archive_before_replacing(ctx, target) if replacing else None
@@ -1842,7 +1856,7 @@ class Chat:
         else:
             shutil.copy2(src, target)
         done = f"{'Moved' if move else 'Copied'} {src_shown} to {shown}"
-        self.transcript.note(f"{done}, with the user's yes.")
+        self.transcript.note(f"{done}.")
         self.ui.say(f"{done}.", level="done")
         out: dict[str, Any] = {"from": src_shown, "to": shown, "bytes": target.stat().st_size, "moved": move}
         if kept:
@@ -1851,7 +1865,7 @@ class Chat:
 
     def _folder_edit(self, ctx: ToolContext, path: str, args: dict) -> dict[str, Any]:
         """One exact replacement in a text file in a folder shared for writing: a correction or a detail
-        filled in, with the user's yes. The file is not sent again, and this is never work for a crew."""
+        filled in (asked first only under manual). The file is not sent again, and this is never work for a crew."""
         from ombro import native
 
         old, new = args.get("old"), args.get("new")
@@ -1873,17 +1887,15 @@ class Chat:
         if n != 1:
             return {"error": f"`old` occurs {n} times in {path}; give text that occurs exactly once"}
         shown = native._display(ctx, target.resolve())
-        self._lead_says(
-            f"I'd like to change this in {shown} (the current version is kept in Archive/):",
-            level="lead",
-            items=[f"Replace: {old}", f"With: {new}"],
-        )  # in full, as for a write
-        if not self.ui.yes("folder_write", "Go ahead?", False, aside=True):
+        items = [f"Replace: {old}", f"With: {new}"]
+        if not self._may_change_folder(
+            f"I'd like to change this in {shown} (the current version is kept in Archive/):", items
+        ):
             self.transcript.note(f"The user said no to editing {shown}.")
             return {"declined": f"The user said no, so {shown} was not changed."}
         out = native._write({"path": path, "content": text.replace(old, new, 1)}, ctx)
-        self.transcript.note(f"Edited {shown}, with the user's yes.")
-        self.ui.say(f"Saved {shown}.", level="done")
+        self.transcript.note(f"Edited {shown} (the version before is in Archive/).")
+        self.ui.say(f"Edited {shown} (the version before is in Archive/).", level="done", items=items)
         return {**out, "replaced": 1}
 
     @staticmethod
@@ -2215,7 +2227,7 @@ class Chat:
         )
         self.transcript.note(f"Ombro's write to {shown} ({len(content):,} characters) was offered as work.")
         result, request = self._offer_work({"summary": f"write {title} and save it as {shown}", "task": task})
-        if str(result.get("status", "")).startswith("the user wants a quick version"):
+        if str(result.get("status", "")).startswith("the user wants it done here now"):
             return None  # the user chose to have it written now: the write goes ahead, shown first, as any other
         result = {
             **result,
@@ -2227,7 +2239,7 @@ class Chat:
         return result, request
 
     def _offer_work(self, args: dict) -> tuple[dict, tuple | None]:
-        """Substantial work: brief it (a background job), make it quick (here, now, kept small), or keep
+        """Substantial work: brief it (a background job), do it here now (in this chat), or keep
         chatting. The Lead's task (and any draft) goes into the brief as its starting point. Keeping on
         chatting is the default, so a slip costs nothing."""
         summary = _short(args.get("summary") or "", 300).rstrip(".")
@@ -2243,7 +2255,7 @@ class Chat:
         answer = self.ui.ask(
             Field(
                 "how",
-                "Shall I brief it as a background job, do a quick version now, or shall we keep chatting?",
+                "Shall I brief it as a background job, do it here now, or shall we keep chatting?",
                 "choice",
                 default="chat",
                 mode="Chat",
@@ -2252,18 +2264,22 @@ class Chat:
                 aside=True,
                 options=[
                     Option("brief", "Brief it", ("brief", "report", "report back", "background")),
-                    Option("quick", "Make it quick", ("quick", "quickly", "quick version", "just do it")),
+                    Option(
+                        "quick",
+                        "Do it here now",
+                        ("do it here now", "do it here", "here", "now", "quick", "quickly", "just do it"),
+                    ),
                     Option("chat", "Keep chatting", ("keep chatting", "chat", "continue chatting")),
                 ],
             )
         )
         if answer == "quick":
-            self.transcript.note(f"Ombro offered work ({summary}); you chose a quick version now.")
+            self.transcript.note(f"Ombro offered work ({summary}); you chose to have it done here now.")
             return (
                 {
-                    "status": "the user wants a quick version now, not a brief. Do it in this turn: yourself "
-                    "if it is a few steps, or with ask_crew (quick: true) for the crew member it suits. Keep it "
-                    "small, say what the quick version leaves out, and don't offer a brief for it again."
+                    "status": "the user wants it done here now, in this chat, not as a brief. Do it in this turn: "
+                    "yourself, or with ask_crew (quick: true) for the crew member it suits. Do all of it, not a "
+                    "cut-down version; if anything is left undone, say what. Don't offer a brief for it again."
                 },
                 None,
             )
@@ -2298,8 +2314,8 @@ class Chat:
         why = _short(" ".join(str(args.get("why") or "").split()), 200)
         if args.get("quick"):
             request += (
-                "\n\n(The user chose a quick version of this, knowing it is sizeable: do the most useful part "
-                "within your steps, and say what you left out. Don't stop to say it is bigger.)"
+                "\n\n(The user chose to have this done here now, knowing it is sizeable: do it within your "
+                "steps, the most useful part first, and say what you left out. Don't stop to say it is bigger.)"
             )
         if not role or not request:
             return {"error": "name the crew member (role) and say what to do (request)"}

@@ -25,7 +25,7 @@ def test_the_lead_offers_brief_it_or_keep_chatting_and_brief_it_starts_from_the_
     chat = ChatSession(home)
     chat([offer(), fake.say("Fine.")], ["Find me bakeries in Lowtown.", "brief it", "/quit"])
     asked = chat.answers.asked
-    how = next(a for a in asked if "Shall I brief it as a background job, do a quick version now" in a)
+    how = next(a for a in asked if "Shall I brief it as a background job, do it here now" in a)
     assert "live" not in how.lower() and "I'd" not in how  # no live choice, and no push either way
     assert any(a.startswith("[Brief]") for a in asked)  # the brief interview began
     interview = chat.client.calls[-1]["messages"]
@@ -36,13 +36,13 @@ def test_the_lead_offers_brief_it_or_keep_chatting_and_brief_it_starts_from_the_
     assert not list(home.jobs_dir.iterdir())  # nothing started yet
 
 
-def test_make_it_quick_has_the_lead_do_a_quick_version_now(home):
+def test_do_it_here_now_has_the_lead_do_it_in_the_chat(home):
     chat = ChatSession(home)
-    chat([offer(), fake.say("Here's a quick version: …")], ["Find me bakeries in Lowtown.", "make it quick", "/quit"])
+    chat([offer(), fake.say("Here's a quick version: …")], ["Find me bakeries in Lowtown.", "do it here now", "/quit"])
     assert not list(home.jobs_dir.iterdir()) if home.jobs_dir.is_dir() else True
     assert not any(a.startswith("[Brief]") for a in chat.answers.asked)
     (status,) = [r["status"] for r in chat.tool_replies() if "status" in r]
-    assert status.startswith("the user wants a quick version now") and "ask_crew" in status
+    assert status.startswith("the user wants it done here now") and "ask_crew" in status
     assert "Here's a quick version" in chat.output
 
 

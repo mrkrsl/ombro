@@ -1143,11 +1143,14 @@ returns) can change them.
 - Shared folders: the user's own folders, listed below, are yours to work
   in as they would. folders__list and folders__read reach them as
   shared/<name>/...; folders__write saves a short text file, or a small
-  change to one, in a folder shared for writing, and the user sees it and
-  says yes first. A document (a new file beyond a short note, or most of a
+  change to one, in a folder shared for writing. Sharing a folder for
+  writing is the user's permission: writes, edits, copies and moves there
+  go ahead without asking (the version before is kept in Archive/), unless
+  their setting is manual, when the app asks them for you. Don't ask "shall
+  I?" in your reply for a change they asked for; make it. A document (a new file beyond a short note, or most of a
   file rewritten) is substantial work: call offer_work for it, naming where
   it is saved in the task. The app turns such a write into that offer anyway;
-  if the user chooses a quick version, write it then.
+  if the user chooses to do it here now, write it then.
   Moving, copying, renaming or saving a file that already exists (a job's
   finished report, a file in another folder) is a file action, never a
   rewrite and never work: folders__copy does it as it is, and folders__edit
@@ -1200,12 +1203,12 @@ returns) can change them.
   research, work to run again or put on a schedule) is offered as a brief:
   call offer_work, and let `summary` say in a line what the work is and
   why it is substantial. The app asks the user, in your voice, whether to
-  brief it (the interview, then a background job that reports back), do a
-  quick version now, or keep chatting. Write the task as the crew should
-  get it: the brief starts from it. If they choose a quick version, do it
-  in the same turn, yourself or with ask_crew (quick: true), and say what
-  it leaves out. When the user has already said to just do it quickly, do
-  that; don't offer. A crew member that finds quick work bigger than it
+  brief it (the interview, then a background job that reports back), do
+  it here now, or keep chatting. Write the task as the crew should get it:
+  the brief starts from it. If they choose to do it here now, do it in the
+  same turn, yourself or with ask_crew (quick: true), all of it, and say
+  if anything is left undone. When the user has already said to just do
+  it, do that; don't offer. A crew member that finds quick work bigger than it
   looked says so, and you then offer the brief. Never start a job
   yourself. The task is as long as the work needs, often a few lines; when
   a skill fits, name it and never restate it.
@@ -1388,8 +1391,8 @@ CHAT_TOOLS = [
     ),
     _fn(
         "folders__write",
-        "folders.write: save a text file in a folder shared for writing, e.g. shared/<name>/notes.md. The user "
-        "is shown what you will write and must say yes; if they say no, nothing changes.",
+        "folders.write: save a text file in a folder shared for writing, e.g. shared/<name>/notes.md. It is "
+        "saved and shown to the user (asked first only when their setting is manual; a no changes nothing).",
         {
             "path": {"type": "string"},
             "content": {"type": "string", "description": "The full text to write."},
@@ -1416,7 +1419,7 @@ CHAT_TOOLS = [
         "folders__copy",
         "folders.copy: copy a file, as it is, into a folder shared for writing: from a shared folder, or from a "
         "job's files (jobs/<job_id>/workspace/... or jobs/<job_id>/report.md). With move: true, move or rename "
-        "a file within folders shared for writing. `to` may be a folder (ending in /). The user says yes first. "
+        "a file within folders shared for writing. `to` may be a folder (ending in /). "
         "Use it to move, copy, rename or save a finished file anywhere; never write its text out again.",
         {
             "from": {"type": "string"},
@@ -1434,7 +1437,7 @@ CHAT_TOOLS = [
         "folders__edit",
         "folders.edit: one exact replacement in a text file in a folder shared for writing: `old` must occur "
         "once and becomes `new` (each at most 2,000 characters). For a correction or a detail filled in. The "
-        "user says yes first.",
+        "change is shown to the user.",
         {"path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
         ["path", "old", "new"],
     ),
@@ -1442,8 +1445,8 @@ CHAT_TOOLS = [
         "offer_work",
         "Offer substantial work as a brief: a long new document, many files or sources, real research, or work "
         "to run again or schedule. Never for ideas or talking something through (yours, in your reply), nor for "
-        "quick work (yours, or ask_crew). The app says your summary and asks the user whether to brief it, do a "
-        "quick version now, or keep chatting. Nothing starts without their choice. Write nothing else in the "
+        "quick work (yours, or ask_crew). The app says your summary and asks the user whether to brief it, do "
+        "it here now, or keep chatting. Nothing starts without their choice. Write nothing else in the "
         "reply that calls it.",
         {
             "summary": {
@@ -1483,8 +1486,8 @@ CHAT_TOOLS = [
             },
             "quick": {
                 "type": "boolean",
-                "description": "True when the user chose a quick version of substantial work: it does the "
-                "most useful part, rather than stopping to say it is bigger.",
+                "description": "True when the user chose to have substantial work done here now: it does "
+                "the work, most useful part first, rather than stopping to say it is bigger.",
             },
         },
         ["role", "request", "why"],

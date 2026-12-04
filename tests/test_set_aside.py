@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ombro import fake
+from ombro import fake, mdfile
 from ombro.fake import ScriptedClient
 from ombro.session import Session
 from ombro.ui import UI, Event, Field, Option, SetAside, sets_aside
@@ -74,7 +74,7 @@ def session(home, script, answers) -> tuple[Session, AsideUI, ScriptedClient]:
 
 
 def test_a_message_sets_aside_a_yes_or_no_mid_turn(home, tmp_path, monkeypatch):
-    """A shared folder write waits for yes; the new message leaves it unwritten, any other tool call in
+    """A shared folder write waits for yes (under manual); the new message leaves it unwritten, any other tool call in
     the same reply is ignored, and the Lead hears the message next."""
     from conftest import use_fake_tools
     from ombro import folders
@@ -84,6 +84,8 @@ def test_a_message_sets_aside_a_yes_or_no_mid_turn(home, tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(me))
     folders.add(home, folder.resolve(), "invented", "write")
+    meta, body = mdfile.read(home.preferences_config)
+    mdfile.write(home.preferences_config, {**meta, "outward": "manual"}, body)  # writes ask only under manual
     use_fake_tools(home)
     first = fake.call("folders__write", {"path": "shared/invented/notes.md", "content": "Invented notes.\n"})
     second = fake.call("folders__write", {"path": "shared/invented/more.md", "content": "More.\n"})

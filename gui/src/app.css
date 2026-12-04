@@ -320,36 +320,23 @@
   left: calc(89px / var(--zoom, 0.9) - 5px);
 }
 
-/* The title starts where the avatars, the replies and Chat / Brief start: the column's left edge.
-   With the sidebar hidden, it keeps clear of the window buttons in a narrow window. */
+/* The title sits at the window's left, on every page (not over the centred column below it), as it
+   did before 0.8.0. With the sidebar hidden, it starts 12px after the sidebar button. */
 .main-top .column {
   display: flex;
   align-items: center;
   height: 100%;
-}
-
-.main-top.wide .column {
-  padding-left: max(32px, calc(140px - (100cqw - 780px) / 2));
-}
-
-/* Jobs, Approvals, Scheduled, a handover: their wider column. */
-.main-top .column.at-wide {
-  max-width: 960px;
-}
-
-.main-top.wide .column.at-wide {
-  padding-left: max(32px, calc(140px - (100cqw - 960px) / 2));
-}
-
-/* Settings: over its list of pages, level with their icons, at the window's left. */
-.main-top .column.at-settings {
   max-width: none;
   margin: 0;
   padding-left: 24px;
 }
 
-.main-top.wide .column.at-settings {
-  padding-left: 140px;
+.main-top.wide .column {
+  padding-left: 60px; /* the button's 16px, its 32px, then 12px */
+}
+
+.mac .main-top.wide .column {
+  padding-left: calc(89px / var(--zoom, 0.9) - 5px + 44px);
 }
 
 .main-top .title {
@@ -931,6 +918,21 @@ a:visited {
   color: inherit;
 }
 
+/* The same, in a message you sent: under your words, inside your bubble. */
+.attached.sent {
+  margin: 10px 0 0;
+  white-space: normal;
+}
+
+.line.you > .attached.sent:first-child {
+  margin-top: 0;
+}
+
+.attached.sent .chip {
+  padding: 0;
+  background: none;
+}
+
 .composer.dropping .input-box {
   outline: 1.5px dashed var(--accent);
   outline-offset: 6px;
@@ -972,13 +974,12 @@ a:visited {
 
 /* -- toasts: notices across the top of the page, under the title bar ---------------------- */
 
-/* Over the page, not pushing it down: each one the width of the page, stacked, a shade lighter
-   down the stack. No shadow, no border. */
+/* Between the title and the page, pushing the page down so nothing is covered (0.8.0 laid them over
+   the top of the page): each one the width of the page, stacked, a shade lighter down the stack.
+   No shadow, no border. */
 .toasts {
-  position: absolute;
-  top: 52px;
-  left: 0;
-  right: 0;
+  position: relative;
+  flex: none;
   z-index: 20;
   display: flex;
   flex-direction: column;
