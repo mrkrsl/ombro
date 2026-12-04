@@ -178,7 +178,7 @@ def test_spec_overrides_merge_with_defaults(home):
     limits = load_limits(home, {"max_rounds": 2, "tool_max_calls": {"web.search": 3}})
     assert limits.max_rounds == 2
     assert limits.max_calls_for("web.search") == 3
-    assert limits.max_calls_for("workspace.list") == 200  # the job's own files: by allowance, not `default`
+    assert limits.max_calls_for("workspace.list") is None  # the job's own files are never counted
 
 
 # -- result contract ---------------------------------------------------------------
@@ -233,7 +233,13 @@ def test_journal_reads_past_a_torn_line(tmp_path):
 def test_default_allowance_is_generous(home):
     lim = load_limits(home)
     assert lim.allowance == "generous"
-    assert (lim.max_tokens, lim.max_rounds, lim.job_timeout, lim.interview_max_tokens) == (2_000_000, 16, 7200, 250_000)
+    assert (lim.max_tokens, lim.max_rounds, lim.job_timeout, lim.interview_max_tokens) == (
+        10_000_000,
+        40,
+        4 * 3600,
+        1_000_000,
+    )
+    assert lim.chat_calls_per_message == 100
 
 
 def test_allowance_sets_the_level_values_and_hand_values_win(home):
@@ -241,11 +247,11 @@ def test_allowance_sets_the_level_values_and_hand_values_win(home):
 
     mdfile.write(home.limits, {"allowance": "moderate", "max_rounds": 6})
     lim = load_limits(home)
-    assert (lim.max_tokens, lim.max_rounds, lim.interview_max_tokens) == (800_000, 6, 100_000)
+    assert (lim.max_tokens, lim.max_rounds, lim.interview_max_tokens) == (2_000_000, 6, 250_000)
     assert (lim.chat_history_chars, lim.chat_attach_chars) == (500_000, 100_000)
     # A spec naming a level replaces the level values below it, and its own hand values win.
     lim = load_limits(home, {"allowance": "generous"})
-    assert (lim.max_tokens, lim.max_rounds) == (2_000_000, 16)
+    assert (lim.max_tokens, lim.max_rounds) == (10_000_000, 40)
     lim = load_limits(home, {"allowance": "generous", "max_tokens": 900_000})
     assert lim.max_tokens == 900_000
 
@@ -294,7 +300,7 @@ def test_fresh_files_mention_no_costs(tmp_path):
 
 def test_interview_limits_use_their_own_cap(home):
     lim = load_limits(home).for_interview()
-    assert lim.max_tokens == 250_000 and lim.max_rounds == 40 and lim.report_reserve == 0
+    assert lim.max_tokens == 1_000_000 and lim.max_rounds == 40 and lim.report_reserve == 0
 
 
 def test_an_old_env_moves_into_the_secrets_folder(tmp_path):
@@ -349,6 +355,6 @@ def test_the_retired_light_level_is_read_as_moderate(home):
 
     mdfile.write(home.limits, {"allowance": "conservative"})
     assert load_limits(home).allowance == "moderate"
-    assert load_limits(home, {"allowance": "light"}).max_tokens == 800_000  # a spec or schedule naming it
+    assert load_limits(home, {"allowance": "light"}).max_tokens == 2_000_000  # a spec or schedule naming it
     set_allowance(home, "conservative")
     assert mdfile.read(home.limits)[0]["allowance"] == "moderate"

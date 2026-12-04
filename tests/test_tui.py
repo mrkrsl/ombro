@@ -825,14 +825,14 @@ def test_limits_shows_and_sets_the_one_level(home):
             await command(pilot, app, "/limits")
             await settle(pilot, app)
             texts = "\n".join(_texts(app))
-            assert "generous: jobs 2,000,000" in texts
+            assert "generous: jobs 10,000,000" in texts
             await command(pilot, app, "/limits set")
             await answer(pilot, app, "2")  # generous
             await settle(pilot, app)
             assert "now uses the generous level" in "\n".join(_texts(app))
 
     drive(go())
-    assert load_limits(home).allowance == "generous" and load_limits(home).max_tokens == 2_000_000
+    assert load_limits(home).allowance == "generous" and load_limits(home).max_tokens == 10_000_000
 
 
 def test_slash_start_offers_a_saved_spec_again(home, monkeypatch):

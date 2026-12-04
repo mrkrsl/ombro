@@ -1,12 +1,18 @@
-"""The Lead in chat works in the user's shared folders: it reads every grant, writes
-only in those shared for writing, and only after the user says yes. All invented."""
+"""The Lead in chat works in the user's shared folders: it reads every grant and writes only in
+those shared for writing, without a question (asking first only under the manual setting). All
+invented."""
 
 from __future__ import annotations
 
 import pytest
 
-from ombro import fake, folders
+from ombro import fake, folders, mdfile
 from test_chat import ChatSession
+
+
+def manual(home):
+    meta, body = mdfile.read(home.preferences_config)
+    mdfile.write(home.preferences_config, {**meta, "outward": "manual"}, body)
 
 
 @pytest.fixture
@@ -52,7 +58,24 @@ def test_the_lead_lists_and_reads_a_shared_folder(chat):
     assert "teapot restorers" in read["content"]
 
 
-def test_a_write_waits_for_yes(chat, user):
+def test_a_write_in_a_folder_shared_for_writing_needs_no_yes(chat, user):
+    """Sharing a folder for writing is the permission (0.8.0 asked before every write and edit)."""
+    chat(
+        [
+            fake.call("folders__write", {"path": "shared/niches/sizing.md", "content": "# Sizing\nInvented.\n"}),
+            fake.say("Saved it."),
+        ],
+        ["Write a sizing note"],
+    )
+    (reply,) = chat.tool_replies()
+    assert reply["path"] == "shared/niches/sizing.md"
+    assert (user / "Documents" / "Niches" / "sizing.md").read_text() == "# Sizing\nInvented.\n"
+    assert not any("Go ahead?" in a for a in chat.answers.asked)
+    assert "Created shared/niches/sizing.md." in chat.output
+
+
+def test_under_manual_a_write_waits_for_yes(home, chat, user):
+    manual(home)
     chat(
         [
             fake.call("folders__write", {"path": "shared/niches/sizing.md", "content": "# Sizing\nInvented.\n"}),
@@ -60,13 +83,12 @@ def test_a_write_waits_for_yes(chat, user):
         ],
         ["Write a sizing note", "y"],
     )
-    (reply,) = chat.tool_replies()
-    assert reply["path"] == "shared/niches/sizing.md"
     assert (user / "Documents" / "Niches" / "sizing.md").read_text() == "# Sizing\nInvented.\n"
     assert "I'd like to create shared/niches/sizing.md" in chat.output
 
 
-def test_a_write_the_user_refuses_changes_nothing(chat, user):
+def test_under_manual_a_write_the_user_refuses_changes_nothing(home, chat, user):
+    manual(home)
     chat(
         [
             fake.call("folders__write", {"path": "shared/niches/master-list.md", "content": "gone"}),
@@ -184,14 +206,14 @@ def test_replacing_a_file_keeps_the_old_version_in_archive(chat, user):
             fake.call("folders__write", {"path": "shared/niches/master-list.md", "content": "1. New list\n"}),
             fake.say("Replaced."),
         ],
-        ["Update the list", "y"],
+        ["Update the list"],
     )
     (reply,) = chat.tool_replies()
     assert "Archive/master-list.md" in reply["archived"]
     niches = user / "Documents" / "Niches"
     assert (niches / "master-list.md").read_text() == "1. New list\n"
     assert "teapot restorers" in (niches / "Archive" / "master-list.md").read_text()
-    assert "keep the current version in Archive/" in chat.output
+    assert "Replaced shared/niches/master-list.md (the old version is in Archive/)" in chat.output
 
 
 def test_a_job_archives_only_the_first_replacement_of_a_file(tmp_path):
@@ -238,7 +260,7 @@ def test_writing_a_document_is_offered_as_work_not_written(chat, user):
     )
     assert not (user / "Documents" / "Niches" / "summary.md").exists()
     asked = chat.answers.asked
-    assert any("Shall I brief it as a background job, do a quick version now" in a for a in asked)
+    assert any("Shall I brief it as a background job, do it here now" in a for a in asked)
     assert not any("Go ahead?" in a for a in asked)
     (reply,) = chat.tool_replies()
     assert "folders.write was not run" in reply["note"] and "Do not call folders.write" in reply["note"]
@@ -267,10 +289,10 @@ def test_a_small_change_to_a_long_file_stays_a_chat_write(chat, user):
             fake.call("folders__write", {"path": "shared/niches/master-list.md", "content": changed}),
             fake.say("Changed."),
         ],
-        ["Spell out four in the list.", "y"],
+        ["Spell out four in the list."],
     )
-    assert long.read_text() == changed
-    assert any("Go ahead?" in a for a in chat.answers.asked)
+    assert long.read_text() == changed  # written in the chat, not offered as work
+    assert not any("Shall I brief it" in a for a in chat.answers.asked)
 
 
 def test_what_counts_as_a_document():
@@ -291,12 +313,12 @@ def test_the_record_says_whether_a_write_created_replaced_or_added_to_a_file(cha
             fake.call("folders__write", {"path": path, "content": "Third.\n", "mode": "append"}),
             fake.say("Saved it."),
         ],
-        ["Write a sizing note, then change it", "y", "y", "y"],
+        ["Write a sizing note, then change it"],
     )
     record = chat.transcript
-    assert f"Created {path}, with the user's yes." in record
-    assert f"Replaced {path} (the old version is in Archive/), with the user's yes." in record
-    assert f"Added to the end of {path}, with the user's yes." in record
+    assert f"Created {path}." in record
+    assert f"Replaced {path} (the old version is in Archive/)." in record
+    assert f"Added to the end of {path}." in record
     assert "(overwrite)" not in record and "(append)" not in record
     assert (user / "Documents" / "Niches" / "sizing.md").read_text() == "# Sizing\nSecond.\nThird.\n"
     assert (user / "Documents" / "Niches" / "Archive" / "sizing.md").read_text() == "# Sizing\nFirst.\n"

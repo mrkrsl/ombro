@@ -365,7 +365,7 @@ class ApiRow(TypedDict):
     send_key: str  # bearer, header:<Name> or query:<param>
     key: str | None
     key_set: bool
-    calls: int
+    calls: int | None  # set only for an API that charges per call
 
 
 class ComposioToolkit(TypedDict):

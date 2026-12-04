@@ -267,8 +267,8 @@ function SearchForm({ now, picker, browserFound, onDone, onCancel }: {
           )}
         </>
       )}
-      <Field label="Calls a job may make">
-        <input className="text-input number" type="number" min={1} aria-label="Calls a job may make" value={calls} onChange={(e) => setCalls(e.target.value)} />
+      <Field label="Limit calls a job may make" hint="Only for a service that charges per call. Blank: no limit.">
+        <input className="text-input number" type="number" min={1} aria-label="Limit calls a job may make" placeholder="No limit" value={calls} onChange={(e) => setCalls(e.target.value)} />
       </Field>
       <div className="form-actions">
         <button className="primary" disabled={busy || !ready || (how !== "bearer" && service === "custom" && mode === "service" && !param.trim())} onClick={() => void save()}>
@@ -315,7 +315,7 @@ function ApiForm({ current, onDone, onCancel }: { current: ApiRow | null; onDone
   const [howTo, setHowTo] = useState(current?.how_to ?? "");
   const [access, setAccess] = useState(current?.access ?? "external");
   const [getsLookUp, setGetsLookUp] = useState(current?.get_looks_up ?? true);
-  const [calls, setCalls] = useState(String(current?.calls ?? 30));
+  const [calls, setCalls] = useState(String(current?.calls ?? ""));
   const plain = url.trim().startsWith("http://");
   async function save() {
     const n = Number(calls);
@@ -399,8 +399,8 @@ function ApiForm({ current, onDone, onCancel }: { current: ApiRow | null; onDone
           </span>
         </Field>
       )}
-      <Field label="Calls a job may make">
-        <input className="text-input number" type="number" min={1} aria-label="Calls a job may make" value={calls} onChange={(e) => setCalls(e.target.value)} />
+      <Field label="Limit calls a job may make" hint="Only for a service that charges per call. Blank: no limit.">
+        <input className="text-input number" type="number" min={1} aria-label="Limit calls a job may make" placeholder="No limit" value={calls} onChange={(e) => setCalls(e.target.value)} />
       </Field>
       <div className="form-actions">
         <button className="primary" disabled={busy || (!current && !name.trim()) || !url.trim()} onClick={() => void save()}>
@@ -706,12 +706,13 @@ function BuiltinForm({ tool, tools, onDone, onCancel }: {
           <input className="text-input" type="password" autoComplete="off" aria-label="Key" value={key} onChange={(e) => setKey(e.target.value)} />
         </Field>
       )}
-      <Field label="Calls a job may make">
+      <Field label="Limit calls a job may make" hint="Only for a service that charges per call. Blank: no limit.">
         <input
           className="text-input number"
           type="number"
           min={1}
-          aria-label="Calls a job may make"
+          aria-label="Limit calls a job may make"
+          placeholder="No limit"
           value={calls}
           onChange={(e) => setCalls(e.target.value)}
         />
@@ -845,7 +846,7 @@ export function Tools() {
                   <span title={a.url}>{a.url}</span>,
                   ACCESS_SHORT[a.access] ?? a.access,
                   a.key && !a.key_set ? <span className="problem-inline">No key yet</span> : null,
-                  `Up to ${a.calls} calls a job`,
+                  a.calls ? `Up to ${a.calls} calls a job` : null,
                 ]}
                 actions={
                   <>

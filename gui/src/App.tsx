@@ -147,9 +147,6 @@ export default function App() {
       : screen === "settings"
         ? settingsTitle(s.settingsPage)
         : PAGE_TITLES[screen] ?? "";
-  // The title starts where the page's own content does: the chat's column, a page's wider one, or
-  // (in Settings) its list of pages.
-  const titleAt = chatScreen ? "" : screen === "settings" ? " at-settings" : " at-wide";
   const pages: Record<string, ReactElement> = {
     jobs: <Jobs />, approvals: <Approvals />, scheduled: <Scheduled />, report: <ReportPage />, brief: <BriefPage />, settings: <Settings />,
   };
@@ -175,7 +172,7 @@ export default function App() {
                   <PanelLeft size={22} />
                 </button>
               )}
-              <div className={`column${titleAt}`} data-tauri-drag-region>
+              <div className="column" data-tauri-drag-region>
                 <div className="title" data-tauri-drag-region>
                   {title}
                 </div>

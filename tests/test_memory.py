@@ -254,7 +254,7 @@ def test_the_lead_searches_past_reports_in_its_own_crew_only(job, home):
     assert result["results"][0]["report"].endswith(f"{teapots}/report.md")
     assert sum(len(r["text"]) for r in result["results"]) <= 4000
     assert any(e["action"] == "memory_search" for e in job.events)
-    assert "memory.search 1 of 8" in job.report
+    assert "Tool calls: memory.search 1\n" in job.report  # not counted: it costs nothing
 
 
 def test_memory_search_has_a_call_cap(job, home):
@@ -330,11 +330,11 @@ def test_only_workspace_files_are_listed_as_deliverables(job, home):
 def test_memory_and_chat_limits_have_defaults_and_follow_the_allowance(home):
     lim = load_limits(home)
     assert (lim.memory_notes_max_chars, lim.memory_index_entries, lim.memory_index_entry_chars) == (20_000, 20, 200)
-    assert lim.chat_max_tokens == 3_000_000 and lim.max_calls_for("memory.search") == 8
+    assert lim.chat_max_tokens == 15_000_000 and lim.max_calls_for("memory.search") is None
     mdfile.write(home.limits, {"allowance": "moderate"})
-    assert load_limits(home).chat_max_tokens == 1_500_000
+    assert load_limits(home).chat_max_tokens == 3_000_000
     chat = load_limits(home).for_chat()
-    assert chat.max_tokens == 1_500_000 and chat.max_calls_for("memory.search") == 20
+    assert chat.max_tokens == 3_000_000 and chat.max_calls_for("memory.search") is None
 
 
 def test_jobs_recorded_before_memory_limits_still_load(home):
@@ -405,13 +405,12 @@ def test_the_lead_edits_lessons_one_by_one_and_the_notes_call_thinks_not_at_all(
     assert "Added:\n- Invented makers cluster in Lowtown." in job.report
 
 
-def test_the_notes_cap_is_20000_and_an_old_written_10000_means_it(home):
+def test_the_notes_cap_is_20000_and_what_limits_md_says_applies(home):
     from ombro.settings import load_limits
 
     assert load_limits(home).memory_notes_max_chars == 20_000
     path = home.limits
     path.write_text(path.read_text().replace("memory_notes_max_chars: 20000", "memory_notes_max_chars: 10000"))
-    assert "memory_notes_max_chars: 10000" in path.read_text()
-    assert load_limits(home).memory_notes_max_chars == 20_000
+    assert load_limits(home).memory_notes_max_chars == 10_000  # even the old default, typed in
     path.write_text(path.read_text().replace("memory_notes_max_chars: 10000", "memory_notes_max_chars: 12000"))
     assert load_limits(home).memory_notes_max_chars == 12_000

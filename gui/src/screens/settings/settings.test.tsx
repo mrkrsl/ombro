@@ -715,10 +715,12 @@ describe("Settings › Folders, Tools and Skills", () => {
     const gets = screen.getByLabelText("Do GET requests to this API only look things up?");
     expect(gets).toHaveValue("yes");
     await userEvent.selectOptions(gets, "no");
+    expect(screen.getByLabelText("Limit calls a job may make")).toHaveValue(null); // blank: not counted
+    await userEvent.type(screen.getByLabelText("Limit calls a job may make"), "50"); // it bills per call
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(sent("POST", "/tools/apis")).toEqual({ name: "weather", url: "http://127.0.0.1:8080/api", key: "wk-INVENTED",
       send_key: "header", key_param: "X-API-Key", about: "Invented weather.", how_to: "", access: "external",
-      get_looks_up: false, max_calls: 30 });
+      get_looks_up: false, max_calls: 50 });
   });
 
   it("connects a Composio account by its key, and lists its services", async () => {

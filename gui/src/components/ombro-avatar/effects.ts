@@ -134,12 +134,13 @@ const FONT: Record<string, string> = {
   "8": "###|#.#|###|#.#|###", "9": "###|#.#|###|..#|##.",
   " ": "..|..|..|..|..", "!": "#|#|#|.|#", "?": "##.|..#|.#.|...|.#.", ".": ".|.|.|.|#", ":": ".|#|.|#|.",
   ",": "..|..|..|.#|#.", "'": "#|#|.|.|.", "-": "...|...|###|...|...",
+  "♥": ".#.#.|#####|#####|.###.|..#..", "❤": ".#.#.|#####|#####|.###.|..#..",
 };
 
 /** Scroll text right to left across rows 1 to 5. */
 export const scrollText = (text: string, msPerColumn = 80): EffectRun => {
   const cols: number[] = Array(8).fill(0);
-  for (const ch of text.toUpperCase()) {
+  for (const ch of text.toUpperCase().replace(/\uFE0F/g, "")) {
     const g = (FONT[ch] ?? FONT["?"]).split("|");
     for (let x = 0; x < g[0].length; x++) {
       let m = 0;

@@ -58,3 +58,17 @@ describe("what the Lead asks you to approve", () => {
     expect(document.body.textContent).toContain(body.trim());
   });
 });
+
+describe("a message sent with files", () => {
+  it("shows each file with the input box's paperclip, not the emoji", () => {
+    const { container } = render(
+      <Lines lines={[{ key: "y", kind: "you", text: "Have a look at these.\n\n📎 invented.pdf  📎 notes two.md" }]} />,
+    );
+    const line = container.querySelector(".line.you")!;
+    expect(line.textContent).not.toContain("📎");
+    expect(line).toHaveTextContent("Have a look at these.");
+    const chips = [...line.querySelectorAll(".attached .chip")];
+    expect(chips.map((c) => c.textContent?.trim())).toEqual(["invented.pdf", "notes two.md"]);
+    expect(chips.every((c) => c.querySelector("svg"))).toBe(true);
+  });
+});

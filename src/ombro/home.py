@@ -199,32 +199,21 @@ LIMITS_META = {
     "max_output_tokens": 32000,
     "report_reserve": 0.10,
     "loop_threshold": 3,
-    "max_steps": {"lead": 40, "specialist": 40, "helper": 30},
-    "tool_max_calls": {"default": 20, "memory.search": 8},
+    "max_steps": {"lead": 100, "specialist": 100, "helper": 60},
+    "tool_max_calls": {},
     "report_max_output_tokens": 2000,
     "report_timeout": "2m",
     "interview_max_turns": 40,
     "memory_notes_max_chars": 20_000,
     "memory_index_entries": 20,
     "memory_index_entry_chars": 200,
-    "memory_search_max_chars": 4_000,
-    "chat_calls_per_message": 20,
+    "memory_search_max_chars": 12_000,
     "fetch_max_query": 200,
-    "chat_tool_max_calls": {
-        "memory.search": 20,
-        "memory.read": 30,
-        "memory.list": 30,
-        "web.search": 10,
-        "web.fetch": 15,
-        "folders.list": 30,
-        "folders.read": 40,
-        "folders.write": 10,
-        "default": 10,
-    },
+    "chat_tool_max_calls": {},
     "schedule_grace": "15m",
     "schedule_max_running": 2,
     "schedule_max_starts": 3,
-    "code_timeout": "60s",
+    "code_timeout": "5m",
     "code_max_memory": "1GB",
     "code_output_chars": 30_000,
     "code_max_total": "2GB",
@@ -240,27 +229,34 @@ own job with a `limits:` block in its front matter.
 allowance: how far a job or interview may go before it is stopped. One of
 
   level          job tokens   rounds   job time   each interview   each chat
-  moderate         800,000       8       30m         100,000       1,500,000
-  generous       2,000,000      16       2h          250,000       3,000,000
-  unlimited        no cap       50       4h           no cap          no cap
+  moderate       2,000,000      16       1h          250,000       3,000,000
+  generous      10,000,000      40       4h        1,000,000      15,000,000
+  unlimited        no cap      100      12h           no cap          no cap
+
+  The level also sets the model calls Ombro may make for one chat message
+  (chat_calls_per_message): 40, 100 and 250. When they run out, Ombro asks
+  whether to carry on.
 
   A chat keeps in view (chat_history_chars) 500,000 characters at moderate,
   and at generous and unlimited as much as the model's context holds. Ombro
   asks the provider how much that is, or learns it the first time the
   provider says a chat is too long. Of each attached file, Ombro reads into
-  the chat (chat_attach_chars) 100,000 characters at moderate and 150,000 at
-  generous and unlimited.
+  the chat (chat_attach_chars) 100,000 characters at moderate, 150,000 at
+  generous and 300,000 at unlimited.
 
 Tokens a provider serves from its cache (the conversation so far, sent again
 with each call; DeepSeek and OpenAI report them) count as a tenth of a token,
 roughly as they are billed.
 
-Generous and unlimited also give a job more web searches and page fetches
-(twice and three times the provider's usual number) and more code runs (30
-and 50), unless set by hand below or in tools.md.
+Tool calls are counted only where each one is billed: web searches and page
+fetches through a service that charges per call (Brave, Tavily, Exa, Serper,
+Firecrawl, Jina, a custom search API), and any tool given a cap by hand
+(max_calls in tools.md, or tool_max_calls below). Generous gives those
+services three times their usual number; unlimited counts nothing. Files,
+memory, the browser, code, DuckDuckGo, SearXNG and other tools are never
+counted: tokens, time, steps and loop detection stop a job that runs away.
 
-Even `unlimited` keeps every other cap below: rounds, each role's steps,
-loop detection and tool calls. `ombro limits` shows what is in force, and
+Even `unlimited` keeps rounds, each role's steps and loop detection. `ombro limits` shows what is in force, and
 `ombro limits set <level>` changes the level.
 
 To set one value by hand instead, add it here; it wins over the level:
@@ -282,8 +278,9 @@ Always in force:
 - report_reserve: share of max_tokens held back so the final report can always be written.
 - loop_threshold: how many times a role may make the same tool call with the same arguments.
 - max_steps: model calls a role may make for one brief, by kind. A role's config.md can set its own.
-- tool_max_calls: calls per tool per job. `default` applies to any tool not
-  named; `max_calls` in tools.md sets one tool's cap.
+- tool_max_calls: calls a job may make, by tool, for tools you want counted
+  (a paid service's are set for you). `default` counts every tool not named
+  (none unless you set it); `max_calls` in tools.md sets one tool's cap.
 - report_max_output_tokens, report_timeout: bounds on the final report call
   (and, separately, on Ombro's rewrite of notes.md just before it).
 
@@ -302,9 +299,11 @@ Chat:
   about 60%: older files and reports read in it are cut to a
   note first, then middle turns are left out. The opening turns and the
   recent ones always stay (the transcript keeps everything).
-- chat_calls_per_message: model calls Ombro may make for one message.
-  When they run out, it answers with what it has, and you can say carry on.
-- chat_tool_max_calls: calls per tool in one chat session.
+- chat_calls_per_message: model calls Ombro may make for one message (set by
+  the level). When they run out, Ombro asks whether to carry on.
+- chat_tool_max_calls: calls per tool in one chat, for tools you want
+  counted there. A chat counts paid services as a job does, and when one
+  runs out, Ombro asks whether to allow as many again.
 - fetch_max_query: the most characters web.fetch allows after ? in an
   address, so a page cannot have a role send data out in a link.
 
@@ -324,7 +323,7 @@ The browser, on a desktop:
 
 Code (the code.run tool), for each script a role runs:
 
-- code_timeout: wall-clock time, e.g. 60s; never more than the job has left.
+- code_timeout: wall-clock time, e.g. 5m; never more than the job has left.
   CPU time is capped at the same.
 - code_max_memory: memory, e.g. 1GB or 512MB.
 - code_output_chars: how much of a script's output the role sees; the start
@@ -332,7 +331,6 @@ Code (the code.run tool), for each script a role runs:
 - code_max_total: all the files in the job's workspace/ and scratch/
   together, e.g. 2GB. Once scripts have written more, code.run runs no
   more scripts in that job, and the report says so.
-- code.run has its own max_calls (10 unless tool_max_calls or tools.md says).
 
 Limits and usage are in tokens. Ombro reports no costs.
 """
@@ -367,7 +365,6 @@ TOOLS_META = {
     "tools": {
         "web.search": {"provider": "duckduckgo"},
         "web.fetch": {"provider": "browser"},
-        "workspace.write": {"max_calls": 40},
     },
     "providers": {"firecrawl": {"key": "FIRECRAWL_API_KEY"}},
 }
@@ -392,10 +389,10 @@ Tools:
   addresses), `tavily`, `exa`, `serper` or `firecrawl` (each needs a key),
   `jina` (Jina Reader: no key needed, or providers: jina: key: for a higher
   rate limit) or `fake`.
-- Calls a job may make, unless max_calls says otherwise: web.search 20 with
-  a service that needs a key (each call is billed), 40 in the browser, or 60
-  with duckduckgo or searxng; web.fetch 30 through a service or 100 with
-  the browser.
+- Calls a job may make, unless max_calls says otherwise: through a service
+  that bills for each call, web.search 20 and web.fetch 30 (three times as
+  many at generous, no cap at unlimited); with the browser, duckduckgo or
+  searxng, no cap.
 - providers: browser: which browser (see Settings › Setup): `path:` for one
   on this machine, `endpoint:` for one elsewhere, or `off: true` for none.
   `search_engine:` is duckduckgo (the default), bing, ecosia, startpage, kagi
@@ -412,9 +409,9 @@ Tools:
 
 Settings for any tool:
 - provider: which provider backs it.
-- max_calls: calls allowed per job. Tools not named use `default` in limits.md.
-  Services that bill in their own units, such as Firecrawl credits, are
-  limited this way too.
+- max_calls: calls allowed per job. Set it for a tool that charges for each
+  call; a tool without one is not counted (a paid search or fetch service
+  is given one for you).
 
 providers: settings for each provider. `key` names the variable in secrets/keys.env that
 holds its key (set it with `ombro keys set NAME`). `fake` returns invented
@@ -773,7 +770,7 @@ def tidy_layout(home: Home) -> list[str]:
     from ombro.models import move_to_anthropic_api
 
     out = []
-    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api):
+    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits, new_tools_text):
         try:
             moved = step(home)
         except OSError as e:
@@ -781,6 +778,86 @@ def tidy_layout(home: Home) -> list[str]:
         if moved:
             out.append(moved)
     return out
+
+
+UPGRADES = ".upgrades"  # in the home: one line for each one-off upgrade already made, so each runs once
+
+
+def _upgraded(home: Home, name: str) -> bool:
+    try:
+        return name in (home.root / UPGRADES).read_text(encoding="utf-8").split()
+    except OSError:
+        return False
+
+
+def _mark_upgraded(home: Home, name: str) -> None:
+    with (home.root / UPGRADES).open("a", encoding="utf-8") as f:
+        f.write(name + "\n")
+
+
+def new_limits(home: Home) -> str | None:
+    """Once (4 Dec 2026): limits stop runaways, they don't ration work. limits.md is written again with
+    today's values and words, keeping only its allowance level (what Settings or `ombro limits set`
+    chose); tools.md loses the two caps every home was given, workspace.write's 40 and each API's 30.
+    After this, the files are the user's to edit, and what they say is what applies."""
+    name = "limits-2026-12"
+    if _upgraded(home, name):
+        return None
+    note = None
+    if home.limits.is_file():
+        try:
+            old = mdfile.read(home.limits)[0]
+        except mdfile.FrontMatterError:
+            old = {}
+        level = str(old.get("allowance") or "").strip().lower()
+        level = {"conservative": "moderate", "light": "moderate"}.get(level, level)
+        meta = dict(LIMITS_META)
+        if level in ("moderate", "generous", "unlimited"):
+            meta["allowance"] = level
+        mdfile.write(home.limits, meta, LIMITS_BODY)
+        note = (
+            f"limits.md now has Ombro's new limits (your level, {meta['allowance']}, is kept): only paid services "
+            "are counted, and every level allows more. Values you had set by hand there were reset."
+        )
+    if home.tools.is_file():
+        try:
+            meta, body = mdfile.read(home.tools)
+        except mdfile.FrontMatterError:
+            meta = None
+        if isinstance(meta, dict):
+            changed = False
+            tools = meta.get("tools")
+            if isinstance(tools, dict) and isinstance(tools.get("workspace.write"), dict):
+                if tools["workspace.write"].get("max_calls") == 40:
+                    del tools["workspace.write"]["max_calls"]
+                    if not tools["workspace.write"]:
+                        del tools["workspace.write"]
+                    changed = True
+            for cfg in (meta.get("apis") or {}).values() if isinstance(meta.get("apis"), dict) else ():
+                if isinstance(cfg, dict) and cfg.get("max_calls") == 30:
+                    del cfg["max_calls"]
+                    changed = True
+            if changed:
+                mdfile.write(home.tools, meta, body)
+    _mark_upgraded(home, name)
+    return note
+
+
+def new_tools_text(home: Home) -> str | None:
+    """Once (4 Dec 2026): tools.md's guide, the words below its settings, is written again, since it
+    described every tool as counted. The settings (servers, APIs, providers, keys' names) stay as they are."""
+    name = "tools-text-2026-12"
+    if _upgraded(home, name):
+        return None
+    if home.tools.is_file():
+        try:
+            meta, body = mdfile.read(home.tools)
+        except mdfile.FrontMatterError:
+            meta = None  # a file that can't be read is left for the user, as it is
+        if isinstance(meta, dict) and body.strip() != TOOLS_BODY.strip():
+            mdfile.write(home.tools, meta, TOOLS_BODY)
+    _mark_upgraded(home, name)
+    return None
 
 
 def migrate_to_files(home: Home) -> str | None:

@@ -178,8 +178,8 @@ def test_fresh_tools_md_defaults(home):
     assert s.provider_for("web.fetch") == "browser"
     assert s.key_name("firecrawl") == "FIRECRAWL_API_KEY"
     lim = load_limits(home)
-    assert lim.max_calls_for("web.search") == 120 and lim.max_calls_for("web.fetch") == 200  # free, doubled on generous
-    assert lim.max_calls_for("code.run") == 100
+    assert lim.max_calls_for("web.search") is None and lim.max_calls_for("web.fetch") is None  # free: not counted
+    assert lim.max_calls_for("code.run") is None
 
 
 def test_tools_md_caps_feed_the_limits_and_old_costs_are_ignored(home):

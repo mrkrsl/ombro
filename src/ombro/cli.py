@@ -333,7 +333,7 @@ def cmd_status(args) -> int:
     caps = lim.get("tool_max_calls") or {}
     refused = sp.get("tool_refused") or {}
     for name, n in sorted(tools.items()):
-        cap = caps.get(name, caps.get("default", "-"))
+        cap = caps.get(name, caps.get("default")) or "-"  # "-": not counted
         extra = f"  ({refused[name]} refused at the cap)" if refused.get(name) else ""
         print(f"{'  ' + name:<14}{n:>16}  {cap:>14}{extra}")
     from ombro import outbox, outward
@@ -1204,6 +1204,14 @@ def cmd_limits(args) -> int:
     print(f"  job time         {format_duration(lim.job_timeout)}")
     print(f"  each interview   {format_tokens(lim.interview_max_tokens)} tokens, {lim.interview_max_turns} answers")
     print(f"  each chat        {format_tokens(lim.chat_max_tokens)} tokens")
+    print(f"  chat message     {lim.chat_calls_per_message} model calls, then Ombro asks whether to keep going")
+    counted = {k: v for k, v in lim.tool_max_calls.items() if k != "default"}
+    print(
+        "  tools counted    "
+        + (", ".join(f"{k} {v}" for k, v in sorted(counted.items())) if counted else "none")
+        + (f"; every other tool {lim.tool_max_calls['default']}" if "default" in lim.tool_max_calls else "")
+        + " (calls a job; only paid services, unless set by hand)"
+    )
     window = (
         "as much as the model holds" if lim.chat_history_chars is None else f"{lim.chat_history_chars:,} characters"
     )

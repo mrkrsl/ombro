@@ -390,10 +390,10 @@ def test_chat_usage_has_its_own_cap(chat, job, home):
     assert mdfile.read(chat.chat.path)[0]["ended"].startswith("stopped by the chat limit max_tokens")
     # A job keeps its own allowance.
     job([fake.finish(), LEAD_REPORT])
-    assert job.meta["limits"]["max_tokens"] == 2_000_000
+    assert job.meta["limits"]["max_tokens"] == 10_000_000  # generous
 
 
-def test_chat_tool_calls_are_capped(chat, job, home):
+def test_a_tool_capped_by_hand_asks_before_more_and_a_no_refuses(chat, job, home):
     past_job(job, "Found invented teapots.")
     mdfile.write(
         home.limits,
@@ -406,9 +406,39 @@ def test_chat_tool_calls_are_capped(chat, job, home):
             fake.call("memory__search", {"query": "kettles"}),
             fake.say("Done."),
         ],
-        ["Search twice."],
+        ["Search twice.", "n"],
     )
-    assert "has used all 1 calls" in chat.tool_replies()[1]["error"]
+    assert "has used all 1 calls allowed in this chat" in chat.tool_replies()[1]["error"]
+    assert "I've used the 1 memory.search calls allowed in this chat." in chat.output
+    assert any("Allow 1 more?" in a for a in chat.answers.asked)
+
+
+def test_a_yes_allows_a_capped_tool_as_many_calls_again(chat, job, home):
+    past_job(job, "Found invented teapots.")
+    mdfile.write(
+        home.limits,
+        {**mdfile.read(home.limits)[0], "chat_tool_max_calls": {"memory.search": 1}},
+        mdfile.read(home.limits)[1],
+    )
+    chat(
+        [
+            fake.call("memory__search", {"query": "teapots"}),
+            fake.call("memory__search", {"query": "kettles"}),
+            fake.say("Done."),
+        ],
+        ["Search twice.", "y"],
+    )
+    assert "error" not in chat.tool_replies()[1]
+    assert chat.chat.gate.usage.tool_calls["memory.search"] == 2 and not chat.chat.gate.usage.tool_refused
+
+
+def test_tools_that_cost_nothing_are_not_counted_in_a_chat(chat, job, home):
+    """Memory, files and the like are never counted (memory.search had 20 a chat until 4 Dec 2026)."""
+    past_job(job, "Found invented teapots.")
+    calls = [fake.call("memory__search", {"query": f"invented teapot {i}"}) for i in range(30)]
+    chat([*calls, fake.say("Searched thirty times.")], ["Search a lot."])
+    assert len(chat.tool_replies()) == 30 and not any("error" in r for r in chat.tool_replies())
+    assert not any("Allow" in a for a in chat.answers.asked)
 
 
 def test_the_lead_gets_a_set_number_of_calls_per_message(chat, home):
@@ -419,21 +449,39 @@ def test_the_lead_gets_a_set_number_of_calls_per_message(chat, home):
             fake.call("memory__list", {"crew": "default"}),
             fake.say("Here's what I have."),
         ],
-        ["List things.", "/quit"],
+        ["List things.", "n", "/quit"],
     )
-    # The calls ran out, so one more is told to answer now with what it has.
+    # The calls ran out: Ombro asked whether to keep going, you said no, so one more call is told to
+    # answer now with what it has.
+    assert "I've made 2 model calls on this and I'm still going." in chat.output
+    assert any("Keep going?" in a for a in chat.answers.asked)
     assert len(chat.client.calls) == 3
     last = chat.client.calls[2]["messages"][-1]
     assert last["role"] == "system" and "no tool will run now" in last["content"]
     assert "Here's what I have." in chat.output
-    assert "used all 2 model calls allowed for one message" in chat.output and "carry on" in chat.output
+    assert "Ombro stopped there, as you said" in chat.output and "carry on" in chat.output
+
+
+def test_a_yes_lets_the_lead_carry_on_past_the_calls_for_one_message(chat, home):
+    mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_calls_per_message": 2}, mdfile.read(home.limits)[1])
+    chat(
+        [
+            fake.call("memory__list", {}),
+            fake.call("memory__list", {"crew": "default"}),
+            fake.call("memory__list", {"crew": "default", "job_id": "none"}),
+            fake.say("All listed."),
+        ],
+        ["List things.", "y", "/quit"],
+    )
+    assert len(chat.client.calls) == 4 and len(chat.tool_replies()) == 3
+    assert "All listed." in chat.output and "stopped there" not in chat.output
 
 
 def test_a_tool_asked_for_after_the_last_call_is_not_run(chat, home):
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_calls_per_message": 1}, mdfile.read(home.limits)[1])
     chat(
         [fake.call("memory__list", {}), fake.call("memory__list", {"crew": "default"}), fake.say("Next message.")],
-        ["List things.", "/quit"],
+        ["List things.", "n", "/quit"],
     )
     assert len(chat.client.calls) == 2
     assert len(chat.tool_replies()) == 1
@@ -486,22 +534,13 @@ def test_old_file_contents_are_shortened_before_turns_are_left_out(chat, home):
     assert len(json.dumps(c.exchanges)) <= 18_000 * 0.6  # down to 60% of the window, in one step
 
 
-def test_an_old_default_window_in_limits_md_means_the_levels_one(home):
-    from ombro.settings import load_limits, set_allowance
+def test_a_window_written_in_limits_md_is_the_window(home):
+    """Since 4 Dec 2026 a value in limits.md is what it says, even one that was once a default (30,000)."""
+    from ombro.settings import load_limits
 
+    assert load_limits(home).chat_history_chars is None  # generous, not set: as much as the model holds
     mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 30000}, mdfile.read(home.limits)[1])
-    assert load_limits(home).chat_history_chars is None  # generous: as much as the model holds
-    mdfile.write(
-        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
-    )
-    assert load_limits(home).chat_history_chars is None
-    set_allowance(home, "moderate")
-    mdfile.write(
-        home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 200000}, mdfile.read(home.limits)[1]
-    )
-    assert load_limits(home).chat_history_chars == 500_000
-    mdfile.write(home.limits, {**mdfile.read(home.limits)[0], "chat_history_chars": 50000}, mdfile.read(home.limits)[1])
-    assert load_limits(home).chat_history_chars == 50_000  # set by hand: kept
+    assert load_limits(home).chat_history_chars == 30_000
 
 
 # -- saved, not remembered ----------------------------------------------------------
@@ -582,3 +621,20 @@ def test_an_attached_files_text_follows_the_allowance(chat, home, tmp_path):
     chat([fake.say("Read it.")], [lambda p: (chat.chat.attach(kept), "What's in it?")[1]])
     asked = [m["content"] for m in chat.client.calls[-1]["messages"] if m["role"] == "user"][-1]
     assert "It is cut at 100,000 characters" in asked
+
+
+def test_a_site_signed_in_to_mid_chat_reaches_the_chats_browser(home, monkeypatch):
+    """A chat took its signed-in sites once, when it opened: one signed in to later stayed signed out."""
+    from ombro import signedin
+    from ombro.native import native_registry
+
+    registry = native_registry(home, load_tool_settings(home), signed_in=["reddit.com"], catalogue=True)
+    sites = ["reddit.com"]
+    monkeypatch.setattr(signedin, "sites_here", lambda h: list(sites))
+    c = Chat(home, ask=Answers([]), say=lambda *_: None, client_factory=lambda spec: None, registry=registry)
+    sites.append("ycombinator.com")
+    c._refresh_sign_ins()
+    assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]
+    assert registry.get("browser.open").description.count("ycombinator.com") == 1  # said once, not twice
+    c._refresh_sign_ins()  # nothing new: nothing added twice
+    assert registry.browser.signed_in == ["reddit.com", "ycombinator.com"]

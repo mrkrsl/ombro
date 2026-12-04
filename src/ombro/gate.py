@@ -9,7 +9,7 @@ Three outcomes when a check fails:
 - BriefLimit: only the current brief ends, and Ombro is told (a role's
   max_steps or loop detection).
 - ToolRefused: only this call is refused, and the caller is told (a tool that
-  has used its max_calls for the job).
+  has used its max_calls for the job: only paid services, unless set by hand).
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ class Gate:
         self.scope_steps = 0
         self.scope_max: int | None = None
         self.scope_brief = False
+        self.more_calls: Counter = Counter()  # calls the user allowed in a chat beyond a tool's cap
 
     # -- state -------------------------------------------------------------
 
@@ -249,10 +250,24 @@ class Gate:
             return
         cap = self.limits.max_calls_for(tool)
         used = self.usage.tool_calls.get(tool, 0)
-        if used >= cap:
+        if cap is not None and used >= cap + self.more_calls[tool]:
             self.usage.tool_refused[tool] = self.usage.tool_refused.get(tool, 0) + 1
-            raise ToolRefused("max_calls", f"{tool} has used all {cap} calls allowed in this job")
+            raise ToolRefused(
+                "max_calls", f"{tool} has used all {cap + self.more_calls[tool]} calls allowed in this {self.what}"
+            )
         self.usage.tool_calls[tool] = used + 1
+
+    def allow_more(self, tool: str) -> int:
+        """The user said a chat may carry on with a tool that reached its cap: as many calls again, the call
+        just refused among them (counted now, no longer as refused). How many."""
+        n = self.limits.max_calls_for(tool) or 0
+        self.more_calls[tool] += n
+        if self.usage.tool_refused.get(tool):
+            self.usage.tool_refused[tool] -= 1
+            if not self.usage.tool_refused[tool]:
+                del self.usage.tool_refused[tool]
+        self.usage.tool_calls[tool] = self.usage.tool_calls.get(tool, 0) + 1
+        return n
 
     def forget_reads(self, role: str) -> None:
         """A role changed files: reading or listing them again is not a loop."""

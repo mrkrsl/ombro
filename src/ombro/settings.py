@@ -50,33 +50,41 @@ def format_duration(seconds: float) -> str:
 # A chat's window (chat_history_chars) of None fits the model: as much as its context holds (ombro.context).
 # 2 Dec 2026: chats were given room to read whole files (200,000 characters and 200,000 tokens a chat
 # at moderate until then), and the light level ("conservative") was removed: it stopped most jobs.
+# 4 Dec 2026: every level raised. The caps were set early, for fear of cost, and stopped real work: they
+# are there to stop a runaway, not to ration what Ombro does. Moderate is what generous was (it was
+# 800,000 tokens, 8 rounds and 30 minutes a job); generous gives a job 10,000,000 tokens (2,000,000
+# until then), 40 rounds (16) and 4 hours (2). chat_calls_per_message (20 at every level until then) is
+# set by the level too, and when it runs out in a chat, Ombro asks whether to carry on.
 ALLOWANCES: dict[str, dict[str, Any]] = {
     "moderate": {
-        "max_tokens": 800_000,
-        "max_rounds": 8,
-        "job_timeout": "30m",
-        "interview_max_tokens": 100_000,
-        "chat_max_tokens": 1_500_000,
-        "chat_history_chars": 500_000,
-        "chat_attach_chars": 100_000,
-    },
-    "generous": {
         "max_tokens": 2_000_000,
         "max_rounds": 16,
-        "job_timeout": "2h",
+        "job_timeout": "1h",
         "interview_max_tokens": 250_000,
         "chat_max_tokens": 3_000_000,
+        "chat_history_chars": 500_000,
+        "chat_attach_chars": 100_000,
+        "chat_calls_per_message": 40,
+    },
+    "generous": {
+        "max_tokens": 10_000_000,
+        "max_rounds": 40,
+        "job_timeout": "4h",
+        "interview_max_tokens": 1_000_000,
+        "chat_max_tokens": 15_000_000,
         "chat_history_chars": None,
         "chat_attach_chars": 150_000,
+        "chat_calls_per_message": 100,
     },
     "unlimited": {
         "max_tokens": None,
-        "max_rounds": 50,
-        "job_timeout": "4h",
+        "max_rounds": 100,
+        "job_timeout": "12h",
         "interview_max_tokens": None,
         "chat_max_tokens": None,
         "chat_history_chars": None,
-        "chat_attach_chars": 150_000,
+        "chat_attach_chars": 300_000,
+        "chat_calls_per_message": 250,
     },
 }
 DEFAULT_ALLOWANCE = "generous"  # moderate stopped every real research job
@@ -89,6 +97,7 @@ LEVEL_KEYS = (
     "chat_max_tokens",
     "chat_history_chars",
     "chat_attach_chars",
+    "chat_calls_per_message",
 )
 # Memory and chat settings, in characters where they bound text. Defaults for
 # jobs recorded before they existed, and for limits.md files that leave them out.
@@ -96,30 +105,20 @@ MEMORY_CHAT_DEFAULTS: dict[str, Any] = {
     "memory_notes_max_chars": 20_000,
     "memory_index_entries": 20,
     "memory_index_entry_chars": 200,
-    "memory_search_max_chars": 4_000,
+    "memory_search_max_chars": 12_000,
     "chat_max_tokens": 200_000,
     "chat_history_chars": 200_000,
     "chat_attach_chars": 40_000,
     "fetch_max_query": 200,
     "chat_calls_per_message": 20,
-    "chat_tool_max_calls": {
-        "memory.search": 20,
-        "memory.read": 30,
-        "memory.list": 30,
-        "web.search": 10,
-        "web.fetch": 15,
-        "folders.list": 30,
-        "folders.read": 40,
-        "folders.write": 10,
-        "default": 10,
-    },
+    "chat_tool_max_calls": {},  # by hand only: a chat counts only what a job does (paid services)
 }
 # Scheduler settings: how late a tick may start a slot, and how many scheduled
 # jobs may start in one tick or be in progress at once.
 SCHEDULE_DEFAULTS: dict[str, Any] = {"schedule_grace": "15m", "schedule_max_running": 2, "schedule_max_starts": 3}
 # Code execution: limits on each script code.run runs.
 CODE_DEFAULTS: dict[str, Any] = {
-    "code_timeout": "60s",
+    "code_timeout": "5m",
     "code_max_memory": "1GB",
     "code_output_chars": 30_000,
     "code_max_total": "2GB",
@@ -136,34 +135,28 @@ SKILL_DEFAULTS: dict[str, Any] = {
 BROWSER_DEFAULTS: dict[str, Any] = {"browser_wait": "30m"}
 # Your circle: the most of what people in it said that Ombro is given, in characters.
 CIRCLE_DEFAULTS: dict[str, Any] = {"circle_updates_max_chars": 3_000}
-CODE_DEFAULT_CALLS = 10  # code.job's max_calls when neither limits.md nor tools.md sets one
-# A bigger allowance gives more calls to the tools a research job leans on
-# (a generous job ran out of searches, fetches and code runs). Values set by hand still win.
-TOOL_SCALE = {"generous": 2, "unlimited": 3}  # web.search and web.fetch, times their provider's default
-FREE_PROVIDERS = {"duckduckgo", "browser", "searxng"}  # only these are scaled: one that bills per call is not
-CODE_CALLS = {"generous": 100, "unlimited": 200}  # code.run (30 and 50 until 17 Nov 2026)
-# The job's own files cost nothing but tokens, which the token limit bounds: a call cap only stopped real work
-# (17 Nov 2026: a job's 20 reads ran out halfway through writing one document). Values set by hand still win.
-WORKSPACE_CALLS = {"moderate": 100, "generous": 200, "unlimited": 400}
-WORKSPACE_TOOLS = ("workspace.read", "workspace.list", "workspace.write", "workspace.edit", "workspace.set_aside")
-CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens and tool calls, not by how many messages are sent
+# Tool calls are counted against a cap only where each call is billed: web.search and web.fetch through a
+# service that charges per call (PROVIDER_CALLS), and any tool given max_calls in tools.md or limits.md.
+# Everything else (files, memory, the browser, code.run, a free search engine, MCP and API tools that
+# don't say they bill) is bounded only against a runaway: tokens, time, steps, rounds and loop detection.
+# (4 Dec 2026. Until then every tool had a cap, 20 a job and 10 a chat by default: a chat ran out of
+# edits halfway through changing one document.) A paid service's calls grow with the level; unlimited
+# has no cap. Values set by hand still win.
+PAID_SCALE: dict[str, int | None] = {"moderate": 1, "generous": 3, "unlimited": None}
+FREE_PROVIDERS = {"duckduckgo", "browser", "searxng"}  # no cap: nothing is billed per call
+CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens, not by how many messages are sent
 # Settings from earlier versions that are accepted and ignored.
 RETIRED_LIMITS = ("budget_usd", "tool_cost_per_call")
-# Defaults that changed, which every home's limits.md was given when it was made: the old value,
-# left as it was, means the new default. (memory_notes_max_chars:
-# 10,000 until 23 Nov 2026, when a crew's notes filled it and Ombro's rewrite was refused twice.)
-CHANGED_DEFAULTS = {
-    "code_output_chars": ((8_000,), 30_000),
-    "memory_notes_max_chars": ((10_000,), 20_000),
-}
-# The same for model calls per brief, by kind (17 Nov 2026: 15 calls left a specialist four to write a document
-# with after reading its sources, and the job split into six briefs; tokens and time bound a brief anyway).
-# 19 Nov 2026: Ombro 6 to 40 and a helper 20 to 30, so a job isn't cut short by its step count.
-CHANGED_STEPS = {"lead": ((6,), 40), "specialist": ((15,), 40), "helper": ((8, 20), 30)}
+# max_steps a role's config.md was once written with (by the role interview), by kind: an old built-in default
+# there becomes today's. (17 Nov 2026: 15 calls left a specialist four to write a document with; 19 Nov: Ombro 6 to
+# 40, a helper 20 to 30; 4 Dec: 100, 100 and 60, since tokens bound a brief and steps only stop one going round.)
+# limits.md itself has no such rules: it was written again on 4 Dec 2026 (ombro.home.new_limits), and what it
+# says is what applies.
+CHANGED_STEPS = {"lead": ((6, 40), 100), "specialist": ((15, 40), 100), "helper": ((8, 20, 30), 60)}
 
 
 def upgraded_steps(kind: str, value: Any) -> Any:
-    """max_steps for a kind as written in a file: an old built-in default becomes today's."""
+    """max_steps for a kind as written in a role's file: an old built-in default becomes today's."""
     old, new = CHANGED_STEPS.get(kind, ((), None))
     return new if not isinstance(value, bool) and value in old else value
 
@@ -172,23 +165,11 @@ def upgraded_steps(kind: str, value: Any) -> Any:
 RENAMED_LIMITS = {"run_timeout": "job_timeout"}
 
 
-# chat_history_chars as every home's limits.md was given it (30,000 until 16 Nov 2026, then 200,000): not set by
-# hand, so the allowance level's window applies.
-OLD_CHAT_WINDOWS = (30_000, 200_000)
-
-
 def hand_set(meta: dict) -> dict:
-    """limits.md's values without those a fresh home was written with that now come from the level."""
-    if meta.get("chat_history_chars") in OLD_CHAT_WINDOWS and not isinstance(meta.get("chat_history_chars"), bool):
-        meta = {k: v for k, v in meta.items() if k != "chat_history_chars"}
+    """limits.md's values as written, with a retired level's name read as the level that replaced it."""
     if str(meta.get("allowance") or "").strip().lower() in RETIRED_ALLOWANCES:
         meta = {**meta, "allowance": RETIRED_ALLOWANCES[str(meta["allowance"]).strip().lower()]}
     return meta
-
-
-def _changed(key: str, value: Any) -> Any:
-    old, new = CHANGED_DEFAULTS[key]
-    return new if not isinstance(value, bool) and value in old else value
 
 
 def _renamed(d: dict) -> dict:
@@ -311,12 +292,7 @@ class Limits:
         if isinstance(reserve, bool) or not isinstance(reserve, (int, float)) or not 0 <= reserve <= 0.5:
             raise SetupError("limit report_reserve must be between 0 and 0.5")
         tool_calls = int_map("tool_max_calls", d["tool_max_calls"])
-        tool_calls.setdefault("default", 20)
-        tool_calls.setdefault("code.run", CODE_DEFAULT_CALLS)
         chat_calls = int_map("chat_tool_max_calls", d["chat_tool_max_calls"])
-        chat_calls.setdefault("default", 10)
-        for tool, n in BROWSER_CALLS.items():  # browsing in chat is a job's work: as many pages as a job
-            chat_calls.setdefault(tool, n)
         return cls(
             allowance=str(d["allowance"]),
             max_tokens=token_cap("max_tokens", d["max_tokens"]),
@@ -331,9 +307,7 @@ class Limits:
             report_timeout=pos_num("report_timeout", parse_duration(d["report_timeout"])),
             interview_max_tokens=token_cap("interview_max_tokens", d["interview_max_tokens"]),
             interview_max_turns=pos_num("interview_max_turns", d["interview_max_turns"], integer=True),
-            memory_notes_max_chars=pos_num(
-                "memory_notes_max_chars", _changed("memory_notes_max_chars", d["memory_notes_max_chars"]), integer=True
-            ),
+            memory_notes_max_chars=pos_num("memory_notes_max_chars", d["memory_notes_max_chars"], integer=True),
             memory_index_entries=pos_num("memory_index_entries", d["memory_index_entries"], integer=True),
             memory_index_entry_chars=pos_num("memory_index_entry_chars", d["memory_index_entry_chars"], integer=True),
             memory_search_max_chars=pos_num("memory_search_max_chars", d["memory_search_max_chars"], integer=True),
@@ -348,9 +322,7 @@ class Limits:
             schedule_max_starts=pos_num("schedule_max_starts", d["schedule_max_starts"], integer=True),
             code_timeout=pos_num("code_timeout", parse_duration(d["code_timeout"])),
             code_max_memory=pos_num("code_max_memory", parse_size(d["code_max_memory"]), integer=True),
-            code_output_chars=pos_num(
-                "code_output_chars", _changed("code_output_chars", d["code_output_chars"]), integer=True
-            ),
+            code_output_chars=pos_num("code_output_chars", d["code_output_chars"], integer=True),
             code_max_total=pos_num("code_max_total", parse_size(d["code_max_total"]), integer=True),
             browser_wait=pos_num("browser_wait", parse_duration(d["browser_wait"])),
             **{k: pos_num(k, d[k], integer=True) for k in SKILL_DEFAULTS},
@@ -360,8 +332,9 @@ class Limits:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-    def max_calls_for(self, tool: str) -> int:
-        return self.tool_max_calls.get(tool, self.tool_max_calls["default"])
+    def max_calls_for(self, tool: str) -> int | None:
+        """The cap on a tool's calls, or None for none (all but paid services, unless set by hand)."""
+        return self.tool_max_calls.get(tool, self.tool_max_calls.get("default"))
 
     def for_interview(self) -> "Limits":
         """The limits one interview runs under: its own token cap, a turn cap, no reserve."""
@@ -376,7 +349,8 @@ class Limits:
         )
 
     def for_chat(self) -> "Limits":
-        """The limits one chat session runs under: its own token cap and tool-call caps."""
+        """The limits one chat session runs under: its own token cap, and a job's caps on paid services
+        (for the whole chat) with any set by hand for chats."""
         from dataclasses import replace
 
         return replace(
@@ -385,7 +359,7 @@ class Limits:
             max_rounds=CHAT_MAX_MESSAGES,
             job_timeout=INTERVIEW_TIMEOUT,
             report_reserve=0.0,
-            tool_max_calls=dict(self.chat_tool_max_calls),
+            tool_max_calls={**self.tool_max_calls, **self.chat_tool_max_calls},
         )
 
 
@@ -429,27 +403,17 @@ def load_limits(
     tools = tools if tools is not None else load_tool_settings(home)
     per_tool: dict[str, dict] = {"tool_max_calls": {}}
     level = str(merged.get("allowance") or DEFAULT_ALLOWANCE).strip().lower()
-    for name in PROVIDER_TOOLS:  # a free provider gets more calls than one that bills for each
+    scale = PAID_SCALE.get(RETIRED_ALLOWANCES.get(level, level), 1)
+    for name in PROVIDER_TOOLS:  # only a service that bills for each call is counted
         provider = tools.provider_for(name)
-        per_tool["tool_max_calls"][name] = PROVIDER_CALLS.get((name, provider), 30) * (
-            TOOL_SCALE.get(level, 1) if provider in FREE_PROVIDERS else 1
-        )
-    if level in CODE_CALLS and "code.run" not in (meta.get("tool_max_calls") or {}):
-        per_tool["tool_max_calls"]["code.run"] = CODE_CALLS[level]
-    for name, n in BROWSER_CALLS.items():
-        if name not in (meta.get("tool_max_calls") or {}):
-            per_tool["tool_max_calls"][name] = n
-    for name in WORKSPACE_TOOLS:
-        if level in WORKSPACE_CALLS and name not in (meta.get("tool_max_calls") or {}):
-            per_tool["tool_max_calls"][name] = WORKSPACE_CALLS[level]
-    steps = merged.get("max_steps")
-    if isinstance(steps, dict):
-        merged["max_steps"] = {k: upgraded_steps(k, v) for k, v in steps.items()}
-    from ombro.apitool import DEFAULT_CALLS, tool_names
+        if provider not in FREE_PROVIDERS and scale is not None:
+            per_tool["tool_max_calls"][name] = PROVIDER_CALLS.get((name, provider), 30) * scale
+    from ombro.apitool import tool_names
 
-    for api, cfg in tools.apis.items():  # each of a web API's tools gets its call limit
-        for name in tool_names(api, cfg):
-            per_tool["tool_max_calls"][name] = cfg.get("max_calls") or DEFAULT_CALLS
+    for api, cfg in tools.apis.items():  # a web API's tools are counted when it says it bills (max_calls)
+        if cfg.get("max_calls"):
+            for name in tool_names(api, cfg):
+                per_tool["tool_max_calls"][name] = cfg["max_calls"]
     for name, cfg in tools.tools.items():
         if "max_calls" in cfg:
             per_tool["tool_max_calls"][name] = cfg["max_calls"]

@@ -202,7 +202,14 @@
           "type": "string"
         },
         "calls": {
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "get_looks_up": {
           "type": "boolean"

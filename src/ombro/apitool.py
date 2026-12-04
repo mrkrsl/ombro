@@ -10,7 +10,7 @@ An API lives in tools.md under `apis:`:
       how_to: GET /episodes?q=…    # optional: its paths, from its docs
       class: external              # read-only, internal or external: what its changes are
       get_looks_up: true           # do its GET requests only look things up? (true when not said)
-      max_calls: 30
+      max_calls: 100               # only if it charges for each call: none when not said
 
 Every crew member is offered it. A role gets `api.<name>.get` (GET only: a lookup) and
 `api.<name>.request` (any method: a change of the API's class, so it follows the outward presets and
@@ -43,7 +43,6 @@ from ombro.home import Home
 from ombro.settings import SERVER_NAME, TOOL_CLASSES, SetupError
 from ombro.tools import Tool, ToolContext, ToolError, ToolInputError
 
-DEFAULT_CALLS = 30
 ABOUT_MAX = 600
 HOW_TO_MAX = 2_000
 REPLY_CHARS = 20_000

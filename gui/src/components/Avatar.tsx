@@ -147,13 +147,25 @@ const THINKING_WORDS = ["THINKING", "PONDERING", "MULLING IT OVER", "JOINING THE
 /** And for a job of the chat's running in the background. */
 const BACKGROUND_WORDS = ["WORKING", "ON IT", "IN THE BACKGROUND"];
 
-/** The words to scroll, with the chat's title among them. */
-function wordsFor(title: string, background: boolean): string[] {
+/** "♥ MARK ♥": the user's first name (from Settings › You) between two pixel hearts, scrolled among
+ * the avatar's words now and then. "" with no name set. */
+export function lovedOne(name: string): string {
+  const first = scrollable(name.trim().split(/\s+/)[0] ?? "");
+  return first ? `♥ ${first} ♥` : "";
+}
+
+function useLovedOne(): string {
+  return lovedOne(useStore((s) => s.prefs?.name || s.summary?.name || ""));
+}
+
+/** The words to scroll, with the chat's title among them, and the user's name between hearts. */
+function wordsFor(title: string, background: boolean, loved = ""): string[] {
   const words = scrollable(title);
   const texts: string[] = [];
   (background ? BACKGROUND_WORDS : THINKING_WORDS).forEach((w, i) => {
     if (words && i % 2 === 0) texts.push(words);
     texts.push(w);
+    if (loved && i === 1) texts.push(loved);
   });
   return texts;
 }
@@ -162,7 +174,7 @@ function wordsFor(title: string, background: boolean): string[] {
  * every third. `background`: the Lead isn't thinking, but a job from this chat is running. */
 export function ThinkingAvatar({ title, background = false }: { title: string; background?: boolean }) {
   const palette = usePalette(PALETTES);
-  const texts = wordsFor(title, background);
+  const texts = wordsFor(title, background, useLovedOne());
   return (
     <OmbroAvatar
       size={THINKING_SIZE}
@@ -182,6 +194,7 @@ export function ThinkingAvatar({ title, background = false }: { title: string; b
  * timings, so several in the list soon fall out of step. */
 export function JobAvatar({ title }: { title: string }) {
   const palette = usePalette(JOB_PALETTES);
+  const loved = useLovedOne();
   return (
     <OmbroAvatar
       className="job-avatar"
@@ -192,7 +205,7 @@ export function JobAvatar({ title }: { title: string }) {
       shadow={false}
       skew={false}
       palette={palette}
-      think={{ texts: wordsFor(title, true) }}
+      think={{ texts: wordsFor(title, true, loved) }}
       label="A job from this chat is running"
     />
   );
@@ -205,6 +218,7 @@ const HOME_WORDS = ["OMBRO", "READY WHEN YOU ARE", "GO!", "PUT A TEAM ON IT", "I
  * effects and its words, from a random point. */
 export function HomeAvatar() {
   const palette = usePalette(PALETTES);
+  const loved = useLovedOne();
   return (
     <OmbroAvatar
       className="home-avatar"
@@ -214,7 +228,7 @@ export function HomeAvatar() {
       face="happy"
       palette={palette}
       {...BARE}
-      think={{ faces: facesByMood("positive", "neutral", "thinking"), texts: HOME_WORDS }}
+      think={{ faces: facesByMood("positive", "neutral", "thinking"), texts: loved ? [...HOME_WORDS, loved] : HOME_WORDS }}
       label="Ombro"
     />
   );

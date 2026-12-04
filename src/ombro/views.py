@@ -422,7 +422,7 @@ def tool_list(home: Home, settings=None, signing: dict | None = None, fresh: boo
             {
                 "tool": name,
                 "provider": settings.provider_for(name) if name in PROVIDER_TOOLS else None,
-                "max_calls": cfg.get("max_calls") or (10 if name == "code.run" else None),
+                "max_calls": cfg.get("max_calls"),
                 "calls": limits.max_calls_for(name) if limits else None,
                 "search": _search_settings(home, settings) if name == "web.search" else None,
             }
@@ -464,7 +464,7 @@ def tool_list(home: Home, settings=None, signing: dict | None = None, fresh: boo
             "send_key": c.get("send_key") or "bearer",
             "key": c.get("key"),
             "key_set": bool(c.get("key") and keys.get_key(home, c["key"])),
-            "calls": c.get("max_calls") or apitool.DEFAULT_CALLS,
+            "calls": c.get("max_calls"),
         }
         for n, c in settings.apis.items()
     ]

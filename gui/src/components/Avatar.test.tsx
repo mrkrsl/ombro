@@ -48,3 +48,24 @@ describe("a chat title on the avatar", () => {
     expect(scrollable("Café competitors — Q3 (draft) & notes")).toBe("CAFE COMPETITORS - Q3 DRAFT NOTES");
   });
 });
+
+describe("the user's name between hearts", () => {
+  it("is the first name in capitals, between pixel hearts, and nothing without a name", async () => {
+    const { lovedOne } = await import("./Avatar");
+    expect(lovedOne("Mark Russell")).toBe("♥ MARK ♥");
+    expect(lovedOne("  zoë ")).toBe("♥ ZOE ♥");
+    expect(lovedOne("")).toBe("");
+  });
+
+  it("scrolls as hearts, not as the unknown-letter glyph", async () => {
+    const { scrollText } = await import("./ombro-avatar/effects");
+    const lit = (text: string) => {
+      const run = scrollText(text, 1);
+      const out = new Float32Array(64);
+      run.frame(out, 8); // eight columns in: the first glyph is in view
+      return Array.from(out).join("");
+    };
+    expect(lit("♥")).toBe(lit("❤️"));
+    expect(lit("♥")).not.toBe(lit("?"));
+  });
+});

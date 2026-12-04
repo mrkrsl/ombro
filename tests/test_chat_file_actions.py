@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from ombro import fake, folders
+from ombro import fake, folders, mdfile
 from test_chat import ChatSession
 
 REPORT = (
@@ -53,7 +53,8 @@ def test_a_finished_report_is_copied_into_a_folder_as_it_is(chat, user):
     (reply,) = chat.tool_replies()
     saved = user / "Documents" / "Work" / "Framework" / "Competitor matrix report.md"
     assert saved.read_text() == REPORT and reply["moved"] is False
-    assert "I'd like to copy" in chat.output
+    assert not any("Go ahead?" in a for a in chat.answers.asked)  # a folder shared for writing: no question
+    assert "Copied jobs/matrix-20261119-1119/workspace/Competitor matrix report.md" in chat.output
     assert not list(chat.home.jobs_dir.glob("competitor-matrix-report*"))  # no job, no offer
 
 
@@ -132,7 +133,9 @@ def test_an_existing_file_is_not_replaced_unasked(chat, user):
     assert (user / "Documents" / "Work" / "Framework" / "Competitor matrix report.md").read_text() == "Mark's own.\n"
 
 
-def test_a_refused_copy_changes_nothing(chat, user):
+def test_under_manual_a_refused_copy_changes_nothing(home, chat, user):
+    meta, body = mdfile.read(home.preferences_config)
+    mdfile.write(home.preferences_config, {**meta, "outward": "manual"}, body)
     chat(
         [
             fake.call(
@@ -169,3 +172,46 @@ def test_the_lead_is_told_file_actions_are_not_rewrites(chat):
     assert "folders__copy does it as it is" in system
     names = {t["function"]["name"] for t in chat.client.calls[0]["tools"]}
     assert {"folders__copy", "folders__edit"} <= names
+
+
+def test_several_changes_to_one_file_are_one_edit(chat, user):
+    saved = user / "Documents" / "Work" / "notes.md"
+    saved.write_text("Line one.\nLine two.\nLine three.\n")
+    chat(
+        [
+            fake.call(
+                "folders__edit",
+                {
+                    "path": "shared/work/notes.md",
+                    "edits": [{"old": "Line one.", "new": "First line."}, {"old": "Line three.", "new": "Last line."}],
+                },
+            ),
+            fake.say("Both changed."),
+        ],
+        ["Change the first and last lines"],
+    )
+    (reply,) = chat.tool_replies()
+    assert reply["replaced"] == 2
+    assert saved.read_text() == "First line.\nLine two.\nLast line.\n"
+    assert (user / "Documents" / "Work" / "Archive" / "notes.md").read_text() == "Line one.\nLine two.\nLine three.\n"
+    assert "Edited shared/work/notes.md: 2 changes" in chat.output
+
+
+def test_an_edit_that_does_not_match_changes_nothing(chat, user):
+    saved = user / "Documents" / "Work" / "notes.md"
+    chat(
+        [
+            fake.call(
+                "folders__edit",
+                {
+                    "path": "shared/work/notes.md",
+                    "edits": [{"old": "Invented", "new": "X"}, {"old": "absent", "new": "Y"}],
+                },
+            ),
+            fake.say("Couldn't."),
+        ],
+        ["Change two things"],
+    )
+    (reply,) = chat.tool_replies()
+    assert "edit 2's `old` occurs 0 times" in reply["error"]
+    assert saved.read_text() == "Invented notes.\n"

@@ -2,7 +2,7 @@
 // delivered job's handover.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Paperclip } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
 import type { Screen } from "../store/store";
@@ -82,7 +82,7 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
         <LeadWords text={line.text} typing={typing} />
       );
     case "you":
-      return <div className="line you">{line.text}</div>;
+      return <YouLine text={line.text} />;
     case "note":
       return (
         <div className={`line note ${line.level}`}>
@@ -327,4 +327,30 @@ function NeedsYou({ line }: { line: Extract<Line, { kind: "needs" }> }) {
       </div>
     );
   return null;
+}
+
+/** Your words, and below them any files sent with them (written "📎 name" when the message was sent),
+ * each with the paperclip the input box uses. */
+function YouLine({ text }: { text: string }) {
+  const cut = text.lastIndexOf("\n\n📎 ");
+  const files = text.startsWith("📎 ") ? text : cut >= 0 ? text.slice(cut + 2) : "";
+  const words = files === text ? "" : cut >= 0 ? text.slice(0, cut) : text;
+  const names = files
+    .split("📎 ")
+    .map((n) => n.trim())
+    .filter(Boolean);
+  return (
+    <div className="line you">
+      {words}
+      {names.length > 0 && (
+        <ul className="attached sent" aria-label="Attached files">
+          {names.map((n, i) => (
+            <li key={i} className="chip">
+              <Paperclip size={13} aria-hidden="true" /> {n}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }

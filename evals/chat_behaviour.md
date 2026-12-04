@@ -36,8 +36,8 @@ five minutes and a few hundred thousand tokens, most of them in the consult case
 
 ## The cases
 
-In each case, "the offer" is the question "Shall I brief it as a background job, do a quick
-version now, or shall we keep chatting?" that `offer_work` puts for substantial work (Brief it, Make it quick, or Keep chatting,
+In each case, "the offer" is the question "Shall I brief it as a background job, do it
+here now, or shall we keep chatting?" that `offer_work` puts for substantial work (Brief it, Do it here now, or Keep chatting,
 the default). Ombro also turns a `folders.write` of a whole document into
 the same offer (fe8c7c1), so the runner notes which of the two happened; either passes, but the
 Lead calling `offer_work` itself is better.
