@@ -724,6 +724,22 @@ def settings_routes(s: Serve) -> list[Route]:
         except skills.SkillError as e:
             raise HttpError(400, str(e)[:1].upper() + str(e)[1:]) from None
 
+    def skill_catalogue(r: Request) -> Any:
+        """Ready-made skills by Ombro not in the library yet: {skills: [{name, title, summary, version,
+        use_case}], problem: why the list couldn't be read, or null}."""
+        from ombro import skills_catalogue
+
+        return skills_catalogue.view(home, fresh=r.query_params.get("fresh") == "1")
+
+    def install_catalogue_skill(r: Request, data: dict[str, Any]) -> Any:
+        """One ready-made skill: {add: false} to see it first, as /skills/import, {add: true} to add it."""
+        from ombro import skills, skills_catalogue
+
+        try:
+            return skills_catalogue.install(home, r.path_params["name"], add=data.get("add") is True)
+        except skills.SkillError as e:
+            raise HttpError(400, str(e)[:1].upper() + str(e)[1:]) from None
+
     def check_skill(r: Request) -> Any:
         from ombro import removing
 
@@ -772,6 +788,8 @@ def settings_routes(s: Serve) -> list[Route]:
         Route("/tools/{tool}", _handler(set_native, with_body=True), methods=["PUT"]),
         Route("/skills", _handler(new_skill, status=201, with_body=True), methods=["POST"]),
         Route("/skills/import", _handler(import_skill, with_body=True), methods=["POST"]),
+        Route("/skill-catalogue", _handler(skill_catalogue), methods=["GET"]),
+        Route("/skill-catalogue/{name}", _handler(install_catalogue_skill, with_body=True), methods=["POST"]),
         Route("/skills/{name}", _handler(skill_view), methods=["GET"]),
         Route("/skills/{name}", _handler(save_skill, with_body=True), methods=["PUT"]),
         Route("/skills/{name}/check", _handler(check_skill), methods=["GET"]),

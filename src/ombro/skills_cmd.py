@@ -71,6 +71,8 @@ def cmd_skills(args) -> int:
             return _give(home, args)
         if action == "add":
             return _add(home, args)
+        if action == "available":
+            return _available(home, args)
     except skills.SkillError as e:
         raise cli.CliError(str(e)) from None
     raise cli.CliError(f"Unknown skills action {action!r}.")
@@ -201,12 +203,40 @@ def _add(home: Home, args) -> int:
             "give the skill's folder or its .zip or .skill, e.g. `ombro skills add ~/Downloads/kettle-survey`"
         )
     src = Path(args.name).expanduser()
+    if not src.exists() and skills.NAME.match(args.name):  # a ready-made skill, by name
+        from ombro import skills_catalogue
+
+        e, data = skills_catalogue.download(args.name)
+        folder, files, skipped = from_archive(data, e["zip"])
+        with uploaded(folder, files) as root:
+            imp = skills.inspect_import(home, root)
+            return _confirm_add(home, imp, args, skipped=skipped, label=skills_catalogue.label(e))
     if src.suffix.lower() in (".zip", ".skill") and src.is_file():  # unpacked to a folder of its own first
         folder, files, skipped = from_archive(src.read_bytes(), src.name)
         with uploaded(folder, files) as root:
             imp = skills.inspect_import(home, root)
             return _confirm_add(home, imp, args, skipped=skipped, label=str(src))
     return _confirm_add(home, skills.inspect_import(home, args.name), args)
+
+
+def _available(home: Home, args) -> int:
+    from ombro import skills_catalogue
+
+    view = skills_catalogue.view(home, fresh=True)
+    if args.json:
+        print(json.dumps(view, ensure_ascii=False, indent=2))
+        return 0
+    if view["problem"]:
+        raise skills.SkillError(view["problem"].rstrip("."))
+    if not view["skills"]:
+        print("You have every ready-made skill by Ombro.")
+        return 0
+    print("Ready-made skills by Ombro you haven't added:")
+    for e in view["skills"]:
+        print(f"  {e['name']}  {e['title']}")
+        print(f"    {e['summary']}")
+    print("\nAdd one with `ombro skills add <name>`.")
+    return 0
 
 
 def _confirm_add(home: Home, imp: skills.Import, args, skipped: list[str] = (), label: str | None = None) -> int:
