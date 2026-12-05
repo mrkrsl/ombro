@@ -841,6 +841,24 @@ a:visited {
   order: 1;
 }
 
+/* With room beside the column (the 780px column, its 32px padding, and Chat / Brief with 24px either
+   side), Chat / Brief moves out to the foot's left edge, level with the title above, and what you
+   type takes the column's whole width, up to send, which ends at the column's edge. The words start
+   where the Lead's do, past its avatar's gutter (--gutter, 38px). */
+@container (min-width: 1080px) {
+  .input-box > .modes {
+    position: absolute;
+    top: 1px;
+    left: calc(24px - (100cqw - 780px) / 2 - 32px);
+    margin: 0;
+  }
+
+  .foot .input-box > textarea,
+  .foot .input-box > input {
+    padding-left: 38px;
+  }
+}
+
 .input-box > .attach {
   order: 3;
 }
