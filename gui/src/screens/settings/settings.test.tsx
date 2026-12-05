@@ -75,7 +75,8 @@ let replies: Record<string, unknown> = {};
 function fakeApi(): Client {
   const answer = (method: string) => async (path: string, body?: unknown) => {
     calls.push([method, path, body]);
-    const r = replies[`${method} ${path}`] ?? replies[path];
+    const got = replies[`${method} ${path}`] ?? replies[path];
+    const r = typeof got === "function" ? got(body) : got; // a reply that depends on what was sent
     if (r instanceof Error) throw r;
     return (r ?? {}) as never;
   };
@@ -815,6 +816,58 @@ describe("Settings › Folders, Tools and Skills", () => {
     await userEvent.upload(input, new File([new Uint8Array([80, 75, 3, 4])], "kettle-survey.skill"));
     await waitFor(() => expect(sent("POST", "/skills/import")).toEqual({ archive: "UEsDBA==", path: "kettle-survey.skill", add: false }));
     expect(await screen.findByText("From kettle-survey.skill")).toBeInTheDocument();
+  });
+
+  const readyMade = { skills: [
+    { name: "job-search", title: "Job search", summary: "Finds roles that fit each morning.", version: "1.2",
+      use_case: "https://ombro.app/use-cases/job-search/" },
+    { name: "away-day", title: "Team away day", summary: "Finds and compares venues.", version: "1.1", use_case: null },
+  ], problem: null };
+
+  it("installs a ready-made skill in one click, and it leaves the list", async () => {
+    useStore.setState({ settingsPage: "skills" });
+    replies["/skill-catalogue"] = readyMade;
+    const view = { name: "job-search", replaces: false, flags: [], references: ["references/digest.md"], skipped: [], text: "x", diff: null };
+    replies["POST /skill-catalogue/job-search"] = (body: { add: boolean }) => {
+      if (!body.add) return view; // checked first: no flags, nothing replaced, so it is added at once
+      replies["/skill-catalogue"] = { ...readyMade, skills: readyMade.skills.slice(1) };
+      return { ...view, ...library, added: "job-search", kept: null, not_given: [] };
+    };
+    render(<Settings />);
+    expect(await screen.findByRole("heading", { name: "Ready-made skills by Ombro" })).toBeInTheDocument();
+    expect(screen.getByText("Finds roles that fit each morning.")).toBeInTheDocument();
+    const installs = screen.getAllByRole("button", { name: "Install" });
+    await userEvent.click(installs[0]);
+    expect(await screen.findByText("Added Job search")).toBeInTheDocument();
+    expect(calls.filter(([m, p]) => m === "POST" && p === "/skill-catalogue/job-search").map((c) => c[2]))
+      .toEqual([{ add: false }, { add: true }]);
+    await waitFor(() => expect(screen.queryByText("Finds roles that fit each morning.")).not.toBeInTheDocument());
+    expect(screen.getByText("Finds and compares venues.")).toBeInTheDocument();
+  });
+
+  it("shows a ready-made skill first when it would replace one you have", async () => {
+    useStore.setState({ settingsPage: "skills" });
+    replies["/skill-catalogue"] = readyMade;
+    replies["POST /skill-catalogue/away-day"] = { name: "away-day", replaces: true, flags: [], references: [], skipped: [],
+      text: "x", diff: "-old\n+new" };
+    render(<Settings />);
+    await screen.findByText("Finds and compares venues.");
+    await userEvent.click(screen.getAllByRole("button", { name: "Install" })[1]);
+    expect(await screen.findByText("Away day: a new version of the skill you have")).toBeInTheDocument();
+    expect(screen.getByText("From Ombro's ready-made skills, version 1.1")).toBeInTheDocument();
+    expect(calls.filter(([m, p]) => m === "POST" && p === "/skill-catalogue/away-day")).toHaveLength(1);
+    replies["POST /skill-catalogue/away-day"] = { ...library, name: "away-day", replaces: true, flags: [], references: [],
+      skipped: [], text: "x", diff: null, added: "away-day", kept: "/home/skills/Archive/away-day/1", not_given: [] };
+    await userEvent.click(screen.getByRole("button", { name: "Replace it" }));
+    await waitFor(() => expect(calls.filter(([m, p]) => m === "POST" && p === "/skill-catalogue/away-day").at(-1)?.[2])
+      .toEqual({ add: true }));
+  });
+
+  it("says quietly when the ready-made skills can't be read", async () => {
+    useStore.setState({ settingsPage: "skills" });
+    replies["/skill-catalogue"] = { skills: [], problem: "The skills library couldn't be reached (ConnectError)." };
+    render(<Settings />);
+    expect(await screen.findByText("The skills library couldn't be reached (ConnectError).")).toBeInTheDocument();
   });
 
   it("says when a folder can't be read", async () => {

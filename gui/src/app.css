@@ -2206,6 +2206,11 @@ input[type="checkbox"]:not([role="switch"]) {
   margin-bottom: 40px;
 }
 
+/* Settings › Skills: ready-made skills by Ombro, under the add buttons. */
+.settings-section.ready-made {
+  margin-top: 72px;
+}
+
 .settings-section h2,
 .add-tool h2,
 .composio-account h2,
