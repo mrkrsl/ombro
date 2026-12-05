@@ -2,12 +2,15 @@
 // the skill's description and instructions; Delete moves it aside, never erasing it. Paste, Add
 // from a file (a SKILL.md, or a .zip or .skill) and Add from a folder send the skill to serve,
 // which checks it and, once you say yes, copies it as `ombro skills add` does. Proposals the crews
-// make wait under Approvals.
+// make wait under Approvals. Ready-made skills by Ombro, the ones published at
+// github.com/mrkrsl/ombro-skills, are listed under the buttons until added: Install fetches the
+// latest version through serve and adds it in one click, or shows it first if it has signs of
+// injected text or would replace a skill of the same name.
 
 import { useRef, useState } from "react";
 import type { Crews } from "../../api/types";
 import { MarkdownFile } from "../../components/Markdown";
-import { readSkillFolder, type SkillFolder } from "../../platform";
+import { openLink, readSkillFolder, type SkillFolder } from "../../platform";
 import { useStore } from "../../store/store";
 import { Field, Item, Problem, RemovePanel, tidy, useAction, useRemoval, useView, type Check } from "./common";
 
@@ -19,8 +22,11 @@ export type ImportView = {
   diff: string | null;
 };
 type Imported = ImportView & Library & { added: string; kept: string | null; not_given: string[] };
-/** What is sent to /skills/import, less `add`, and where it came from, in words. */
-type Source = { body: Record<string, unknown>; from: string };
+/** What is sent to `url` (/skills/import unless given), less `add`, and where it came from, in words. */
+type Source = { body: Record<string, unknown>; from: string; url?: string };
+export type ReadyMade = { name: string; title: string; summary: string; version: string; use_case: string | null };
+export type Catalogue = { skills: ReadyMade[]; problem: string | null };
+const READY_MADE = "Ombro's ready-made skills";
 
 const fromFolder = (f: SkillFolder): Source => ({
   body: { folder: f.folder, path: f.path, files: f.files, skipped: f.skipped },
@@ -118,15 +124,16 @@ function memberNames(who: string[], crews: Crews | null): string {
     .join(", ");
 }
 
-function ImportPanel({ source, view, crews, onDone, onCancel }: {
+function ImportPanel({ source, view, crews, added: already, onDone, onCancel }: {
   source: Source;
   view: ImportView;
   crews: Crews | null;
+  added?: Imported;
   onDone: (l: Library) => void;
   onCancel: () => void;
 }) {
   const { run, problem, busy } = useAction();
-  const [added, setAdded] = useState<Imported | null>(null);
+  const [added, setAdded] = useState<Imported | null>(already ?? null);
   const [given, setGiven] = useState(false);
   if (added) {
     const missing = added.not_given;
@@ -196,7 +203,7 @@ function ImportPanel({ source, view, crews, onDone, onCancel }: {
           disabled={busy}
           onClick={async () => {
             const x = await run((api) =>
-              api.post<Imported>("/skills/import", { ...source.body, add: true }),
+              api.post<Imported>(source.url ?? "/skills/import", { ...source.body, add: true }),
             );
             if (x) {
               setAdded(x);
@@ -215,8 +222,55 @@ function ImportPanel({ source, view, crews, onDone, onCancel }: {
   );
 }
 
+/** Ready-made skills by Ombro not in the library yet, each with Install. */
+function ReadyMadeList({ catalogue, busy, installing, onInstall }: {
+  catalogue: Catalogue | null;
+  busy: boolean;
+  installing: string | null;
+  onInstall: (s: ReadyMade) => void;
+}) {
+  const list = catalogue?.skills ?? [];
+  if (!catalogue || (!catalogue.problem && list.length === 0)) return null;
+  return (
+    <section className="settings-section ready-made">
+      <h2>Ready-made skills by Ombro</h2>
+      <p className="muted">One for each use case on ombro.app. Install one and it joins your skills above.</p>
+      {catalogue.problem ? (
+        <p className="muted small">{catalogue.problem}</p>
+      ) : (
+        <div className="rows">
+          {list.map((s) => (
+            <div className="row-block" key={s.name}>
+              <Item
+                name={s.title}
+                details={[
+                  s.summary,
+                  s.use_case && (
+                    <button className="text-button" onClick={() => void openLink(s.use_case!)}>
+                      About
+                    </button>
+                  ),
+                ]}
+                actions={
+                  <button className="text-button strong" disabled={busy} onClick={() => onInstall(s)}>
+                    {installing === s.name ? "Installing…" : "Install"}
+                  </button>
+                }
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Skills() {
   const lib = useView<Library>("/skills");
+  const catalogue = useView<Catalogue>("/skill-catalogue");
+  const installs = useAction();
+  const [installing, setInstalling] = useState<string | null>(null);
+  const [installed, setInstalled] = useState<Imported | null>(null);
   const crews = useView<Crews>("/crews");
   const { run } = useAction();
   const removal = useRemoval();
@@ -234,6 +288,30 @@ export function Skills() {
       view: await api.post<ImportView>("/skills/import", { ...source.body, add: false }),
     }));
     if (got) { setImporting(got); setPasting(null); }
+  };
+  /** Install a ready-made skill: added at once unless it would replace one or has signs of injected
+   * text, when it is shown first like any other import. */
+  const install = async (s: ReadyMade) => {
+    setEditing(null);
+    setAdding(false);
+    setPasting(null);
+    setInstalling(s.name);
+    const url = `/skill-catalogue/${s.name}`;
+    const source: Source = { body: {}, from: `${READY_MADE}, version ${s.version}`, url };
+    const got = await installs.run(async (api) => {
+      const view = await api.post<ImportView>(url, { add: false });
+      if (view.flags.length || view.replaces) return { view, added: null };
+      return { view, added: await api.post<Imported>(url, { add: true }) };
+    });
+    setInstalling(null);
+    if (!got) return;
+    if (got.added) {
+      const x = got.added;
+      lib.set({ skills: x.skills, all_skills: x.all_skills, waiting: x.waiting });
+      setInstalled(x);
+      void catalogue.reload();
+    }
+    setImporting({ source, view: got.view });
   };
   const l = lib.data;
   return (
@@ -284,7 +362,11 @@ export function Skills() {
                   what={tidy(s.name)}
                   onConfirm={async () => {
                     const x = await run((api) => api.del<Library>(`/skills/${s.name}`));
-                    if (x) lib.set(x);
+                    if (x) {
+                      lib.set(x);
+                      void catalogue.reload(); // a ready-made skill comes back to the list
+                      if (importing?.view.name === s.name) { setImporting(null); setInstalled(null); }
+                    }
                     return !!x;
                   }}
                 />
@@ -297,11 +379,16 @@ export function Skills() {
         <SkillForm current={null} onCancel={() => setAdding(false)} onDone={(x) => { lib.set(x); setAdding(false); }} />
       ) : importing ? (
         <ImportPanel
+          key={`${importing.source.url ?? importing.source.from}:${importing.view.name}`}
           source={importing.source}
           view={importing.view}
           crews={crews.data}
-          onDone={(x) => lib.set({ skills: x.skills, all_skills: x.all_skills, waiting: x.waiting })}
-          onCancel={() => setImporting(null)}
+          added={installed ?? undefined}
+          onDone={(x) => {
+            lib.set({ skills: x.skills, all_skills: x.all_skills, waiting: x.waiting });
+            if (importing.source.url) void catalogue.reload();
+          }}
+          onCancel={() => { setImporting(null); setInstalled(null); }}
         />
       ) : pasting !== null ? (
         <div className="inline-form">
@@ -369,6 +456,8 @@ export function Skills() {
           <Problem text={picking.problem} />
         </>
       )}
+      <Problem text={installs.problem} />
+      <ReadyMadeList catalogue={catalogue.data} busy={installs.busy} installing={installing} onInstall={(s) => void install(s)} />
     </>
   );
 }
