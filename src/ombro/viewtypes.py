@@ -205,7 +205,9 @@ class ScheduleRow(TypedDict):
     cron: str
     spec: str
     crews: list[str]
-    when: str  # in words where simple: "Runs weekdays at 6am"
+    when: str  # in words where simple: "Runs weekdays at 6am", "Runs once, at 2pm on Sat 5 Dec"
+    until: str | None  # the last day it runs (2026-12-12), local time; None runs on
+    ended: bool  # has an end date and no slot left before it
     spec_title: str
     next: str | None
     last_job: LastJob | None

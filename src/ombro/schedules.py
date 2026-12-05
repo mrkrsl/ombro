@@ -23,6 +23,9 @@ Rules:
 - A slot that is due but cannot start (a missing spec, invalid limits, no
   model) becomes a failed job with a report and an index entry.
 - Scheduled jobs never interview, and must have a token cap.
+- A schedule with `until` (a local date) starts no slot after that day. Once
+  its last slot has passed it has ended: it stays in the list, unchanged, until
+  it is removed. A one-off is a cron for one date with `until` on that date.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ import copy
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone, tzinfo
+from datetime import date, datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
@@ -49,7 +52,7 @@ from ombro.settings import (
     resolve_allowance,
 )
 
-FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace")
+FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace", "until")
 LOOKBACK_SECONDS = 7 * 24 * 3600
 LOG_MAX_BYTES = 1_000_000
 MIN_GRACE, MAX_GRACE = 60.0, 24 * 3600.0
@@ -69,6 +72,9 @@ this file freely; the next tick reads it, and nothing needs reinstalling.
 - grace: optional, how late a tick may still start a slot (default
   schedule_grace in limits.md). Later than that, the slot is skipped and
   noted in index.md.
+- until: optional, a date (2026-12-12) in local time. No slot after that day
+  starts. For a one-off, give the cron for that date and the same day here,
+  e.g. cron "0 14 5 12 *" and until 2026-12-05.
 """
 
 STATE_BODY = """\
@@ -87,6 +93,7 @@ class Schedule:
     enabled: bool = False
     limits: dict[str, Any] = field(default_factory=dict)
     grace: float | None = None
+    until: date | None = None  # the last day a slot may start, local time
     error: str | None = None
     mtime: float = 0.0
     crews: list[str] = field(default_factory=list)  # from its spec: where missed slots are noted
@@ -100,6 +107,31 @@ class Schedule:
 
     def grace_for(self, limits: Limits) -> float:
         return self.grace if self.grace is not None else limits.schedule_grace
+
+    def next_slots(self, after: datetime, n: int = 1) -> list[datetime]:
+        return cronmod.next_slots(self.cron, after, n, until=self.until) if self.cron else []
+
+    def ended(self, now: datetime | None = None) -> bool:
+        """Has an end date, and no slot left before it."""
+        return self.until is not None and self.cron is not None and not self.next_slots(now or datetime.now())
+
+    @property
+    def when(self) -> str:
+        return cronmod.describe(self.cron, self.until) if self.cron else self.cron_text
+
+
+def parse_until(value: Any) -> date | None:
+    """An end date: a date, or text in the form 2026-12-12; None or "" for none. Raises SetupError."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        raise SetupError(f"until must be a date like 2026-12-12, not {value!r}") from None
 
 
 def spec_ref_path(home: Home, ref: Any) -> Path:
@@ -165,6 +197,10 @@ def load_schedule(home: Home, path: Path) -> Schedule:
             s.grace = g
         except SetupError as e:
             problems.append(f"grace: {e}")
+    try:
+        s.until = parse_until(meta.get("until"))
+    except SetupError as e:
+        problems.append(str(e))
     if problems:
         s.error = "; ".join(problems)
     return s
@@ -451,7 +487,9 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
         slots = [
             (name, fire)
             for name, fire in (
-                (cronmod.slot_name(w), fire) for w, fire in cronmod.slots_between(s.cron, start, now, tz)
+                (cronmod.slot_name(w), fire)
+                for w, fire in cronmod.slots_between(s.cron, start, now, tz)
+                if s.until is None or w.date() <= s.until
             )
             if fire >= s.mtime and (last is None or fire > last or f"{s.name}@{name}" in state.pending)
         ]
@@ -607,8 +645,11 @@ def write_schedule(
     enabled: bool,
     limits: dict | None = None,
     grace: str | None = None,
+    until: date | None = None,
 ) -> Path:
     meta: dict[str, Any] = {"name": name, "cron": cron_text, "spec": f"specs/{spec_name}.md", "enabled": enabled}
+    if until is not None:
+        meta["until"] = until.isoformat()
     if limits:
         meta["limits"] = limits
     if grace:
@@ -626,9 +667,11 @@ def add_schedule(
     enabled: bool = True,
     limits: dict | None = None,
     grace: str | None = None,
+    until: Any = None,
 ) -> Path:
     """A new schedule, checked, for the Scheduled page, `ombro schedule add` and the chat's offer:
-    a new name, a saved spec, and a cron expression. Raises SetupError with the reason."""
+    a new name, a saved spec, a cron expression and, optionally, the last day it runs. Raises
+    SetupError with the reason."""
     from ombro.roles import NAME
 
     name, spec = str(name or "").strip(), str(spec or "").strip().removeprefix("specs/").removesuffix(".md")
@@ -642,14 +685,32 @@ def add_schedule(
         cron = cronmod.parse(cron_text)
     except cronmod.CronError as e:
         raise SetupError(f"cron: {e}") from None
-    return write_schedule(home, name, cron.text, spec, enabled, limits, grace)
+    end = check_until(cron, until)
+    return write_schedule(home, name, cron.text, spec, enabled, limits, grace, end)
 
 
-def set_timing(path: Path, cron_text: str) -> None:
-    """Change when a schedule runs, in place, keeping the rest of its file.
-    The expression is checked first: a bad one changes nothing."""
-    cronmod.parse(cron_text)
+def check_until(cron: cronmod.Cron, until: Any, now: datetime | None = None) -> date | None:
+    """An end date for a new or changed schedule, which must leave it a slot to run. Raises SetupError."""
+    end = parse_until(until)
+    if end is not None and not cronmod.next_slots(cron, now or datetime.now(), 1, until=end):
+        raise SetupError(f"it would never run: no time it is due falls between now and {end.isoformat()}")
+    return end
+
+
+_KEEP = object()
+
+
+def set_timing(path: Path, cron_text: str, until: Any = _KEEP) -> None:
+    """Change when a schedule runs, in place, keeping the rest of its file. `until` sets or (with
+    None) clears its end date; left out, the end date is kept. Checked first: a bad one changes
+    nothing. Raises cronmod.CronError or SetupError."""
+    cron = cronmod.parse(cron_text)
     meta, body = mdfile.read(path)
+    if until is not _KEEP:
+        end = check_until(cron, until)
+        meta.pop("until", None)
+        if end is not None:
+            meta["until"] = end.isoformat()
     meta["cron"] = " ".join(cron_text.split())
     mdfile.write(path, meta, body)
 

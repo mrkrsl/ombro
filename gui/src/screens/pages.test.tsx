@@ -9,7 +9,7 @@ import { useStore } from "../store/store";
 import { Approvals } from "./Approvals";
 import { BriefPage } from "./BriefPage";
 import { Jobs, statusText } from "./Jobs";
-import { cronFor } from "./Scheduled";
+import { cronFor, timingFor } from "./Scheduled";
 
 describe("the pages", () => {
   it("turns a choice of when into cron", () => {
@@ -18,6 +18,13 @@ describe("the pages", () => {
     expect(cronFor("daily", "07:05", 0, "")).toBe("5 7 * * *");
     expect(cronFor("monthly", "09:00", 31, "")).toBe("0 9 28 * *");
     expect(cronFor("cron", "", 0, " */15 * * * * ")).toBe("*/15 * * * *");
+    expect(cronFor("once", "14:00", 0, "", "2026-12-05")).toBe("0 14 5 12 *");
+  });
+
+  it("ends a one-off on its own date, and a repeat on the day given", () => {
+    expect(timingFor("once", "09:00", 0, "", "2026-12-08", "2026-12-31")).toEqual({ cron: "0 9 8 12 *", until: "2026-12-08" });
+    expect(timingFor("daily", "10:00", 0, "", "2026-12-05", "2026-12-12")).toEqual({ cron: "0 10 * * *", until: "2026-12-12" });
+    expect(timingFor("weekdays", "10:00", 0, "", "2026-12-05", "")).toEqual({ cron: "0 10 * * 1-5", until: null });
   });
 
   it("splits a report from Ombro's record", () => {

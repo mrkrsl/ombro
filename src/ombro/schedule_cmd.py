@@ -145,8 +145,8 @@ def _install(home: Home, inst: scheduler.Installer) -> int:
 def _row(home: Home, s: schedules.Schedule, recent: list[tuple[Path, dict]], now: datetime) -> list[str]:
     nxt = "-"
     if s.cron and s.enabled:
-        n = cronmod.next_slots(s.cron, now, 1)
-        nxt = n[0].strftime("%a %d %b %H:%M") if n else "never"
+        n = s.next_slots(now)
+        nxt = n[0].strftime("%a %d %b %H:%M") if n else ("ended" if s.until else "never")
     last = "-"
     if recent:
         rd, m = recent[-1]
@@ -190,6 +190,8 @@ def cmd_show(home: Home, s: schedules.Schedule) -> int:
     print(f"Crews     {', '.join(s.crews) or '-'} (from its spec)")
     print(f"Enabled   {'yes' if s.enabled else 'no'}")
     print(f"Cron      {s.cron_text or '?'} (local time)")
+    if s.until:
+        print(f"Until     {s.until.isoformat()}{' (ended)' if s.ended() else ''}")
     print(f"Spec      {s.spec}")
     if s.error:
         print(f"Problem   {s.error}")
@@ -204,8 +206,9 @@ def cmd_show(home: Home, s: schedules.Schedule) -> int:
         except (SetupError, OSError, mdfile.FrontMatterError) as e:
             print(f"Problem   its jobs would fail to start: {e}")
     if s.cron:
-        print("\nNext due:")
-        for w in cronmod.describe_next(s.cron, datetime.now(), 5):
+        nxt = cronmod.describe_next(s.cron, datetime.now(), 5, until=s.until)
+        print("\nNext due:" if nxt else "\nNothing more is due.")
+        for w in nxt:
             print(f"  {w}")
     recent = schedules.scheduled_jobs(home).get(s.name, [])
     print("\nRecent jobs:" if recent else "\nNo jobs yet.")
@@ -263,6 +266,10 @@ def cmd_add(home: Home, args) -> int:
         cron = cronmod.parse(cron_text)
     except cronmod.CronError as e:
         raise cli.CliError(f"cron: {e}") from None
+    try:
+        until = schedules.check_until(cron, getattr(args, "until", None))
+    except SetupError as e:
+        raise cli.CliError(f"until: {e}") from None
     limits: dict = {}
     if args.allowance:
         limits["allowance"] = args.allowance
@@ -278,6 +285,7 @@ def cmd_add(home: Home, args) -> int:
         spec=f"specs/{spec}.md",
         enabled=not args.disabled,
         limits=limits,
+        until=until,
     )
     if args.grace:
         try:
@@ -293,7 +301,9 @@ def cmd_add(home: Home, args) -> int:
     print(f"  spec      {s.spec}: {jobs.first_line(p.spec_body, 70)}")
     print(f"  crews     {', '.join(jobs.spec_crews(home, p.spec_meta))} (from the spec)")
     print(f"  cron      {cron.text} (local time)")
-    print(f"  next      {'; '.join(cronmod.describe_next(cron, datetime.now(), 3))}")
+    if until:
+        print(f"  when      {s.when}")
+    print(f"  next      {'; '.join(cronmod.describe_next(cron, datetime.now(), 3, until=until))}")
     print(f"  limits    {_limits_line(p.limits)}")
     above = _above(home, p.limits)
     if above:
@@ -303,7 +313,7 @@ def cmd_add(home: Home, args) -> int:
     if not cli._confirm("Save this schedule?"):
         print("Nothing saved.")
         return 1
-    schedules.write_schedule(home, name, cron.text, spec, s.enabled, limits or None, args.grace)
+    schedules.write_schedule(home, name, cron.text, spec, s.enabled, limits or None, args.grace, until)
     print(f"Saved {path}. Edit it at any time; the next tick reads it.")
     if s.enabled:
         _offer_install(home)
@@ -371,8 +381,12 @@ def cmd_schedule(args) -> int:
         if s.error:
             print(f"It has a problem, so it will not start jobs until it is fixed: {s.error}")
         elif on and s.cron:
-            nxt = cronmod.describe_next(s.cron, datetime.now(), 1)
-            print(f"It takes effect from its next slot: {nxt[0] if nxt else 'never'}.")
+            nxt = cronmod.describe_next(s.cron, datetime.now(), 1, until=s.until)
+            print(
+                f"It takes effect from its next slot: {nxt[0]}."
+                if nxt
+                else "Nothing more is due: its end date has passed."
+            )
             _offer_install(home)
         return 0
     if action == "remove":

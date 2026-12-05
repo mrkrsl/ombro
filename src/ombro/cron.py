@@ -14,12 +14,16 @@ Slots are named by their local wall-clock minute. Clock changes:
   starts a slot once, because it looks up the slot by its wall-clock name.
 - When clocks go forward, slots in the skipped hour happen once, at the
   first minute after the change.
+
+A schedule may also have an end date (`until`, a local date, inclusive): no
+slot after that day runs. A one-off is a cron for one date and time with
+`until` on that same date, e.g. `0 14 5 12 *` until 2026-12-05.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 
 MONTHS = {
     m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)
@@ -169,12 +173,16 @@ def slots_between(cron: Cron, start: float, end: float, tz: tzinfo | None = None
     return out
 
 
-def next_slots(cron: Cron, after: datetime, n: int, horizon_days: int = 366 * 5) -> list[datetime]:
-    """The next n wall-clock slots strictly after `after` (naive local). For display."""
+def next_slots(
+    cron: Cron, after: datetime, n: int, horizon_days: int = 366 * 5, until: date | None = None
+) -> list[datetime]:
+    """The next n wall-clock slots strictly after `after` (naive local), none after `until`. For display."""
     out: list[datetime] = []
     day = after.replace(hour=0, minute=0, second=0, microsecond=0)
     hours, minutes = sorted(cron.hours), sorted(cron.minutes)
     for _ in range(horizon_days):
+        if until is not None and day.date() > until:
+            break
         if cron.day_matches(day):
             for h in hours:
                 for m in minutes:
@@ -200,9 +208,36 @@ def _clock(hour: int, minute: int) -> str:
     return f"{h}{':%02d' % minute if minute else ''}{'am' if hour < 12 else 'pm'}"
 
 
-def describe(cron: Cron) -> str:
+def is_once(cron: Cron, until: date | None) -> bool:
+    """A one-off: one date and time a year, ending on that date."""
+    return (
+        until is not None
+        and len(cron.minutes) == 1
+        and len(cron.hours) == 1
+        and len(cron.months) == 1
+        and len(cron.days) == 1
+        and cron.weekday_star
+        and (until.month, until.day) == (next(iter(cron.months)), next(iter(cron.days)))
+    )
+
+
+def day_words(d: date, today: date | None = None) -> str:
+    """Sat 5 Dec, with the year when it isn't this year: Mon 4 Jan 2027."""
+    today = today or date.today()
+    return f"{d.strftime('%a')} {d.day} {d.strftime('%b')}" + (f" {d.year}" if d.year != today.year else "")
+
+
+def describe(cron: Cron, until: date | None = None) -> str:
     """When a schedule runs, in words where it is simple ("Runs weekdays at 6am"); otherwise its
-    cron expression. Only a single time a day is put in words."""
+    cron expression. Only a single time a day is put in words. With an end date: "Runs once, at
+    2pm on Sat 5 Dec", or the repeat with ", until Sat 12 Dec" after it."""
+    if is_once(cron, until):
+        return f"Runs once, at {_clock(next(iter(cron.hours)), next(iter(cron.minutes)))} on {day_words(until)}"
+    text = _describe(cron)
+    return f"{text}, until {day_words(until)}" if until is not None else text
+
+
+def _describe(cron: Cron) -> str:
     full_month = cron.months == frozenset(range(1, 13))
     if len(cron.minutes) != 1 or len(cron.hours) != 1:
         return f"Runs at {cron.text}"
@@ -230,8 +265,8 @@ def describe(cron: Cron) -> str:
     return f"Runs at {cron.text}"
 
 
-def describe_next(cron: Cron, now: datetime, n: int = 3) -> list[str]:
-    return [w.strftime("%a %d %b %Y %H:%M") for w in next_slots(cron, now, n)]
+def describe_next(cron: Cron, now: datetime, n: int = 3, until: date | None = None) -> list[str]:
+    return [w.strftime("%a %d %b %Y %H:%M") for w in next_slots(cron, now, n, until=until)]
 
 
 def zone_name() -> str:
@@ -272,11 +307,13 @@ def local_zone(now: datetime | None = None) -> str:
     return f"{abbr} ({offset})" if abbr else offset
 
 
-def in_words(cron: Cron) -> str:
+def in_words(cron: Cron, until: date | None = None) -> str:
     """When a schedule runs, as words that follow "runs": "every weekday at 9am", "every Monday at
-    7:30am", "on the 1st of each month at noon". "" when it isn't one time a day (the caller then uses
-    its own words)."""
-    text = describe(cron)
+    7:30am", "on the 1st of each month at noon", "once, at 2pm on Sat 5 Dec", "every day at 10am
+    until Sat 12 Dec". "" when it isn't one time a day (the caller then uses its own words)."""
+    if is_once(cron, until):
+        return describe(cron, until).removeprefix("Runs ")
+    text = _describe(cron)
     if text == f"Runs at {cron.text}":
         return ""
     words = text.removeprefix("Runs ")
@@ -290,11 +327,12 @@ def in_words(cron: Cron) -> str:
             break
     for d in DAY_NAMES:  # "every Monday, Wednesdays and Fridays" -> "every Monday, Wednesday and Friday"
         words = words.replace(d, d[:-1]) if words.startswith("every ") else words
-    return words
+    return f"{words} until {day_words(until)}" if until is not None else words
 
 
-def next_in_words(cron: Cron, now: datetime, n: int = 3) -> list[str]:
+def next_in_words(cron: Cron, now: datetime, n: int = 3, until: date | None = None) -> list[str]:
     """The next runs, as "Thu 19 Nov at 9am"."""
     return [
-        f"{w.strftime('%a')} {w.day} {w.strftime('%b')} at {_clock(w.hour, w.minute)}" for w in next_slots(cron, now, n)
+        f"{w.strftime('%a')} {w.day} {w.strftime('%b')} at {_clock(w.hour, w.minute)}"
+        for w in next_slots(cron, now, n, until=until)
     ]

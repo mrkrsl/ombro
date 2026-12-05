@@ -12,8 +12,8 @@ the General Assistant, and its answer comes back while you talk), four crews wit
 used), built-in tools with providers, a web API,
 two MCP servers (one local, one remote), two keys (dummy values), a shared folder,
 saved specs, a skill folder to add (next to the home, in <path>-skill), three chats, four finished jobs
-(one that made a file and proposes a skill, one with two actions waiting for approval, one that failed), two
-schedules, and two saved specs that don't finish (token-limit-demo and timeout-demo), to try the restart and
+(one that made a file and proposes a skill, one with two actions waiting for approval, one that failed), four
+schedules (one a one-off that has ended, one every morning for the next week), and two saved specs that don't finish (token-limit-demo and timeout-demo), to try the restart and
 resume offers.
 
 The model is Ombro's fake one: it answers chat with canned replies and never
@@ -593,6 +593,12 @@ def build(root: Path) -> None:
     print("schedules")
     schedules.write_schedule(home, "news-briefing", "0 6 1 1 *", "reservoir-news", True)  # 1 January only
     schedules.write_schedule(home, "monthly-figures", "0 18 * * 4", "monthly-figures", False)
+    from datetime import date, timedelta
+
+    schedules.write_schedule(home, "launch-check", "0 14 30 11 *", "reservoir-news", True, until=date(2026, 11, 30))
+    schedules.write_schedule(
+        home, "week-of-news", "0 10 * * *", "reservoir-news", True, until=date.today() + timedelta(days=7)
+    )
 
     replies = [fake.say(CHAT_REPLIES[i % len(CHAT_REPLIES)]) for i in range(300)]
     (home.root / "script.json").write_text(json.dumps(unfinished_demo() + consult_demo() + replies))

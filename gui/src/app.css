@@ -1726,6 +1726,17 @@ body.resizing * {
   border-top: 1px solid var(--list-rule);
 }
 
+.row-block.ended .item-name,
+.row-block.ended .item-detail {
+  opacity: 0.6;
+}
+
+.until-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .row-actions {
   display: flex;
   align-items: center;

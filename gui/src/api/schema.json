@@ -3535,6 +3535,9 @@
         "enabled": {
           "type": "boolean"
         },
+        "ended": {
+          "type": "boolean"
+        },
         "last_job": {
           "anyOf": [
             {
@@ -3577,6 +3580,16 @@
         "spec_title": {
           "type": "string"
         },
+        "until": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "when": {
           "type": "string"
         }
@@ -3588,6 +3601,8 @@
         "spec",
         "crews",
         "when",
+        "until",
+        "ended",
         "spec_title",
         "next",
         "last_job",
