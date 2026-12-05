@@ -726,6 +726,7 @@ export interface ScheduleRow {
   crews: string[];
   cron: string;
   enabled: boolean;
+  ended: boolean;
   last_job: LastJob | null;
   name: string;
   next: string | null;
@@ -733,6 +734,7 @@ export interface ScheduleRow {
   problem: string | null;
   spec: string;
   spec_title: string;
+  until: string | null;
   when: string;
 }
 /**

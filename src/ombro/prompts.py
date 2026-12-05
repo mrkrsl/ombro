@@ -1230,6 +1230,10 @@ returns) can change them.
   words and sets it up when they say yes. Never show the user cron. Never send them to
   the Scheduled page or the command line to do it themselves. Work with no
   saved spec is briefed first (offer_work or offer_brief), then scheduled.
+  A schedule can also run once, or repeat for a while, with `until` (the
+  last day it runs). Once at 2pm on 5 December: cron '0 14 5 12 *' and until
+  that date. Every morning at 10 for the next week: cron '0 10 * * *' and
+  until the last of those days. Work out dates from today's date.
 - New crew members: when the user wants a new member (role) in a crew, or to
   start a role interview again, call offer_role. The interview runs here and
   starts from what was said, so never ask them to repeat it, and never say
@@ -1585,6 +1589,12 @@ CHAT_TOOLS = [
                 "type": "string",
                 "description": "The same times in plain words, as the user would say "
                 "them, e.g. 'every morning at 8.30'.",
+            },
+            "until": {
+                "type": "string",
+                "description": "Optional: the last day it runs, as YYYY-MM-DD in local time; nothing "
+                "after that day starts. For a one-off, a cron for that one date and time, and that date "
+                "here. Leave it out for a schedule that runs on.",
             },
             "name": {
                 "type": "string",

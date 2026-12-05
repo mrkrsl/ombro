@@ -2650,6 +2650,10 @@ class Chat:
             cron = cronmod.parse(str(args.get("cron") or ""))
         except cronmod.CronError as e:
             return {"error": f"cron: {e}"}
+        try:
+            until = schedules.check_until(cron, args.get("until"))
+        except SetupError as e:
+            return {"error": f"until: {e}"}
         existing = self.home.schedules_dir / f"{name}.md"
         if existing.exists():
             try:
@@ -2665,7 +2669,13 @@ class Chat:
             schedules.prepare(
                 self.home,
                 schedules.Schedule(
-                    name=name, path=existing, cron_text=cron.text, cron=cron, spec=f"specs/{spec}.md", enabled=True
+                    name=name,
+                    path=existing,
+                    cron_text=cron.text,
+                    cron=cron,
+                    spec=f"specs/{spec}.md",
+                    enabled=True,
+                    until=until,
                 ),
             )
         except (SetupError, mdfile.FrontMatterError) as e:
@@ -2673,12 +2683,12 @@ class Chat:
         # Ombro's own words for the times when it has them (so they can't differ from the cron); the
         # Lead's for anything more involved. No cron and no zone: schedules run in the machine's own time.
         when = (
-            cronmod.in_words(cron)
+            cronmod.in_words(cron, until)
             or " ".join(str(args.get("when") or "").split()).rstrip(".")
-            or cronmod.describe(cron)
+            or cronmod.describe(cron, until)
         )
         zone = cronmod.local_zone()
-        nxt = cronmod.next_in_words(cron, datetime.now(), 3)
+        nxt = [] if cronmod.is_once(cron, until) else cronmod.next_in_words(cron, datetime.now(), 3, until=until)
         self._lead_says(
             f"I can schedule '{spec}' to run {when}. The next runs would be {', '.join(nxt[:-1])} and {nxt[-1]}."
             if len(nxt) > 1
@@ -2692,10 +2702,11 @@ class Chat:
                 "it again unless they ask."
             }
         try:
-            schedules.add_schedule(self.home, name, spec, cron.text, True)
+            schedules.add_schedule(self.home, name, spec, cron.text, True, until=until)
         except SetupError as e:
             return {"error": str(e)}
-        self.transcript.note(f"Scheduled: {name} starts spec {spec!r} at cron `{cron.text}` ({zone}).")
+        ends = f", until {until.isoformat()}" if until else ""
+        self.transcript.note(f"Scheduled: {name} starts spec {spec!r} at cron `{cron.text}`{ends} ({zone}).")
         try:
             state = scheduler.schedule_turned_on(self.home)
         except OSError as e:
@@ -2709,6 +2720,7 @@ class Chat:
             "schedule": name,
             "spec": spec,
             "cron": cron.text,
+            "until": until.isoformat() if until else None,
             "zone": zone,
             "next": nxt,
         }

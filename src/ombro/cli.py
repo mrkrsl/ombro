@@ -1767,6 +1767,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-tokens", type=int, help="for add: the jobs' token cap")
     s.add_argument("--job-timeout", help="for add: the jobs' time limit, e.g. 15m")
     s.add_argument("--grace", help="for add: how late a slot may still start, e.g. 15m")
+    s.add_argument(
+        "--until",
+        help="for add: the last day it runs, e.g. 2026-12-12. For a one-off, a cron for one date and that date",
+    )
     s.add_argument("--disabled", action="store_true", help="for add: save it switched off")
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_schedule)

@@ -307,7 +307,6 @@ def key_list(home: Home) -> vt.KeyList:
 
 
 def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
-    from ombro import cron as cronmod
     from ombro import schedules
 
     by = schedules.scheduled_jobs(home)
@@ -316,7 +315,7 @@ def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
     for s in schedules.all_schedules(home, crew):
         nxt = None
         if s.cron and s.enabled:
-            n = cronmod.next_slots(s.cron, now, 1)
+            n = s.next_slots(now)
             nxt = n[0].isoformat(timespec="minutes") if n else None
         recent = by.get(s.name, [])
         last: vt.LastJob | None = None
@@ -339,7 +338,9 @@ def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
                 "cron": s.cron_text,
                 "spec": s.spec,
                 "crews": s.crews,
-                "when": cronmod.describe(s.cron) if s.cron else s.cron_text,
+                "when": s.when,
+                "until": s.until.isoformat() if s.until else None,
+                "ended": s.ended(now),
                 "spec_title": spec_title,
                 "next": nxt,
                 "last_job": last,

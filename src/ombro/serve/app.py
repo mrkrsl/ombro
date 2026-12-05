@@ -560,13 +560,16 @@ def _action_routes(s: Serve) -> list[Route]:
         return run
 
     def add_schedule(r: Request, data: dict[str, Any]) -> Any:
-        """A new schedule: a saved spec, when (cron), and a name. Off until it is enabled, unless asked."""
+        """A new schedule: a saved spec, when (cron, and optionally `until`, the last day it runs), and
+        a name. On unless asked otherwise."""
         from ombro import schedules
         from ombro.settings import SetupError
 
         name, spec, cron_text = _need(data, "name"), _need(data, "spec"), _need(data, "cron")
         try:
-            schedules.add_schedule(home, name, spec, cron_text, bool(data.get("enabled", True)))
+            schedules.add_schedule(
+                home, name, spec, cron_text, bool(data.get("enabled", True)), until=data.get("until")
+            )
         except SetupError as e:
             raise HttpError(400, str(e)) from None
         s.ensure_scheduler()
@@ -585,8 +588,17 @@ def _action_routes(s: Serve) -> list[Route]:
     def edit_schedule(r: Request, data: dict[str, Any]) -> Any:
         from ombro import schedules
 
+        from ombro import cron as cronmod
+        from ombro.settings import SetupError
+
         sch = find_schedule(home, r.path_params["name"])
-        schedules.set_timing(sch.path, _need(data, "cron"))
+        try:
+            if "until" in data:
+                schedules.set_timing(sch.path, _need(data, "cron"), data.get("until"))
+            else:
+                schedules.set_timing(sch.path, _need(data, "cron"))
+        except (cronmod.CronError, SetupError) as e:
+            raise HttpError(400, str(e)) from None
         return views.schedule_list(home)
 
     def delete_schedule(r: Request) -> Any:
