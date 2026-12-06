@@ -1,11 +1,11 @@
 // The side panel follows the chat on screen, never a job from somewhere else: chatting, then
 // working (the background work, newest first), then delivered (the handover and deliverables).
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { JobRow, Report } from "../api/types";
 import { newConversation } from "../store/conversation";
 import { useStore } from "../store/store";
-import { endedAt, Inspector, panelJob } from "./Inspector";
+import { chatJobs, endedAt, Inspector, jobState, panelJob } from "./Inspector";
 import { fileKind, handoverSections } from "./Handover";
 
 const job: JobRow = { active: true, brief: "Invented", chat: null, created_at: null, crews: ["default"], finished_at: null,
@@ -69,6 +69,54 @@ describe("the side panel", () => {
     expect(screen.getByText("There are three.")).toBeTruthy();
     expect(screen.getByText("CSV file")).toBeTruthy();
     expect(screen.queryByText(/Updates in main chat/)).toBeNull();
+  });
+  it("lists a chat's jobs under its title once it has more than one, and shows the one picked", async () => {
+    const first = { ...job, active: false, status: "completed", job_id: "teapot-lists-20261117-1200", name: "Teapot lists",
+      created_at: "2026-11-17T12:00:00", finished_at: "2026-11-17T12:25:00" };
+    const second = { ...job, active: false, status: "completed", job_id: "teapot-prices-20261117-1300", name: "Teapot prices",
+      created_at: "2026-11-17T13:00:00", finished_at: "2026-11-17T13:40:00" };
+    const two = { ...chat, jobs: [first.job_id, second.job_id] };
+    const api = { get: async (path: string) => {
+      const j = path.includes(first.job_id) ? first : second;
+      return path.endsWith("/report") ? report(j) : { ...j, limits: {} };
+    }, post: async () => ({}) };
+    useStore.setState({ api: api as never, jobs: [second, first], chatOn: two.name, chats: [two], titles: { s1: "Teapots" } });
+    render(<Inspector />);
+    // The latest shows, its handover headed by the job's name, not the chat's.
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Teapot prices" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: `Delivered ${endedAt(second.finished_at)} (2 of 2)` }));
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.querySelector(".job-menu-name")?.textContent)).toEqual(["Teapot lists", "Teapot prices"]);
+    await waitFor(() => expect(options[0].textContent).toContain("2 files"));
+    fireEvent.click(options[0]);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Teapot lists" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /\(1 of 2\)$/ })).toBeTruthy();
+  });
+
+  it("keeps the title plain with one job", async () => {
+    const done = { ...job, active: false, status: "completed", finished_at: "2026-11-26T09:14:00" };
+    const api = { get: async (path: string) => (path.endsWith("/report") ? report(done) : { ...done, limits: {} }), post: async () => ({}) };
+    useStore.setState({ api: api as never, jobs: [done], chatOn: chat.name, chats: [chat], titles: { s1: "Teapots" } });
+    render(<Inspector />);
+    expect(screen.queryByRole("button", { name: /^Delivered/ })).toBeNull();
+    await waitFor(() => expect(document.querySelector(".handover-title")?.textContent).toBe("Teapots"));
+  });
+});
+
+describe("the job menu's rows", () => {
+  it("puts a chat's jobs in the order it started them", () => {
+    const a = { ...job, job_id: "a", created_at: "2026-11-17T13:00:00" };
+    const b = { ...job, job_id: "b", created_at: "2026-11-17T12:00:00" };
+    expect(chatJobs([a, b, { ...job, job_id: "c" }], ["a", "b"]).map((j) => j.job_id)).toEqual(["b", "a"]);
+  });
+
+  it("says how each job stands", () => {
+    expect(jobState(job)).toBe("Working…");
+    const done = { ...job, active: false, status: "completed", finished_at: "2026-11-17T12:25:00" };
+    expect(jobState(done, 3)).toBe("Delivered 12:25, 17 Nov · 3 files");
+    expect(jobState(done, 1)).toBe("Delivered 12:25, 17 Nov · 1 file");
+    expect(jobState({ ...done, status: "stopped" })).toBe("Stopped 12:25, 17 Nov");
   });
 });
 

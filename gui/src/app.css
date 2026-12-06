@@ -1439,6 +1439,7 @@ body.resizing * {
   align-items: center;
   gap: 12px;
   padding: 0 16px 0 34px;
+  position: relative; /* the job menu drops from under it */
 }
 
 .inspector-top .title {
@@ -1448,6 +1449,109 @@ body.resizing * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A chat with more than one job: the title opens the list of them, frosted like the slash menu,
+   dropping from under the panel's top, right of the shaded edge with a hairline down its side.
+   Each row the job's name, then how it stands, its text in line with the title's. */
+.inspector-top .title:has(.job-menu) {
+  overflow: visible;
+}
+
+.job-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.job-menu-button:hover,
+.job-menu-button[aria-expanded="true"] {
+  background: var(--menu-pick);
+}
+
+.job-menu-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-menu-count {
+  flex: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.job-menu-list {
+  position: absolute;
+  top: 100%;
+  left: 22px; /* where the panel's shaded edge fades out */
+  right: 0;
+  max-height: min(420px, calc(100vh - 120px));
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0 8px;
+  list-style: none;
+  background: var(--frost);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+  border-top: 1px solid var(--frost-edge);
+  border-bottom: 1px solid var(--frost-edge);
+  border-left: 1px solid var(--frost-edge);
+  font-weight: 400;
+  white-space: normal;
+  z-index: 5;
+  outline: none;
+}
+
+.job-menu-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  column-gap: 12px;
+  margin: 0 8px 0 0;
+  padding: 8px 16px 8px 11px;
+  border-bottom: 1px solid var(--slash-rule);
+  cursor: default;
+}
+
+.job-menu-list li:last-child {
+  border-bottom: 0;
+}
+
+.job-menu-list li[aria-selected="true"] {
+  background: var(--menu-pick);
+  border-bottom-color: transparent;
+}
+
+.job-menu-list li:has(+ li[aria-selected="true"]) {
+  border-bottom-color: transparent;
+}
+
+.job-menu-name {
+  grid-column: 1;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-menu-state {
+  grid-column: 1;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.job-menu-tick {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
 }
 
 .inspector {
