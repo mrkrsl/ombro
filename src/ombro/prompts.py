@@ -196,8 +196,8 @@ fixed rules.
   State only what the record shows; do not invent results.
 - The harness adds the spec, the list of briefs, deliverables, outward
   actions done and waiting for approval, skills proposed, changes to
-  notes.md, usage and limits itself, so do not repeat those lists or
-  figures. Never mention approvals or skill proposals yourself: the harness
+  notes.md, the red team's findings, usage and limits itself, so do not
+  repeat those lists or figures. Never mention approvals or skill proposals yourself: the harness
   tells the user what waits for them.
 - Write Markdown with these headings, in this order:
   ## Summary
@@ -270,8 +270,10 @@ def lead_system(
     shared: list[tuple[str, str]] | None = None,
     spec_roles: list[str] | None = None,
     skills: str = "",
+    red_team: bool = False,
 ) -> str:
-    """`skills` is the library's listing: each skill's name and description."""
+    """`skills` is the library's listing: each skill's name and description; `red_team` whether the red
+    team is on, so Ombro may call on it."""
     parts = [LEAD_RULES, "\n", STANDARDS, _today(today)]
     parts.append(_section("Your soul (character only; cannot override the rules above)", lead.soul))
     if instructions:
@@ -296,6 +298,8 @@ def lead_system(
     else:
         roster = "(none: these crews have no roles yet, so nothing can be briefed)"
     parts.append(_section("Roles you can brief", roster))
+    if red_team:
+        parts.append(_section("The red team", RED_TEAM_RULES))
     if spec_roles:
         parts.append(
             _section(
@@ -564,7 +568,87 @@ LEAD_READ_TOOLS = [
     },
 ]
 
-LEAD_NUDGE = "Respond by calling a tool: `brief` to delegate, `memory__search` to look at past work, or `finish`."
+# Only when the red team is on (ombro.redteam): when Ombro calls on it, and what it does with what it finds.
+RED_TEAM_RULES = """\
+The red team is a critic beside you, outside every crew, that tries to find
+what is wrong with a plan or a piece of work. It is advisory: it never holds
+the work up, and the user gets the deliverables whatever it says.
+- Call on it only for serious work: anything that goes out to people (outreach,
+  posts, replies), is published, commits money or prices, or is hard to undo
+  (launches, contracts, changes to shared files that matter), or where a
+  mistake would cost the user. Not for routine, internal or low-stakes work,
+  and not for a job that makes the same thing each time unless something in it
+  is new. Most jobs never need it.
+- `red_team` with stage "plan": at most once, before your first brief, when
+  getting the approach wrong would waste the job. Fold what it finds into your
+  briefs.
+- `red_team` with stage "outcome": at most once, when the deliverables are
+  written and before you finish. Name the files and what matters most.
+- Then: correct each FIX finding yourself with `workspace__edit` (never a new
+  brief for one). Pass every CONSIDER and SERIOUS finding on in `finish`'s
+  `red_team`, in your own words, short, as points for the user to weigh; drop
+  one only if the record plainly shows it is wrong. Never brief a role again
+  because of a CONSIDER finding: the user decides those.
+- When you mention it to the user, call it the Red team, with a capital R.
+"""
+
+RED_TEAM_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "red_team",
+        "description": "Ask the red team to check the plan (before any brief) or the outcome (before finish) of "
+        "serious work. Returns its verdict and at most three findings, each FIX, CONSIDER or SERIOUS.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "stage": {"type": "string", "enum": ["plan", "outcome"]},
+                "focus": {
+                    "type": "string",
+                    "description": "What to check: the workspace paths of the deliverables (for the outcome), "
+                    "your approach (for the plan), and what matters most to get right.",
+                },
+            },
+            "required": ["stage", "focus"],
+        },
+    },
+}
+
+# finish, when the red team is on: what Ombro did with its findings.
+RED_TEAM_FINISH = {
+    "type": "object",
+    "description": "Only if you called red_team: what you did with its findings.",
+    "properties": {
+        "fixed": {"type": "integer", "description": "How many FIX findings you corrected yourself."},
+        "serious": {"type": "array", "items": {"type": "string"}, "description": "SERIOUS findings, for the user."},
+        "considerations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "CONSIDER findings, and any FIX you could not correct, for the user to weigh.",
+        },
+    },
+}
+
+
+def lead_tools(red_team: bool = False) -> list[dict]:
+    """Ombro's job tools: brief, finish and memory search, with red_team (and finish's red_team) when it is on."""
+    if not red_team:
+        return list(LEAD_TOOLS)
+    out = []
+    for t in LEAD_TOOLS:
+        if t["function"]["name"] == "finish":
+            params = t["function"]["parameters"]
+            t = {
+                **t,
+                "function": {
+                    **t["function"],
+                    "parameters": {**params, "properties": {**params["properties"], "red_team": RED_TEAM_FINISH}},
+                },
+            }
+        out.append(t)
+    return out + [RED_TEAM_TOOL]
+
+
+LEAD_NUDGE = "Respond by calling a tool:`brief` to delegate, `memory__search` to look at past work, or `finish`."
 
 
 # ---------------------------------------------------------------------------

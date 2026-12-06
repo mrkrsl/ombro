@@ -4,14 +4,14 @@
 // delivered; Jobs › View handover shows the same.
 
 import { useState, type MouseEvent } from "react";
-import { Copy, ExternalLink, FileText, NotebookText } from "lucide-react";
+import { Copy, ExternalLink, FileText, NotebookText, ShieldCheck } from "lucide-react";
 import type { Deliverable, Report } from "../api/types";
 import { splitReport } from "../store/conversation";
 import { useStore } from "../store/store";
 import { Markdown, MarkdownFile } from "./Markdown";
 
 /** The Lead's sections, in the order the handover shows them; the rest of the file is Ombro's. */
-const SECTIONS = ["Summary", "What was done", "What was not done and why", "Decisions for you"];
+const SECTIONS = ["Summary", "What was done", "What was not done and why", "Decisions for you", "Red team"];
 
 /** Ombro's note under a summary it wrote itself: kept in the file, not shown. */
 const HARNESS_NOTE = /^_This (report|handover) was written by the harness.*$/gm;
@@ -65,13 +65,48 @@ export function HandoverText({ report, title }: { report: Report; title: string 
         </button>
       </div>
       {!report.report && <p className="muted">This job has no handover yet.</p>}
-      {sections.map((s) => (
-        <div key={s.title} className="handover-section">
-          <h3>{s.title}</h3>
-          <Markdown className="voice" text={s.text} />
-        </div>
-      ))}
+      {sections.map((s) =>
+        s.title === "Red team" ? (
+          <RedTeamSection key={s.title} text={s.text} />
+        ) : (
+          <div key={s.title} className="handover-section">
+            <h3>{s.title}</h3>
+            <Markdown className="voice" text={s.text} />
+          </div>
+        ),
+      )}
     </section>
+  );
+}
+
+/** The Red team's part, as a card of its own like a deliverable: what it did in a line, each point it
+ * left for you, then (in the first report it appears in) what it is, with the way to Settings › Crews. */
+export function RedTeamSection({ text }: { text: string }) {
+  const showSettings = useStore((s) => s.showSettings);
+  const [line, ...rest] = text.split(/\n\s*\n/).map((p) => p.trim());
+  const intro = rest.some((p) => /^_The red team/i.test(p));
+  const raised = rest.filter((p) => p && !/^_The red team/i.test(p)).join("\n\n");
+  return (
+    <article className="deliverable readable red-team-card" aria-label="Red team">
+      <div className="deliverable-head">
+        <ShieldCheck size={20} strokeWidth={1.5} aria-hidden />
+        <span className="deliverable-name">Red team</span>
+      </div>
+      <div className="deliverable-body">
+        <Markdown className="voice" text={line} />
+        {raised && <Markdown className="voice red-team-points" text={raised} />}
+        {intro && (
+          <p className="red-team-intro muted">
+            The Red team tries to find what's wrong with a brief or a result before you rely on it. You can manage
+            your Red team in{" "}
+            <button className="text-button inline-link" onClick={() => showSettings("crews")}>
+              Settings › Crews
+            </button>
+            .
+          </p>
+        )}
+      </div>
+    </article>
   );
 }
 

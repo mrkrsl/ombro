@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ombro import journal as journal_mod
-from ombro import mdfile, jobs
+from ombro import mdfile, jobs, redteam
 from ombro.home import Home
 from ombro.journal import Journal, utc_now
 from ombro.settings import format_duration, format_tokens
@@ -73,6 +73,7 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
     skill_events: list[dict[str, Any]] = []
     skill_reads: list[dict[str, Any]] = []
     circle_events: list[dict[str, Any]] = []
+    red_team_checks: list[dict[str, Any]] = []
     browsed: dict[str, list[dict[str, Any]]] = {"opened": [], "typed": [], "held": [], "pressed": [], "you": []}
     for ev in events:
         action = ev.get("action")
@@ -100,6 +101,10 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
             limit = {"limit": ev.get("limit"), "detail": ev.get("note", "")}
         elif action == "finish":
             finish = {"outcome": ev.get("outcome"), "summary": ev.get("summary", "")}
+            if isinstance(ev.get("red_team"), dict):
+                finish["red_team"] = ev["red_team"]
+        elif action == "red_team":
+            red_team_checks.append(ev)
         elif action == "warning":
             warnings.append(ev.get("note", ""))
         elif action == "failed":
@@ -221,6 +226,7 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
         "skills": skill_events,
         "skill_reads": skill_reads,
         "circle": circle_events,
+        "red_team": red_team_checks,
         "outward": outward,
         "outward_setting": meta.get("outward") or {},
         "code_runs": code_runs,
@@ -552,8 +558,11 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
         parts["Summary"] = _short(" ".join(str(f["finish"]["summary"] or "").split()), 900)
     if not parts.get("Summary"):  # Ombro wrote none: Ombro's own sentence on how it ended
         parts["Summary"] = _sections(mechanical_narrative(f))[0].get("Summary", "")
+    red_said = (f.get("finish") or {}).get("red_team") if f.get("finish") else None
+    red_top = redteam.summary_line(red_said, f.get("red_team") or [])
     out += (
         ["## Summary", ""]
+        + ([red_top, ""] if red_top else [])
         + ([stopped, ""] if stopped else [])
         + [parts.get("Summary") or "No summary was written.", ""]
     )
@@ -582,6 +591,9 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     not_done = parts.get("What was not done and why") or ""
     if not_done and not NOTHING.match(not_done.strip("-* ").rstrip(".")):  # no "Nothing." section
         out += ["## What was not done and why", "", not_done, ""]
+    red = redteam.report_lines(f.get("red_team") or [], red_said, intro=bool(f.get("red_team_intro")))
+    if red:
+        out += ["## Red team", "", *red, ""]
     if extra:
         out += ["## Ombro's other notes", "", extra, ""]
 

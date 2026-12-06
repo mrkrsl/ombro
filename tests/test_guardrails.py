@@ -161,9 +161,13 @@ def test_looping_lead_is_stopped(job):
 
 
 @pytest.fixture
-def short_character(monkeypatch):
-    """A short built-in Lead character, so these token budgets don't depend on the length of Ombro's own."""
+def short_character(monkeypatch, home):
+    """A short built-in Lead character, and no red team rules, so these token budgets don't depend on the
+    length of Ombro's own prompt."""
+    from ombro import redteam
+
     monkeypatch.setattr("ombro.home.LEAD_SOUL", "You are the Lead.\n")
+    redteam.save(home, enabled=False)
 
 
 def test_over_token_limit_stops_and_reserve_pays_for_report(job, short_character):

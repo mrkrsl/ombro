@@ -169,6 +169,10 @@ def users(home: Home) -> dict[str, list[str]]:
 
     if (home.lead_dir / "config.md").is_file():
         note(home.lead_dir / "config.md", "Ombro", "default")
+    from ombro import redteam
+
+    if (redteam.folder(home) / "config.md").is_file():
+        note(redteam.folder(home) / "config.md", "Red team", "default")
     for crew in home.crews():
         rdir = home.roles_dir(crew)
         if not rdir.is_dir():

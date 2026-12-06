@@ -89,7 +89,26 @@ def crews(home: Home) -> vt.Crews:
                 "roles": roles,
             }
         )
-    return {"lead": lead_view, "default_crew": default, "crews": out}
+    return {"lead": lead_view, "red_team": red_team(home), "default_crew": default, "crews": out}
+
+
+def red_team(home: Home) -> vt.RedTeamView:
+    """The red team's settings, for Settings › Crews."""
+    from ombro import redteam
+
+    st = redteam.settings(home)
+    out: vt.RedTeamView = {
+        "enabled": st.enabled,
+        "title": redteam.TITLE,
+        "description": redteam.DESCRIPTION,
+        "model": st.model,
+        "notes": st.notes,
+        # Each paragraph on one line, so the page wraps it rather than the file's line breaks.
+        "character": "\n\n".join(" ".join(p.split()) for p in redteam.SOUL.strip().split("\n\n")),
+    }
+    if st.problem:
+        out["problem"] = st.problem
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -772,6 +791,7 @@ def summary(home: Home) -> vt.Summary:
         "outward": prefs["outward"],
         "lead": team["lead"],
         "crews": team["crews"],
+        "red_team": team["red_team"],
         "counts": {
             "crews": len(team["crews"]),
             "crews_ready": sum(1 for c in team["crews"] if any("problem" not in r for r in c["roles"])) if ready else 0,

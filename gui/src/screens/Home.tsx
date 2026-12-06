@@ -44,6 +44,11 @@ export function Home() {
                 ))}
               </div>
             ))}
+            {summary.red_team?.enabled && (
+              <h3 className="home-red-team">
+                Red team <span className="role">· Active</span>
+              </h3>
+            )}
           </div>
         </div>
       </div>

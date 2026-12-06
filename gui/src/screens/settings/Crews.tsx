@@ -1,9 +1,10 @@
-// Settings › Crews (designs 10, 11): each crew with its members (kind, model). The Lead is not listed. A new
-// crew, renaming (the title only) and deleting (moved aside, never erased); a new member is an interview,
-// so it opens a chat; Edit opens a member's page: name, kind, model and soul.
+// Settings › Crews (designs 10, 11): the Red team, then each crew with its members (kind, model). The Lead
+// is not listed. A new crew, renaming (the title only) and deleting (moved aside, never erased); a new member
+// is an interview, so it opens a chat; Edit opens a member's page: name, kind, model and soul. The Red team
+// sits beside Ombro, in no crew: on or off, its model and the user's notes on top of its built-in character.
 
 import { useState } from "react";
-import type { Crews as CrewsView, CrewRow, ModelList, RoleDetail, RoleRow } from "../../api/types";
+import type { Crews as CrewsView, CrewRow, ModelList, RedTeamView, RoleDetail, RoleRow } from "../../api/types";
 import { useStore } from "../../store/store";
 import { Field, Item, Problem, RemovePanel, useAction, useRemoval, useView, type Check } from "./common";
 import { modelChoices, modelLabel } from "../../store/models";
@@ -130,6 +131,157 @@ function MemberEditor({ who, crewTitle, onBack, onRenamed }: {
         {saved && <span className="saved">Saved</span>}
       </div>
       <Problem text={problem} />
+    </>
+  );
+}
+
+/** The Red team's row: what it is, on or off, its model; its switch turns it on or off at once, Edit for the rest. */
+function RedTeam({ team, models, onEdit, onChange }: {
+  team: RedTeamView;
+  models: ModelList | null;
+  onEdit: () => void;
+  onChange: (v: CrewsView) => void;
+}) {
+  const { run, problem, busy } = useAction();
+  return (
+    <section className="crew-block red-team" aria-label="Red team">
+      <div className="crew-head">
+        <h2>Beside Ombro</h2>
+      </div>
+      <div className="rows">
+        <Item
+          name={team.title}
+          details={[
+            team.problem ? (
+              <span className="problem-inline" title={team.problem}>Has a problem</span>
+            ) : team.enabled ? (
+              "On"
+            ) : (
+              "Off"
+            ),
+            team.description,
+            team.enabled ? `Model: ${modelLabel(team.model, models)}${team.model === "default" ? " (the default)" : ""}` : null,
+          ]}
+          actions={
+            <>
+              <button className="text-button strong" onClick={onEdit}>
+                Edit
+              </button>
+              <label className="switch row-switch" title={team.enabled ? "Turn the Red team off" : "Turn the Red team on"}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="Use the Red team"
+                  checked={team.enabled}
+                  disabled={busy}
+                  onChange={async (e) => {
+                    const v = await run((api) => api.put<CrewsView>("/red-team", { enabled: e.target.checked }));
+                    if (v) {
+                      onChange(v);
+                      void useStore.getState().refresh(); // the new chat page lists it while it's on
+                    }
+                  }}
+                />
+              </label>
+            </>
+          }
+        />
+      </div>
+      <Problem text={problem} />
+    </section>
+  );
+}
+
+type TeamDraft = { enabled: boolean; model: string; notes: string };
+
+/** The Red team's page: on or off, its model (best from another company) and the user's notes. */
+function RedTeamEditor({ onBack }: { onBack: () => void }) {
+  const crews = useView<CrewsView>("/crews");
+  const models = useView<ModelList>("/models");
+  const { run, problem, busy } = useAction();
+  const [draft, setDraft] = useState<Partial<TeamDraft>>({});
+  const [saved, setSaved] = useState(false);
+  const t = crews.data?.red_team;
+  if (!t) return <Problem text={crews.problem || "Loading…"} />;
+  const was: TeamDraft = { enabled: t.enabled, model: t.model, notes: t.notes };
+  const now: TeamDraft = { ...was, ...draft };
+  const changes = (Object.keys(now) as (keyof TeamDraft)[]).filter((k) => now[k] !== was[k]);
+  const edit = <K extends keyof TeamDraft>(k: K, v: TeamDraft[K]) => {
+    setDraft((d) => ({ ...d, [k]: v }));
+    setSaved(false);
+  };
+  const all = modelChoices(models.data);
+  return (
+    <>
+      <button className="text-button back-link" onClick={onBack}>
+        ← All crews
+      </button>
+      <h1 className="page-title">Red team</h1>
+      <p className="lede">
+        The Red team tries to find what's wrong with a brief or a result before you rely on it. Ombro calls on it
+        only for serious work, such as outreach, pricing or a launch. It never holds a job up: it fixes clear
+        mistakes before delivery and leaves the rest to you, as a short list in the handover.
+      </p>
+      <Field label="Red team" hint="When it's off, Ombro never calls on it.">
+        <label className="switch">
+          <span>Use the Red team</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={now.enabled}
+            onChange={(e) => edit("enabled", e.target.checked)}
+          />
+        </label>
+      </Field>
+      {all.length > 0 && (
+        <Field label="Model" hint="It works best on a model from a different company to Ombro's, so it doesn't share the same blind spots.">
+          <span className="form-row tight">
+            <select aria-label="Model" value={now.model} onChange={(e) => edit("model", e.target.value)}>
+              <option value="default">{defaultChoiceText(models.data)}</option>
+              {now.model !== "default" && !all.some((m) => m.name === now.model) && (
+                <option value={now.model}>{now.model}</option>
+              )}
+              <ModelOptions models={models.data} />
+            </select>
+          </span>
+        </Field>
+      )}
+      <Field label="Its character" hint="Built in. Your notes below add to it.">
+        <div className="red-team-character muted">{t.character}</div>
+      </Field>
+      <Field label="Your notes" hint="What to look hard at, and what to leave alone. For example: Always check prices against our price list.">
+        <textarea aria-label="Your notes" className="text-area" rows={6} value={now.notes} onChange={(e) => edit("notes", e.target.value)} />
+      </Field>
+      <div className="form-actions">
+        <button
+          className="primary"
+          disabled={busy || changes.length === 0}
+          onClick={async () => {
+            const body = Object.fromEntries(changes.map((k) => [k, now[k]]));
+            const next = await run((api) => api.put<CrewsView>("/red-team", body));
+            if (next) {
+              crews.set(next);
+              void useStore.getState().refresh();
+              setDraft({});
+              setSaved(true);
+            }
+          }}
+        >
+          Save
+        </button>
+        <button
+          className="secondary"
+          disabled={busy || changes.length === 0}
+          onClick={() => {
+            setDraft({});
+            setSaved(false);
+          }}
+        >
+          Cancel
+        </button>
+        {saved && <span className="saved">Saved</span>}
+      </div>
+      <Problem text={problem || t.problem || ""} />
     </>
   );
 }
@@ -303,10 +455,21 @@ export function Crews() {
   const models = useView<ModelList>("/models");
   const { run, problem, busy } = useAction();
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [editingTeam, setEditingTeam] = useState(false);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const v = crews.data;
 
+  if (editingTeam) {
+    return (
+      <RedTeamEditor
+        onBack={() => {
+          setEditingTeam(false);
+          void crews.reload();
+        }}
+      />
+    );
+  }
   if (editing) {
     const crewTitle = v?.crews.find((c) => c.name === editing.crew)?.title ?? "";
     return (
@@ -364,6 +527,9 @@ export function Crews() {
       <Problem text={crews.problem} />
       {v && (
         <>
+          {v.red_team && (
+            <RedTeam team={v.red_team} models={models.data} onEdit={() => setEditingTeam(true)} onChange={crews.set} />
+          )}
           {v.crews.map((c) => (
             <Crew key={c.name} crew={c} models={models.data} onEdit={setEditing} onChange={crews.set} />
           ))}

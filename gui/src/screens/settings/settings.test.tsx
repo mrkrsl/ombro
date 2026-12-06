@@ -42,6 +42,8 @@ const models: ModelList = {
 };
 const crews: CrewsView = {
   lead: { name: "lead", title: "Lead", model: "default", path: "/x" },
+  red_team: { enabled: true, title: "Red team", description: "Tries to find what's wrong.", model: "default",
+    notes: "", character: "Find what's wrong with a plan." },
   default_crew: "default",
   crews: [
     { name: "legal", title: "Legal Crew", description: "The default crew.", default: false, roles: [
@@ -469,7 +471,8 @@ describe("Settings › Crews", () => {
     const row = (await screen.findByText("Legal Assistant")).closest(".item") as HTMLElement;
     expect(within(row).getByText("Helper")).toBeInTheDocument();
     expect(within(row).getByText("Model: local-model")).toBeInTheDocument();
-    expect(screen.getByText("Model: invented-chat (the default)")).toBeInTheDocument();
+    const counsel = screen.getByText("Legal Researcher").closest(".item") as HTMLElement;
+    expect(within(counsel).getByText("Model: invented-chat (the default)")).toBeInTheDocument();
     expect(screen.queryByText("The default crew.")).not.toBeInTheDocument(); // a crew's description isn't shown
     expect(screen.queryByText("Ombro, the lead")).not.toBeInTheDocument(); // Ombro isn't a crew member
     await userEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -876,6 +879,46 @@ describe("Settings › Folders, Tools and Skills", () => {
     render(<Settings />);
     await userEvent.click(await screen.findByRole("button", { name: "Add from a folder" }));
     expect(await screen.findByText(/There's no SKILL.md/)).toBeInTheDocument();
+  });
+});
+
+describe("Settings › Crews: the red team", () => {
+  beforeEach(() => useStore.setState({ settingsPage: "crews" }));
+
+  it("sits beside Ombro, on, and its switch turns it off at once", async () => {
+    replies["PUT /red-team"] = { ...crews, red_team: { ...crews.red_team!, enabled: false } };
+    render(<Settings />);
+    const row = (await screen.findByText("Red team")).closest(".item") as HTMLElement;
+    expect(screen.getByRole("heading", { name: "Beside Ombro" })).toBeInTheDocument();
+    expect(within(row).getByText("On")).toBeInTheDocument();
+    expect(within(row).getByText("Model: invented-chat (the default)")).toBeInTheDocument();
+    const toggle = within(row).getByRole("switch", { name: "Use the Red team" });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(sent("PUT", "/red-team")).toEqual({ enabled: false });
+    expect(await within(row).findByText("Off")).toBeInTheDocument();
+    expect(within(row).getByRole("switch", { name: "Use the Red team" })).not.toBeChecked();
+    expect(within(row).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("edits its model and notes, its character shown but not editable", async () => {
+    replies["PUT /red-team"] = (body: { model: string; notes: string }) => ({
+      ...crews,
+      red_team: { ...crews.red_team!, ...body },
+    });
+    render(<Settings />);
+    const row = (await screen.findByText("Red team")).closest(".item") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("Find what's wrong with a plan.")).toBeInTheDocument();
+    expect(screen.getByText(/a model from a different company/)).toBeInTheDocument();
+    expect(screen.getByRole("switch")).toBeChecked();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Model"), "local-model");
+    await userEvent.type(screen.getByLabelText("Your notes"), "Check prices.");
+    await userEvent.click(save);
+    expect(sent("PUT", "/red-team")).toEqual({ model: "local-model", notes: "Check prices." });
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 });
 
