@@ -652,7 +652,8 @@ class Flows:
         env = {**os.environ, **self.home.process_env()}
         cmd = [*jobs.ombro_argv(), "tools"] + ([words[0]] if words else [])
         r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=180, stdin=subprocess.DEVNULL)
-        self.say((r.stdout or r.stderr).rstrip() or "No output.")
+        # Its errors come as the command line prints them ("ombro: No server named…"): without the prefix.
+        self.say((r.stdout or r.stderr).rstrip().removeprefix("ombro: ") or "No output.")
         self.say(
             "Change a built-in tool with /tools <tool>, such as /tools web.search. Add a web API or an MCP "
             "server with /tools add [name]; remove one with /tools remove <name>. Composio: /tools composio "

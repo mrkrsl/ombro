@@ -129,3 +129,59 @@ def test_specs_lists_saved_specs_by_name(home, capsys):
     assert "teapot-survey" in out and "Three invented teapot makers" in out and "previous" not in out
     with pytest.raises(cli.CliError, match="Saved specs: teapot-survey"):
         cli._spec_path(home, "nope")
+
+
+# -- where a typed command goes ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "where", "screen"),
+    [
+        ("/open", "screen", "open"),
+        ("/open gopher", "screen", "open"),  # the job is the page's own: it opens that job's folder
+        ("/handover gopher", "screen", "report"),
+        ("/report", "screen", "report"),
+        ("/jobs", "screen", "jobs"),
+        ("/jobs extra", "screen", "jobs"),  # nothing to act on: still the Jobs page, not "Unknown command"
+        ("/approvals", "screen", "approvals"),
+    ],
+)
+def test_screen_commands_stay_screens(typed, where, screen):
+    from ombro import commands
+
+    got_where, cmd = commands.route(typed)
+    assert (got_where, cmd.screen if cmd else "") == (where, screen)
+
+
+def test_a_screen_command_with_more_after_it_acts_as_a_flow():
+    from ombro import commands
+
+    assert commands.route("/approvals list")[0] == "flow"
+    assert commands.route("/folder add ~/work")[0] == "flow"
+
+
+def test_every_screen_command_that_can_act_has_a_flow():
+    """A page command followed by more is a flow, unless it keeps its page: each such flow exists,
+    so none answers "Unknown command"."""
+    from ombro import commands
+    from ombro.flows import Flows
+
+    for c in commands.COMMANDS:
+        if c.where == "screen" and c.screen not in commands.SCREEN_ARGS:
+            assert hasattr(Flows, "cmd_" + c.name.lstrip("/")), c.name
+
+
+def test_tools_shows_a_command_line_error_without_its_prefix(home, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from ombro.flows import Flows
+
+    said: list[str] = []
+    ui = SimpleNamespace(show=lambda n: said.append(n.text))
+    monkeypatch.setattr(
+        "ombro.flows.subprocess.run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "ombro: No server named 'list' in tools.md.\n"),
+    )
+    Flows(SimpleNamespace(home=home, ui=ui)).cmd_tools(["list"], "list")
+    assert said[0] == "No server named 'list' in tools.md."
