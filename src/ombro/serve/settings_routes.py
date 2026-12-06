@@ -224,6 +224,21 @@ def settings_routes(s: Serve) -> list[Route]:
         models.set_role_model(home, "lead" if role == "lead" else f"{crew}/{role}", _need(data, "name"))
         return views.role(home, crew, role)
 
+    def edit_red_team(r: Request, data: dict[str, Any]) -> Any:
+        """Settings › Crews › Red team: any of enabled, model and notes. The reply is every crew, as /crews."""
+        from ombro import redteam
+
+        enabled, model, notes = data.get("enabled"), data.get("model"), data.get("notes")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise HttpError(400, "`enabled` is true or false")
+        for key, v in (("model", model), ("notes", notes)):
+            if v is not None and not isinstance(v, str):
+                raise HttpError(400, f"`{key}` must be text")
+        if enabled is None and model is None and notes is None:
+            raise HttpError(400, "nothing to change: give enabled, model or notes")
+        redteam.save(home, enabled=enabled, model=model, notes=notes)
+        return views.crews(home)
+
     def edit_role(r: Request, data: dict[str, Any]) -> Any:
         """The crew member edit page's Save: any of title (a rename), kind, model and soul at once.
         The reply is the member as they are now, under their new name after a rename."""
@@ -764,6 +779,7 @@ def settings_routes(s: Serve) -> list[Route]:
         Route("/crews/{name}/check", _handler(check_crew), methods=["GET"]),
         Route("/crews/{name}/default", _handler(default_crew, after=after), methods=["PUT"]),
         Route("/crews/{name}", _handler(delete_crew, after=after), methods=["DELETE"]),
+        Route("/red-team", _handler(edit_red_team, with_body=True), methods=["PUT"]),
         Route("/roles/{crew}/{role}/check", _handler(check_role), methods=["GET"]),
         Route("/roles/{crew}/{role}", _handler(delete_role, after=after), methods=["DELETE"]),
         Route("/roles/{crew}/{role}", _handler(edit_role, with_body=True), methods=["PUT"]),

@@ -1022,6 +1022,16 @@ class Chat:
                 f"Jobs: {len(all_jobs)}{when}."
             )
         lines.append("Speak of each crew by its title, never by its crew name.")
+        from ombro import redteam
+
+        if redteam.settings(self.home).enabled:
+            lines.append(
+                "\nThe red team (ask_crew with role `red-team`; it is in no crew) tries to find what is wrong with a "
+                "plan, a draft brief or a piece of work before the user relies on it, and says so when it is fine. "
+                'Ask it when the user asks for it ("red team this", "pick holes in it"), or before you offer a '
+                "brief for serious work (outreach, pricing, a launch, anything sent, published or hard to undo), "
+                "and fold what it finds into the brief. Never for routine work. Call it the Red team, with a capital R."
+            )
         lines.append(
             "\nFiles are under the home directory: jobs/<job_id>/report.md, spec.md and workspace/ "
             "(a job may have used several crews); specs/<name>.md; crews/<crew>/memory/notes.md and "

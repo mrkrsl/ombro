@@ -1496,6 +1496,9 @@
         },
         "lead": {
           "$ref": "#/$defs/LeadView"
+        },
+        "red_team": {
+          "$ref": "#/$defs/RedTeamView"
         }
       },
       "required": [
@@ -3229,6 +3232,42 @@
       "title": "QuestionMessage",
       "type": "object"
     },
+    "RedTeamView": {
+      "description": "The red team (ombro.redteam): a critic beside Ombro, in no crew. On by default.",
+      "properties": {
+        "character": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "title",
+        "description",
+        "model",
+        "notes",
+        "character"
+      ],
+      "title": "RedTeamView",
+      "type": "object"
+    },
     "Report": {
       "properties": {
         "active": {
@@ -4055,6 +4094,9 @@
         },
         "outward": {
           "type": "string"
+        },
+        "red_team": {
+          "$ref": "#/$defs/RedTeamView"
         },
         "unseen": {
           "items": {

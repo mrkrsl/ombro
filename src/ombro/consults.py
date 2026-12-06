@@ -61,6 +61,15 @@ long as it needs and no longer, usually under 300 words. Name any file you chang
 `did_not_do` anything you left undone, and why.""".replace("{bigger}", BIGGER)
 
 
+# Added to what Ombro asks the red team in a chat (ombro.redteam).
+RED_TEAM_NOTE = """
+
+(This is a Red team check, asked from the chat. Read what you need, change nothing. In `summary`, give your
+verdict in a sentence, then at most three findings, the most important first, each a short bullet that
+starts **Fix:**, **Consider:** or **Serious:** and says what is wrong, why it matters and what to do.
+"No serious problems." is a good answer when it is true.)"""
+
+
 @dataclasses.dataclass
 class Consult:
     id: str
@@ -168,12 +177,19 @@ def prepare(
         engine._load()
     except (SetupError, OSError, mdfile.FrontMatterError) as e:
         raise ConsultError(f"the crew could not be loaded: {e}") from None
-    role, why_not = resolve_role(engine.roles, role_name)
+    from ombro import redteam
+
+    if redteam.is_red_team(role_name):
+        role, why_not = engine.red_team, "the Red team is switched off (Settings › Crews)"
+        request = request.strip() + RED_TEAM_NOTE
+    else:
+        role, why_not = resolve_role(engine.roles, role_name)
     if role is None:
         engine._close_mcp()
         raise ConsultError(why_not)
     role = dataclasses.replace(role, tools=list(role.tools), max_steps=min(role.max_steps or MAX_STEPS, MAX_STEPS))
-    c = Consult(secrets.token_hex(4), crew, role.name, role_title(role), request.strip(), why.strip(), folder)
+    title = "the Red team" if redteam.is_red_team(role_name) else role_title(role)
+    c = Consult(secrets.token_hex(4), crew, role.name, title, request.strip(), why.strip(), folder)
     c.engine = engine
     if ask is not None:
         engine.ask_outward = lambda r, tool, effect, args, reason: ask(c, r, tool, effect, args, reason)

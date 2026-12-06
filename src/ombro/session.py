@@ -297,6 +297,8 @@ def setup_needed(home: Home) -> str | None:
 PROGRESS = {
     "briefed": "briefed",
     "returned": "returned",
+    "red_team_asked": "asked the Red team to check",
+    "red_team": "checked",
     "staged": "asked for approval",
     "outward_done": "did an outward action",
     "limit_reached": "hit a limit",

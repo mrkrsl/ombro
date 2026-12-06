@@ -45,8 +45,21 @@ class CrewRow(TypedDict):
     roles: list[RoleRow]
 
 
+class RedTeamView(TypedDict):
+    """The red team (ombro.redteam): a critic beside Ombro, in no crew. On by default."""
+
+    enabled: bool
+    title: str
+    description: str
+    model: str  # "default", or a model's name in models.md
+    notes: str  # the user's notes, added to its built-in character
+    character: str  # the built-in character, shown, not editable
+    problem: NotRequired[str]
+
+
 class Crews(TypedDict):
     lead: LeadView
+    red_team: NotRequired[RedTeamView]  # an older server has none
     default_crew: str
     crews: list[CrewRow]
 
@@ -468,6 +481,7 @@ class Summary(TypedDict):
     outward: str
     lead: LeadView
     crews: list[CrewRow]
+    red_team: NotRequired[RedTeamView]  # an older server has none
     counts: Counts
     active_ids: list[str]  # the jobs running now
     unseen: list[UnseenJob]

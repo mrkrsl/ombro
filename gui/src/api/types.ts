@@ -362,6 +362,7 @@ export interface Crews {
   crews: CrewRow[];
   default_crew: string;
   lead: LeadView;
+  red_team?: RedTeamView;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -398,6 +399,21 @@ export interface LeadView {
   model: string | null;
   name: string;
   path: string;
+  problem?: string;
+  title: string;
+}
+/**
+ * The red team (ombro.redteam): a critic beside Ombro, in no crew. On by default.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "RedTeamView".
+ */
+export interface RedTeamView {
+  character: string;
+  description: string;
+  enabled: boolean;
+  model: string;
+  notes: string;
   problem?: string;
   title: string;
 }
@@ -1242,6 +1258,7 @@ export interface Summary {
   model: string | null;
   name: string;
   outward: string;
+  red_team?: RedTeamView;
   unseen: UnseenJob[];
   version: string;
 }

@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import contract, folders, keys, material, mdfile, memory, outbox, outward, prompts, report, jobs
+from ombro import contract, folders, keys, material, mdfile, memory, outbox, outward, prompts, redteam, report, jobs
 from ombro import skills as skills_mod
 from ombro import journal as journal_mod
 from ombro import carry as carry_mod
@@ -182,6 +182,8 @@ class Engine:
         self._asked_yes: set[str] = set()  # things worked on that the user said yes to, in a consult
         self.lead: Role | None = None
         self.roles: dict[str, Role] = {}
+        self.red_team: Role | None = None  # the red team (ombro.redteam), when it is on
+        self._red_team_stages: set[str] = set()  # the stages it has checked in this job: one check each
         self.instructions = ""
         self.finished = False
         # The local date, fixed for the job, so roles do not guess it.
@@ -200,6 +202,7 @@ class Engine:
             raise SetupError("job.md names no crews")
         self.lead = load_lead(self.home, self.limits)
         self.roles = load_roles(self.home, self.crews, self.limits)
+        self.red_team = redteam.load(self.home, self.models)
         self.instructions = load_preferences(self.home).instructions
         self._expand_all_tools()
         self._with_browser()
@@ -208,7 +211,7 @@ class Engine:
         self._load_composio()
         self._prepare_code()
         self._prepare_folders()
-        for role in [self.lead, *self.roles.values()]:
+        for role in [self.lead, *self.roles.values(), *([self.red_team] if self.red_team else [])]:
             if role.model not in self.models:
                 raise SetupError(f"role {role.name} uses model {role.model!r}, which is not in models.md")
             missing_tools = [
@@ -764,6 +767,7 @@ class Engine:
                     shared=self._shared_for_prompts(),
                     spec_roles=getattr(self, "spec_roles", []),
                     skills=self._skill_listing(None)[0],
+                    red_team=self.red_team is not None,
                 ),
             },
             {"role": "user", "content": self.spec_body},
@@ -771,7 +775,7 @@ class Engine:
         self.gate.begin_scope(self.lead.name, self.lead.max_steps)
         # skills__read is offered only when there is a skill to read, so an empty library costs nothing.
         lead_tools = (
-            prompts.LEAD_TOOLS
+            prompts.lead_tools(self.red_team is not None)
             + prompts.LEAD_READ_TOOLS
             + ([prompts.SKILLS_READ_TOOL] if skills_mod.library(self.home) else [])
         )
@@ -805,17 +809,21 @@ class Engine:
                 if tc.name == "brief" and isinstance(out, dict):
                     out = {**out, "job_so_far": self._so_far()}
                 src = None
-                if tc.name in ("brief", "memory__search", "workspace__read", "circle__search") and not (
+                if tc.name in ("brief", "red_team", "memory__search", "workspace__read", "circle__search") and not (
                     isinstance(out, dict) and set(out) == {"error"}
                 ):
                     who = (tc.arguments or {}).get("role") if isinstance(tc.arguments, dict) else None
                     src = (
                         f"the result {who} returned"
                         if tc.name == "brief" and who
+                        else "what the Red team found"
+                        if tc.name == "red_team"
                         else material.source(_lead_source(tc.name), tc.arguments)
                     )
                     self._flag("lead", src, out)
-                    if tc.name != "brief" and carry_mod.is_private(_lead_source(tc.name), args=tc.arguments):
+                    if tc.name not in ("brief", "red_team") and carry_mod.is_private(
+                        _lead_source(tc.name), args=tc.arguments
+                    ):
                         self.carry.saw(src, out)  # the Lead may pass it on in a brief
                 messages.append(_tool_message(tc.id, out, src))
 
@@ -882,12 +890,18 @@ class Engine:
             return self._lead_workspace(tc.name.replace("__", "."), tc.arguments)
         if tc.name == "brief":
             return self._brief(tc.arguments)
+        if tc.name == "red_team" and self.red_team is not None:
+            return self._red_team_check(tc.arguments)
         if tc.name == "finish":
             outcome = tc.arguments.get("outcome")
             if outcome not in ("done", "cannot_proceed"):
                 outcome = "done"
             summary = str(tc.arguments.get("summary") or "").strip()
-            self.journal.write("lead", "finish", _short(summary, STEP_NOTE_CHARS), outcome=outcome, summary=summary)
+            said = tc.arguments.get("red_team")
+            extra = {"red_team": said} if isinstance(said, dict) and self._red_team_stages else {}
+            self.journal.write(
+                "lead", "finish", _short(summary, STEP_NOTE_CHARS), outcome=outcome, summary=summary, **extra
+            )
             self.finished = True
             return {"ok": True}
         self.journal.write("lead", "tool_refused", f"unknown tool {tc.name!r}")
@@ -1012,6 +1026,67 @@ class Engine:
         assert self.lead is not None
         self.gate.begin_scope(self.lead.name, self.lead.max_steps)
         return outcome
+
+    def _red_team_check(self, args: dict) -> dict[str, Any]:
+        """The red team checks the plan or the outcome (ombro.redteam). It is not a brief: it uses no
+        delegation round, but each stage is checked once at most. Advisory only: whatever it finds goes
+        back to Ombro, who fixes the clear mistakes and passes the rest on in the report."""
+        assert self.red_team is not None and self.lead is not None
+        stage = str(args.get("stage") or "").strip().lower()
+        if stage not in redteam.STAGES:
+            return {"error": "stage is plan (before your first brief) or outcome (before finish)"}
+        if stage in self._red_team_stages:
+            self.journal.write("lead", "tool_refused", f"red_team: the {stage} has been checked already")
+            return {"error": f"the red team has checked the {stage} already in this job; act on what it found"}
+        self._red_team_stages.add(stage)
+        focus = str(args.get("focus") or "").strip()
+        self.journal.write("lead", "red_team_asked", f"the {stage}", stage=stage, focus=focus)
+        out = self._run_role(self.red_team, redteam.check_task(stage, focus, self.spec_body))
+        self.gate.begin_scope(self.lead.name, self.lead.max_steps)
+        if out.get("status") != "ok":
+            reason = str(out.get("reason") or out.get("status") or "it did not finish")
+            self.journal.write(
+                redteam.NAME,
+                "red_team",
+                f"the {stage}: did not finish ({reason})",
+                stage=stage,
+                status="failed",
+                reason=reason,
+                findings=[],
+            )
+            return {
+                "stage": stage,
+                "status": "not_finished",
+                "reason": reason,
+                "note": "The red team couldn't finish its check. Carry on without it; don't ask again.",
+            }
+        result = out["result"]
+        verdict = " ".join(str(result.get("summary") or "").split())
+        found = redteam.findings(result.get("open_questions") or [])
+        self.journal.write(
+            redteam.NAME,
+            "red_team",
+            f"the {stage}: {_short(verdict, 200)}"
+            + (f" ({len(found)} finding{'s' if len(found) != 1 else ''})" if found else ""),
+            stage=stage,
+            status="ok",
+            verdict=verdict,
+            findings=[{"n": f.n, "kind": f.kind, "text": f.text} for f in found],
+        )
+        note = (
+            "Nothing to act on: carry on."
+            if not found
+            else "Correct each fix yourself with workspace__edit"
+            + (" (or fold it into your briefs, for the plan)" if stage == "plan" else "")
+            + ". Pass the consider and serious findings on in finish's red_team, briefly, for the user. "
+            "Don't brief a role again for a consideration."
+        )
+        return {
+            "stage": stage,
+            "verdict": verdict,
+            "findings": [{"n": f.n, "kind": f.kind, "text": f.text} for f in found],
+            "note": note,
+        }
 
     # -- roles -------------------------------------------------------------
 
@@ -1927,7 +2002,11 @@ class Engine:
             self.journal.write("harness", "warning", f"report written without Ombro: {note}")
         self._save_usage()
         facts = report.gather_facts(self.home, self.job_dir, status)
+        # The first report the red team appears in says once what it is and how to turn it off.
+        facts["red_team_intro"] = bool(facts.get("red_team")) and not redteam.settings(self.home).introduced
         path = report.write(self.job_dir, report.render(facts, narrative, note))
+        if facts["red_team_intro"]:
+            redteam.mark_introduced(self.home)
         self.journal.write("lead" if narrative else "harness", "report_written", str(path))
 
 

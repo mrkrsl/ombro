@@ -6,7 +6,7 @@ import type { JobRow, Report } from "../api/types";
 import { newConversation } from "../store/conversation";
 import { useStore } from "../store/store";
 import { chatJobs, endedAt, Inspector, jobState, panelJob } from "./Inspector";
-import { fileKind, handoverSections } from "./Handover";
+import { fileKind, handoverSections, RedTeamSection } from "./Handover";
 
 const job: JobRow = { active: true, brief: "Invented", chat: null, created_at: null, crews: ["default"], finished_at: null,
   job_id: "invented-teapots-20261117-1200", limit_hit: null, name: "Invented teapots",
@@ -123,6 +123,25 @@ describe("the job menu's rows", () => {
 describe("the handover's parts", () => {
   it("keeps the Lead's sections only, in order", () => {
     expect(handoverSections(HANDOVER).map((s) => s.title)).toEqual(["Summary", "What was done"]);
+  });
+
+  it("shows the red team as a card: its line, every point, and its note with the way to Settings", () => {
+    const text = [
+      "The Red team checked the outcome and caught 2 things; fixed before delivery.", "",
+      "- **Serious:** The invented prices are last year's.", "- Two invented leads look like competitors.", "",
+      "_The Red team tries to find what's wrong with a brief or a result before you rely on it._",
+    ].join("\n");
+    const withIt = HANDOVER.replace("## Deliverables", `## Red team\n\n${text}\n\n## Deliverables`);
+    expect(handoverSections(withIt).map((s) => s.title)).toEqual(["Summary", "What was done", "Red team"]);
+    const { container } = render(<RedTeamSection text={text} />);
+    const card = screen.getByRole("article", { name: "Red team" });
+    expect(card).toHaveClass("deliverable");
+    expect(card).toHaveTextContent("fixed before delivery");
+    expect(card).toHaveTextContent("last year's"); // in view, not folded away
+    expect(container.querySelector("details")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Settings › Crews" }));
+    expect(useStore.getState().screen).toBe("settings");
+    expect(useStore.getState().settingsPage).toBe("crews");
   });
 
   it("names a file's kind", () => {
