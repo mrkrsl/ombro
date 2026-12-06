@@ -2,7 +2,7 @@
 // and call its actions; nothing else talks to serve.
 
 import { create } from "zustand";
-import { ApiError, client, events, handshake, inTauri, type Attachment, type Client, type ServerMessage } from "../api/serve";
+import { ApiError, client, events, handshake, inTauri, unreachable, type Attachment, type Client, type ServerMessage } from "../api/serve";
 import type {
   ApprovalRow,
   Brief,
@@ -41,11 +41,48 @@ export type Toast = {
   ms?: number;
   /** A button on it, such as "Install and restart". */
   action?: { label: string; run: () => void };
+  /** A second button, after it. */
+  also?: { label: string; run: () => void };
+  /** Something under way (reconnecting): a turning ring in place of the dot. */
+  busy?: boolean;
 };
 /** How long a notice stays. A problem stays until it's dismissed, or the next thing you do. */
 export const NOTICE_MS = 6000;
 /** How long "Restarting…" shows before the app restarts, so the switch doesn't look like a crash. */
 export const RESTART_PAUSE_MS = 900;
+
+/** The link to serve: fine; just lost (it is probably restarting, as after an update); lost a while;
+ * or lost long enough that it may not come back by itself (switched off, moved, stopped). Pages
+ * keep what they show throughout, and load again once it's back. */
+export type Link = "ok" | "reconnecting" | "slow" | "down";
+export const SLOW_MS = 15_000;
+export const DOWN_MS = 60_000;
+
+/** How the link is, this long after it was lost. */
+export function linkAfter(ms: number): Link {
+  return ms < SLOW_MS ? "reconnecting" : ms < DOWN_MS ? "slow" : "down";
+}
+
+/** How long to wait before trying again, this long after it was lost: often at first, then less. */
+export function retryAfter(ms: number): number {
+  return ms < SLOW_MS ? 1000 : ms < DOWN_MS ? 3000 : 10_000;
+}
+
+/** What the window says about the link, with the buttons it offers once it's down. */
+export function linkNotice(link: Link, remote: boolean, server: string): { text: string; busy: boolean } {
+  const it = remote ? "the server" : "Ombro";
+  if (link === "reconnecting") return { text: `Reconnecting to ${it}…`, busy: true };
+  if (link === "slow") return { text: `Still reconnecting to ${it}. It may be updating or restarting.`, busy: true };
+  if (remote) {
+    return { text: `Can't reach ${server || "the server"}. It may be switched off, moved, or no longer running Ombro.`, busy: false };
+  }
+  return { text: "Ombro's engine has stopped and hasn't come back by itself.", busy: false };
+}
+
+/** Something you did that didn't happen because serve couldn't be reached. */
+export function notDone(remote: boolean): string {
+  return `${remote ? "The server" : "Ombro"} can't be reached just now, so that didn't go through. Try again once it's back.`;
+}
 
 /** How long a finished job's lines stay in the side panel's background work (they stay in its record). */
 export const FEED_CLEAR_MS = 60_000;
@@ -73,6 +110,12 @@ export function screenFor(name: string): { screen: Screen; page?: SettingsPage }
 
 type State = {
   status: "starting" | "choose" | "connected" | "lost" | "failed";
+  /** How the link to serve is, while it's lost: see Link. */
+  link: Link;
+  /** Goes up each time the link comes back: pages that load their own views load them again. */
+  reloads: number;
+  /** A message that didn't reach serve, for the message box to take back. */
+  returned: string;
   /** The first load (summary, chats, preferences, set-up) is in: until then the starting panel shows. */
   loaded: boolean;
   where: Where | null; // where Ombro runs (app only)
@@ -188,6 +231,15 @@ type Actions = {
   openHref: (href: string) => Promise<void>;
   toast: (t: Omit<Toast, "tone" | "dismissable"> & Partial<Toast>) => void;
   dismissToast: (id: string) => void;
+  /** A failed call: serve's own words; or, when serve didn't answer at all, the reconnecting notice,
+   * and for something you did (not `quiet`), that it didn't go through. */
+  fail: (e: unknown, quiet?: boolean) => void;
+  /** Lost for a while: try to reach serve now, not at the next retry. */
+  tryNow: () => void;
+  /** Lost for a while on a server: the connection screen, to check it or choose another. */
+  connectionSettings: () => void;
+  /** The text you sent has been put back in the message box. */
+  takeReturned: () => void;
   /** The one notice (a failed send, "That job made no files."): replaces the last; "" clears it. */
   say: (text: string, tone?: Toast["tone"]) => void;
 };
@@ -206,6 +258,8 @@ function chatHasJob(s: Pick<State, "chats" | "chatOn" | "jobs">, jobId: string):
 }
 
 let socket: WebSocket | null = null;
+/** The store's check that serve is there, for a failed call outside it (problemText). */
+let noAnswerHook: () => void = () => undefined;
 let started = false;
 let feedKey = 0;
 let jobsFetched = 0;
@@ -280,28 +334,183 @@ export const useStore = create<State & Actions>((set, get) => {
     }));
   }
 
+  // The socket is the one judge of whether serve is there. When it closes, the link is lost: tried
+  // again often, then less often, until it's back; meanwhile one notice says so (see Link).
+  let lostAt = 0;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let checking = false;
+  let blipAt = 0;
+  let settling = false;
+
   function connect(hs: { port: number; token: string }) {
     connection = hs;
-    socket = events(
+    const ws = events(
       hs,
       (m) => get().receive(m),
       () => {
-        set({ status: "lost" });
-        // Until the socket is back: not timed, and not dismissable, since it clears itself.
-        get().toast({ id: "lost", text: get().remote ? "Reconnecting to the server…" : "Reconnecting to Ombro…" });
-        setTimeout(() => connect(hs), 1000); // serve is still running: come back, and pick up what was missed
+        if (socket === ws) lose();
       },
     );
-    socket.onopen = () => {
-      set({ status: "connected" });
-      get().dismissToast("lost");
-      const sessions = Object.fromEntries(Object.values(get().conversations).map((c) => [c.id, c.seq]));
-      if (Object.keys(sessions).length) socket?.send(JSON.stringify({ type: "subscribe", sessions }));
+    socket = ws;
+    ws.onopen = () => {
+      if (socket === ws) void regained();
     };
+  }
+
+  function lose() {
+    const ws = socket;
+    socket = null;
+    if (ws) {
+      ws.onclose = ws.onopen = ws.onmessage = null;
+      if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) ws.close();
+    }
+    if (get().status === "failed") return; // told why already, on the page: no more tries
+    if (!lostAt) {
+      lostAt = Date.now();
+      set({ status: "lost" });
+    }
+    tellLink();
+    if (retry) clearTimeout(retry);
+    retry = setTimeout(() => {
+      retry = null;
+      if (connection) connect(connection);
+    }, retryAfter(Date.now() - lostAt));
+  }
+
+  /** The notice for the link as it is now: not timed and, until it's down, not dismissable, since it
+   * clears itself. Down, it says what to check, and offers to try now. */
+  function tellLink() {
+    const link = linkAfter(Date.now() - lostAt);
+    if (link !== get().link) set({ link });
+    const { remote, where } = get();
+    const { text, busy } = linkNotice(link, remote, where?.host ?? where?.address ?? "");
+    if (link !== "down") {
+      get().toast({ id: "lost", text, busy });
+      return;
+    }
+    const tryNow = { label: "Try now", run: () => get().tryNow() };
+    const second =
+      remote && where
+        ? { label: "Connection settings", run: () => get().connectionSettings() }
+        : !remote && inTauri
+          ? { label: "Restart Ombro", run: () => void get().connectNow() }
+          : undefined;
+    get().toast({ id: "lost", text, action: tryNow, ...(second ? { also: second } : {}) });
+  }
+
+  /** The socket is open again. After a loss, on a server: check it's still one this app can work
+   * with (it may have been updated, or rebuilt, while away); then everything on screen loads again. */
+  async function regained() {
+    const wasLost = lostAt > 0;
+    const api = get().api;
+    if (wasLost && get().remote && api) {
+      try {
+        const hello = await api.get<{ version?: string; protocol?: number }>("/hello");
+        if (hello.protocol !== PROTOCOL) return stop(tooOld(hello.version));
+        set({ serverVersion: hello.version ?? "" });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 403) {
+          return stop("The server has forgotten its connection with this computer. Connect again to pair it.");
+        }
+        if (unreachable(e)) return lose();
+      }
+    }
+    lostAt = 0;
+    if (retry) clearTimeout(retry);
+    retry = null;
+    set({ status: "connected", link: "ok" });
+    get().dismissToast("lost");
+    const sessions = Object.fromEntries(Object.values(get().conversations).map((c) => [c.id, c.seq]));
+    if (Object.keys(sessions).length) socket?.send(JSON.stringify({ type: "subscribe", sessions }));
+    if (!get().loaded) {
+      if (wasLost) void settle(); // lost while starting: finish starting
+      return;
+    }
+    if (!wasLost) return;
+    get().toast({ id: "back", text: get().remote ? "Reconnected to the server." : "Reconnected to Ombro.", ms: 3000 });
+    reloadAll();
+  }
+
+  /** Everything on screen, loaded again: what failed while serve was away fills itself in. */
+  function reloadAll() {
+    set((s) => ({ reloads: s.reloads + 1 }));
+    void get().refresh();
+    const { screen, screenArgs } = get();
+    if (screen === "report" && screenArgs) void get().readHandover(screenArgs);
+    else if (screen === "brief" && screenArgs) void get().readBrief(screenArgs);
+    else void get().load();
+  }
+
+  /** The link can't be used as it is (the server changed, or forgot this computer): say so, and stop. */
+  function stop(problem: string) {
+    lostAt = 0;
+    if (retry) clearTimeout(retry);
+    retry = null;
+    const ws = socket;
+    socket = null;
+    if (ws) {
+      ws.onclose = ws.onopen = ws.onmessage = null;
+      ws.close();
+    }
+    get().dismissToast("lost");
+    set({ status: "failed", problem, link: "ok" });
+  }
+
+  /** A call got no answer while the socket still looks open: it may not have noticed yet. Ask serve
+   * directly; no answer means it's gone, and an answer that it was a blip (what failed loads again). */
+  function noAnswer() {
+    if (lostAt || checking || !connection) return;
+    const api = get().api;
+    if (!api) return;
+    checking = true;
+    api
+      .get("/hello")
+      .then(
+        () => {
+          if (Date.now() - blipAt < 5000) return;
+          blipAt = Date.now();
+          reloadAll();
+        },
+        (e) => {
+          if (unreachable(e)) lose();
+        },
+      )
+      .finally(() => {
+        checking = false;
+      });
+  }
+  noAnswerHook = noAnswer;
+
+  /** The first load (summary, chats, preferences, set-up): after connecting, or once the link comes
+   * back if it was lost while starting. */
+  async function settle() {
+    const api = get().api;
+    if (!api || settling) return;
+    settling = true;
+    try {
+      await get().refresh();
+      const setup = await api.get<{ needed: string | null }>("/setup").catch(() => ({ needed: null }));
+      set({ setupNeeded: setup.needed });
+      if (setup.needed && !Object.values(get().conversations).some((c) => c.kind === "setup")) {
+        // First run: set-up is a conversation, as in the terminal. Its first question (what to
+        // call you) is asked under the home screen, which shows the team set-up has made.
+        set({ welcome: true });
+        await openSession({ flow: "setup" }, [], true);
+      }
+      set({ loaded: true });
+    } catch (e) {
+      if (unreachable(e)) lose(); // the starting panel stays, and this runs again once it's back
+      else set({ status: "failed", problem: String(e instanceof Error ? e.message : e) });
+    } finally {
+      settling = false;
+    }
   }
 
   return {
     status: "starting",
+    link: "ok",
+    reloads: 0,
+    returned: "",
     loaded: false,
     where: null,
     problem: "",
@@ -396,6 +605,14 @@ export const useStore = create<State & Actions>((set, get) => {
           try {
             hello = await api.get<{ version?: string; protocol?: number; notes?: string[] }>("/hello");
           } catch (e) {
+            if (unreachable(e)) {
+              // Not there yet (restarting after an update, say): the starting panel waits and tries
+              // again, saying more as time passes, and starting carries on once it answers.
+              set({ api, remote: true });
+              connection = hs;
+              lose();
+              return;
+            }
             const status = (e as { status?: number }).status;
             throw new Error(
               status === 403
@@ -415,16 +632,7 @@ export const useStore = create<State & Actions>((set, get) => {
           get().toast({ id: `start-note-${i}`, text, dismissable: true });
         }
         connect(hs);
-        await get().refresh();
-        const setup = await api.get<{ needed: string | null }>("/setup").catch(() => ({ needed: null }));
-        set({ setupNeeded: setup.needed });
-        if (setup.needed) {
-          // First run: set-up is a conversation, as in the terminal. Its first question (what to
-          // call you) is asked under the home screen, which shows the team set-up has made.
-          set({ welcome: true });
-          await openSession({ flow: "setup" }, [], true);
-        }
-        set({ loaded: true });
+        await settle();
       } catch (e) {
         set({ status: "failed", problem: String(e instanceof Error ? e.message : e) });
       }
@@ -433,13 +641,15 @@ export const useStore = create<State & Actions>((set, get) => {
     async refresh() {
       const api = get().api;
       if (!api) return;
+      // What doesn't load keeps what it was: serve away for a moment mustn't empty the chat list.
+      const was = get();
       const [summary, chats, commands, prefs, jobs, models] = await Promise.all([
-        api.get<Summary>("/summary").catch(() => null),
-        api.get<ChatRow[]>("/chats").catch(() => []),
-        api.get<CommandView[]>("/commands").catch(() => []),
-        api.get<Preferences>("/preferences").catch(() => null),
+        api.get<Summary>("/summary").catch(() => was.summary),
+        api.get<ChatRow[]>("/chats").catch(() => was.chats),
+        api.get<CommandView[]>("/commands").catch(() => was.commands),
+        api.get<Preferences>("/preferences").catch(() => was.prefs),
         api.get<JobRow[]>("/jobs").catch(() => null),
-        api.get<ModelList>("/models").catch(() => null),
+        api.get<ModelList>("/models").catch(() => was.models),
       ]);
       set({ summary, chats, commands, prefs, models });
       void get().loadCircle();
@@ -457,7 +667,8 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         set({ circle: await api.get<CircleView>("/circle"), circleProblem: "" });
       } catch (e) {
-        set({ circleProblem: problemText(e) });
+        if (unreachable(e)) noAnswer(); // keeps what it showed; loads again once serve is back
+        else set({ circleProblem: problemText(e) });
       }
     },
 
@@ -646,7 +857,7 @@ export const useStore = create<State & Actions>((set, get) => {
           set({ jobs: jobs.slice().reverse(), approvals, schedules });
         }
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e, true);
       }
     },
 
@@ -659,7 +870,7 @@ export const useStore = create<State & Actions>((set, get) => {
         void api.post(`/jobs/${encodeURIComponent(jobId)}/seen`).catch(() => undefined);
         set({ report, screen: "report", screenArgs: jobId });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e, true);
       }
     },
 
@@ -676,7 +887,8 @@ export const useStore = create<State & Actions>((set, get) => {
           const a = await api.attach(f.name, f);
           set((s) => ({ attached: [...s.attached, a] }));
         } catch (e) {
-          get().say(`${f.name} wasn't attached: ${e instanceof Error ? e.message : String(e)}`, "error");
+          if (unreachable(e)) get().fail(e);
+          else get().say(`${f.name} wasn't attached: ${e instanceof Error ? e.message : String(e)}`, "error");
         } finally {
           set((s) => ({ attaching: s.attaching - 1 }));
         }
@@ -691,7 +903,7 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         await openSession({ discuss: jobId });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -708,7 +920,7 @@ export const useStore = create<State & Actions>((set, get) => {
         ]);
         set({ brief, record: report?.report ? splitReport(report.report).record : "", screen: "brief", screenArgs: jobId });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e, true);
       }
     },
 
@@ -740,6 +952,10 @@ export const useStore = create<State & Actions>((set, get) => {
         await get().load("approvals");
         return r.results.filter((x) => x.error).map((x) => `${x.ref}: ${x.error}`);
       } catch (e) {
+        if (unreachable(e)) {
+          get().fail(e);
+          return [];
+        }
         return [e instanceof Error ? e.message : String(e)];
       }
     },
@@ -756,7 +972,7 @@ export const useStore = create<State & Actions>((set, get) => {
         get().say("");
         return await fn(api);
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
         return undefined;
       }
     },
@@ -778,6 +994,7 @@ export const useStore = create<State & Actions>((set, get) => {
         else openScreen(cmd.screen, args);
         return;
       }
+      let sentTo: string | null = null;
       try {
         let id = current;
         if (!id || !conversations[id] || conversations[id].state === "ended") {
@@ -800,6 +1017,7 @@ export const useStore = create<State & Actions>((set, get) => {
         set((s) => ({ conversations: { ...s.conversations, [id!]: addLocal(s.conversations[id!], "you", shown) } }));
         const body = files.length ? { text: trimmed, attachments: files.map((a) => a.path) } : { text: trimmed };
         if (files.length && !cmd) set({ attached: [] });
+        sentTo = id;
         const reply = await api.post<InputReply>(`/sessions/${id}/input`, body);
         if (reply.route) {
           const r = reply.route;
@@ -807,7 +1025,23 @@ export const useStore = create<State & Actions>((set, get) => {
           openScreen(r.screen, r.args);
         }
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        if (unreachable(e)) {
+          // It never got there: off the chat, and back in the message box to send again.
+          if (sentTo) {
+            const to = sentTo;
+            set((s) => {
+              const c = s.conversations[to];
+              const last = c?.lines[c.lines.length - 1];
+              if (!c || last?.kind !== "you") return {};
+              return { conversations: { ...s.conversations, [to]: { ...c, lines: c.lines.slice(0, -1) } } };
+            });
+          }
+          set({ returned: text, attached: files.length && !get().attached.length ? files : get().attached });
+          get().fail(e, true);
+          get().say(`Not sent: ${get().remote ? "the server" : "Ombro"} can't be reached just now. Your message is back in the box.`);
+          return;
+        }
+        get().fail(e);
       }
 
       function openScreen(name: string, args: string) {
@@ -830,7 +1064,7 @@ export const useStore = create<State & Actions>((set, get) => {
           } else {
             // From the home screen: a new chat, opening with the list.
             void openSession({}, [{ key: "local-0", kind: "lead", text }]).catch((e: unknown) =>
-              get().say(e instanceof Error ? e.message : String(e), "error"),
+              get().fail(e),
             );
           }
         }
@@ -863,7 +1097,7 @@ export const useStore = create<State & Actions>((set, get) => {
         );
         if (files.length) set({ attached: [] });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -883,14 +1117,15 @@ export const useStore = create<State & Actions>((set, get) => {
           }
         }
       } catch (e) {
-        get().say(`Your changes didn't reach the server: ${e instanceof Error ? e.message : String(e)}`, "error");
+        if (unreachable(e)) get().fail(e);
+        else get().say(`Your changes didn't reach the server: ${e instanceof Error ? e.message : String(e)}`, "error");
         return;
       }
       set((s) => ({ conversations: { ...s.conversations, [current]: addLocal(s.conversations[current], "you", "Done editing") } }));
       try {
         await api.post(`/sessions/${current}/answer`, { id: editing.id, value: null });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -913,7 +1148,7 @@ export const useStore = create<State & Actions>((set, get) => {
         set((s) => ({ copies: { ...s.copies, [path]: copy.saveAs } }));
         if (copy.local) await go(copy.local);
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
         throw e;
       }
     },
@@ -934,7 +1169,7 @@ export const useStore = create<State & Actions>((set, get) => {
           if (why) get().say(why);
         }
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -948,7 +1183,7 @@ export const useStore = create<State & Actions>((set, get) => {
         if (why) get().say(why);
       } catch (e) {
         // Such as a file outside Ombro's folders and the shared folders, which the app won't open.
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -975,7 +1210,7 @@ export const useStore = create<State & Actions>((set, get) => {
         const row = get().chats.find((c) => c.name === name);
         if (row) set((s) => ({ titles: { ...s.titles, [id]: row.title } }));
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -996,7 +1231,7 @@ export const useStore = create<State & Actions>((set, get) => {
         }
       } catch (e) {
         void api.get<ChatRow[]>("/chats").then((chats) => set({ chats }), () => undefined);
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -1013,7 +1248,7 @@ export const useStore = create<State & Actions>((set, get) => {
         set({ chats: r.chats });
       } catch (e) {
         void api.get<ChatRow[]>("/chats").then((chats) => set({ chats }), () => undefined);
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -1080,7 +1315,7 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         await openSession({ flow: "role.add", crew });
       } catch (e) {
-        get().say(e instanceof Error ? e.message : String(e), "error");
+        get().fail(e);
       }
     },
 
@@ -1101,6 +1336,33 @@ export const useStore = create<State & Actions>((set, get) => {
     say(text, tone = "info") {
       if (!text) get().dismissToast("notice");
       else get().toast({ id: "notice", text, tone, dismissable: true, ms: tone === "error" ? undefined : NOTICE_MS });
+    },
+
+    fail(e, quiet = false) {
+      if (!unreachable(e)) {
+        get().say(problemText(e), "error");
+        return;
+      }
+      noAnswer();
+      if (!quiet) get().say(notDone(get().remote));
+    },
+
+    tryNow() {
+      if (!lostAt || !connection) return;
+      if (retry) clearTimeout(retry);
+      retry = null;
+      get().toast({ id: "lost", text: `Trying to reach ${get().remote ? "the server" : "Ombro"}…`, busy: true });
+      connect(connection);
+    },
+
+    connectionSettings() {
+      // The connection screen, with why; if the server comes back meanwhile, the app does too.
+      set({ status: "failed", problem: "The server can't be reached. Check it's switched on and running Ombro, or connect to another." });
+      get().dismissToast("lost");
+    },
+
+    takeReturned() {
+      set({ returned: "" });
     },
   };
 });
@@ -1142,6 +1404,10 @@ function chatOf(id: string): string | undefined {
 /** A failed call in words: serve's own, or, when a server older than this app hasn't the page at all
  * (404), that it needs updating, with the version it runs. */
 export function problemText(e: unknown): string {
+  if (unreachable(e)) {
+    noAnswerHook();
+    return notDone(useStore.getState().remote);
+  }
   if (e instanceof ApiError && e.status === 404 && useStore.getState().remote) return behind(useStore.getState().serverVersion);
   return e instanceof Error ? e.message : String(e);
 }

@@ -7,6 +7,7 @@ import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
 import type { Screen } from "../store/store";
 import { useStore } from "../store/store";
+import { unreachable } from "../api/serve";
 import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { ReplyAvatar } from "./Avatar";
@@ -267,6 +268,8 @@ function AgainOffer({ text, offers }: { text: string; offers: JobOffer[] }) {
 function Delivered({ jobId }: { jobId: string }) {
   const api = useStore((s) => s.api);
   const openHandover = useStore((s) => s.openHandover);
+  const reloads = useStore((s) => s.reloads);
+  const fail = useStore((s) => s.fail);
   const [report, setReport] = useState<Report | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -275,11 +278,16 @@ function Delivered({ jobId }: { jobId: string }) {
       .get<Report>(`/jobs/${encodeURIComponent(jobId)}/report`)
       .then((r) => {
         setReport(r);
+        setProblem("");
         // It's been shown, once the window is: until then the menu bar keeps its alert.
         whenVisible(() => void api.post(`/jobs/${encodeURIComponent(jobId)}/seen`).catch(() => undefined));
       })
-      .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
-  }, [api, jobId]);
+      .catch((e: unknown) => {
+        // No answer: "Opening the handover…" stays, and it's fetched again once serve is back.
+        if (unreachable(e)) fail(e, true);
+        else setProblem(e instanceof Error ? e.message : String(e));
+      });
+  }, [api, jobId, reloads, fail]);
   if (problem) return <div className="line error">The handover could not be opened: {problem}</div>;
   if (!report) return <div className="line progress">Opening the handover…</div>;
   const summary = report.report ? reportSummary(splitReport(report.report).head) : "";

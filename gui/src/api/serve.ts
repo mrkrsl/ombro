@@ -42,11 +42,33 @@ export class ApiError extends Error {
   }
 }
 
+/** serve didn't answer at all: it is stopped, restarting (an update) or out of reach. Not a
+ * problem with what was asked, so the app says it's reconnecting rather than showing the browser's
+ * own words for it ("Load failed", "Failed to fetch"). */
+export class Unreachable extends Error {
+  constructor() {
+    super("Ombro can't be reached just now.");
+  }
+}
+
+export function unreachable(e: unknown): boolean {
+  return e instanceof Unreachable;
+}
+
+/** fetch, with no reply at all (it rejects) made an Unreachable. A reply, even an error, is an answer. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new Unreachable();
+  }
+}
+
 /** HTTP to serve, with the token. Replies are JSON; an error reply becomes an ApiError with serve's words. */
 export function client(hs: Handshake) {
   const base = `http://127.0.0.1:${hs.port}`;
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const r = await fetch(base + path, {
+    const r = await reach(base + path, {
       method,
       headers: { Authorization: `Bearer ${hs.token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -57,7 +79,7 @@ export function client(hs: Handshake) {
   }
   /** A file's bytes from GET /files, and where serve suggests keeping the copy. */
   async function bytes(path: string): Promise<{ data: Uint8Array; saveAs: string }> {
-    const r = await fetch(`${base}/files?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${hs.token}` } });
+    const r = await reach(`${base}/files?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${hs.token}` } });
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
       throw new ApiError(r.status, (data && data.error) || `${r.status}`);
@@ -67,7 +89,7 @@ export function client(hs: Handshake) {
   }
   /** PUT /files: a draft edited by hand goes back to the server. */
   async function putBytes(path: string, data: Uint8Array): Promise<void> {
-    const r = await fetch(`${base}/files?path=${encodeURIComponent(path)}`, {
+    const r = await reach(`${base}/files?path=${encodeURIComponent(path)}`, {
       method: "PUT",
       headers: { Authorization: `Bearer ${hs.token}`, "Content-Type": "application/octet-stream" },
       body: data as BodyInit,
@@ -79,7 +101,7 @@ export function client(hs: Handshake) {
   }
   /** POST /attachments: a file attached in the app, kept on the machine Ombro runs on. */
   async function attach(name: string, data: Blob): Promise<Attachment> {
-    const r = await fetch(`${base}/attachments?name=${encodeURIComponent(name)}`, {
+    const r = await reach(`${base}/attachments?name=${encodeURIComponent(name)}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${hs.token}`, "Content-Type": "application/octet-stream" },
       body: data,
