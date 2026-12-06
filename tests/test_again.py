@@ -193,3 +193,10 @@ def test_a_step_no_one_came_for_leaves_a_run_again_that_starts_the_job_again(job
     assert "no one was there to press Post on forum.invalid" in spec
     assert "hand it to the user (browser.hand_over): press Post on forum.invalid" in spec
     assert (new / "workspace" / "makers.md").is_file()
+
+
+@pytest.mark.parametrize("word", ["restart", "resume"])
+def test_restart_or_resume_with_no_job_names_its_own_command(home, word):
+    s = ChatSession(home)
+    s([], [f"/{word}"])
+    assert f"Say which job, for example: /{word} <job>" in s.output

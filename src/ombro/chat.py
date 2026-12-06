@@ -2078,8 +2078,9 @@ class Chat:
             "again unless they ask."
         }, None
 
-    def _unfinished_job(self, given: str) -> tuple[Path | None, str]:
-        """The job to carry on: the one named, else this chat's latest that didn't finish. (dir, why not)."""
+    def _unfinished_job(self, given: str, kind: str = "resume") -> tuple[Path | None, str]:
+        """The job to carry on: the one named, else this chat's latest that didn't finish. (dir, why not).
+        `kind` (restart or resume) names the command in the hint."""
         from ombro.session import again_plan
 
         if given:
@@ -2095,7 +2096,7 @@ class Chat:
                     return job_dir, ""
             except (jobs.JobNotFound, LookupError, OSError, mdfile.FrontMatterError):
                 continue
-        return None, "Say which job, for example: /resume " + (self.jobs[-1] if self.jobs else "<job>")
+        return None, f"Say which job, for example: /{kind} " + (self.jobs[-1] if self.jobs else "<job>")
 
     def _again_command(self, kind: str, rest: str) -> None:
         """/restart or /resume <job> [more]: typed, or sent by a button under a job that didn't finish.
@@ -2104,7 +2105,7 @@ class Chat:
 
         words = rest.split()
         more = bool(words) and words[-1].lower() == "more"
-        job_dir, why = self._unfinished_job(" ".join(words[:-1] if more else words))
+        job_dir, why = self._unfinished_job(" ".join(words[:-1] if more else words), kind)
         if job_dir is None:
             self.ui.say(why)
             return
@@ -2890,7 +2891,10 @@ class Chat:
     def _update_command(self, rest: str) -> None:
         """/update [@bob,anne] text: the user's own way in, so it's always "asked"."""
         if not circle_mod.active(self.home):
-            self.ui.say("Your circle is empty: add a folder you share with someone (`ombro circle add`) first.")
+            self.ui.say(
+                "Your circle is empty: add a folder you share with someone first, in Settings › Your circle "
+                "(or `ombro circle add` in a terminal)."
+            )
             return
         rest = rest.strip()
         to: list[str] = []

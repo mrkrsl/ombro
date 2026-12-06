@@ -185,6 +185,12 @@ type Actions = {
   call: <T>(fn: (api: Client) => Promise<T>) => Promise<T | undefined>;
   openPath: (path: string, how: "open" | "reveal") => Promise<void>;
   openFolder: (path: string) => Promise<void>;
+  /** /open: a job's workspace folder (the latest job's when none is named), opened here or, from a
+   * server, saved to this computer as the Jobs page's Files button does. */
+  openJob: (query: string) => Promise<void>;
+  /** The job a command names ("gopher", or its full id), or the latest job when none is named;
+   * null (and a notice saying why) when there is none. */
+  findJob: (query: string) => Promise<JobRow | null>;
   openHref: (href: string) => Promise<void>;
   toast: (t: Omit<Toast, "tone" | "dismissable"> & Partial<Toast>) => void;
   dismissToast: (id: string) => void;
@@ -773,7 +779,7 @@ export const useStore = create<State & Actions>((set, get) => {
       const word = trimmed.split(/\s+/)[0].toLowerCase();
       const cmd = trimmed.startsWith("/") ? get().commands.find((c) => c.name === word) : undefined;
       const args = trimmed.slice(word.length).trim();
-      if (cmd && (cmd.where === "app" || (cmd.where === "screen" && (!args || ["report", "open"].includes(cmd.screen))))) {
+      if (cmd && (cmd.where === "app" || (cmd.where === "screen" && (!args || ["report", "open", "jobs"].includes(cmd.screen))))) {
         if (cmd.where === "app") appCommand(cmd.name);
         else openScreen(cmd.screen, args);
         return;
@@ -811,6 +817,15 @@ export const useStore = create<State & Actions>((set, get) => {
       }
 
       function openScreen(name: string, args: string) {
+        // /open is no page: it opens a job's folder, and you stay where you are.
+        if (name === "open") return void get().openJob(args);
+        // /handover alone: the latest job's, as in the terminal.
+        if (name === "report" && !args.trim()) {
+          void get()
+            .findJob("")
+            .then((job) => job && get().readHandover(job.job_id));
+          return;
+        }
         const { screen, page } = screenFor(name);
         if (page) set({ settingsPage: page });
         get().show(screen, args);
@@ -936,6 +951,34 @@ export const useStore = create<State & Actions>((set, get) => {
       } catch (e) {
         get().say(e instanceof Error ? e.message : String(e), "error");
       }
+    },
+
+    async findJob(query) {
+      const api = get().api;
+      if (!api) return null;
+      const want = query.trim().split(/\s+/)[0] ?? "";
+      try {
+        if (!want) {
+          // Newest last, as serve lists them.
+          const rows = await api.get<JobRow[]>("/jobs");
+          const latest = rows.at(-1) ?? null;
+          if (!latest) get().say("No jobs yet. Brief a task with /brief.");
+          return latest;
+        }
+        // serve finds it as the terminal does: the full id, its start, or any part of it.
+        return await api.get<JobRow>(`/jobs/${encodeURIComponent(want)}`);
+      } catch (e) {
+        get().say(
+          e instanceof ApiError && e.status === 404 ? `There's no job matching “${want}”.` : e instanceof Error ? e.message : String(e),
+          "error",
+        );
+        return null;
+      }
+    },
+
+    async openJob(query) {
+      const job = await get().findJob(query);
+      if (job) await get().openFolder(`${job.path}/workspace`); // as the Jobs page's Files button
     },
 
     async openHref(href) {

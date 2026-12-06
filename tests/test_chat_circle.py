@@ -189,3 +189,8 @@ def test_a_job_lead_hears_the_circle_too(mark, bob, paired, job):
     assert "A job never sends updates" in sent["messages"][0]["content"]
     assert "circle__search" in {t["function"]["name"] for t in sent["tools"]}
     assert mid(bob)
+
+
+def test_the_update_command_without_a_circle_points_to_the_app_page(chat):
+    chat([], ["/update Hello."])
+    assert "Settings › Your circle" in chat.output

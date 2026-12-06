@@ -11,7 +11,9 @@ says who answers one typed in a conversation:
 - app: the interface itself (theme, help, quit)
 
 A screen command typed with more after it (`/approvals approve 3`) is a flow:
-it acts, rather than shows.
+it acts, rather than shows. Those in SCREEN_ARGS take what follows as the page's
+own (`/handover <job>`, `/open <job>`), and /jobs has nothing to act on, so it
+shows its page whatever follows.
 """
 
 from __future__ import annotations
@@ -62,6 +64,9 @@ COMMANDS = [
     Command("/quit", "leave Ombro", "app"),
 ]
 
+# Screen commands that stay screens with more typed after them (see the module's note).
+SCREEN_ARGS = ("report", "open", "jobs")
+
 # Typed but not listed: other names for listed commands, and /setup.
 ALIASES = {"/folders": "/folder", "/q": "/quit", "/exit": "/quit", "/report": "/handover"}
 UNLISTED = [
@@ -93,6 +98,6 @@ def route(text: str) -> tuple[str, Command | None]:
     if cmd is None:
         return "chat", None  # the chat says it doesn't know it
     rest = text.strip().partition(" ")[2].strip()
-    if cmd.where == "screen" and rest and cmd.screen not in ("report", "open"):
+    if cmd.where == "screen" and rest and cmd.screen not in SCREEN_ARGS:
         return "flow", cmd
     return cmd.where, cmd
