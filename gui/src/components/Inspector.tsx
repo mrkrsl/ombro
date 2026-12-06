@@ -1,13 +1,14 @@
 // The side panel, half the window beside the chat. At the top, its title: the chat's, then
-// "Working" while the chat's job runs, then "Delivered" (or how it ended) and when. Below it the
+// "Working" while the chat's job runs, then "Delivered" (or how it ended) and when; once the chat
+// has started more than one job, the title opens a list of them to pick which to show. Below it the
 // status area: before a job, the chat's own facts (who you're chatting with, the Lead's model,
 // usage); once the chat has started a job, that job's status, crew, approvals, folder, models,
 // usage and tools. Below that, while the job runs, the background work of every job, newest
 // first, with the switch for showing it in the chat too; once the job is delivered, its
 // handover and deliverables in place of it.
 
-import { useEffect, useState } from "react";
-import { PanelRight, Settings as Gear } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, PanelRight, Settings as Gear } from "lucide-react";
 import type { JobRow, JobStatus, Report } from "../api/types";
 import { usageText } from "../store/conversation";
 import { modelLabel } from "../store/models";
@@ -62,12 +63,32 @@ export function panelJob(jobs: JobRow[], ids: string[], picked: string | null, p
   return (pick && !newer ? pick : undefined) ?? newer ?? latest(mine.filter((j) => j.active)) ?? pick ?? latest(mine);
 }
 
+const isRunning = (j: JobRow) => j.active || j.status === "running";
+
+/** A chat's jobs in the order it started them, as the chat shows them. */
+export function chatJobs(jobs: JobRow[], ids: string[]): JobRow[] {
+  return jobs
+    .filter((j) => ids.includes(j.job_id))
+    .sort((a, b) => (a.created_at ?? a.job_id).localeCompare(b.created_at ?? b.job_id));
+}
+
+/** What the job menu says under a job's name: how it stands, when it ended, the files it made. */
+export function jobState(job: JobRow, files?: number): string {
+  if (isRunning(job)) return "Working…";
+  const t = Date.parse(job.finished_at ?? "");
+  const when = Number.isNaN(t) ? "" : ` ${stamp(t)}`;
+  const made = files ? ` · ${files} ${files === 1 ? "file" : "files"}` : "";
+  return `${ending(job.status).title}${when}${made}`;
+}
+
 export function Inspector() {
   const s = useStore();
   const conversation = s.current ? s.conversations[s.current] : null;
   const chatTitle = (s.current && s.titles[s.current]) || (s.screen === "chat" ? "New chat" : "");
-  const job = s.screen === "chat" ? panelJob(s.jobs, chatJobIds(s), s.panelJob, s.panelPickedAt) : undefined;
-  const running = !!job && (job.active || job.status === "running");
+  const ids = s.screen === "chat" ? chatJobIds(s) : [];
+  const job = s.screen === "chat" ? panelJob(s.jobs, ids, s.panelJob, s.panelPickedAt) : undefined;
+  const mine = chatJobs(s.jobs, ids);
+  const running = !!job && isRunning(job);
   const status = useJobStatus(job);
   const report = useReport(job && !running ? job : undefined);
   const crews = s.summary?.crews ?? [];
@@ -115,7 +136,7 @@ export function Inspector() {
       />
       <div className="inspector-top" data-tauri-drag-region>
         <div className="title" data-tauri-drag-region>
-          {s.screen === "chat" ? title : ""}
+          {s.screen !== "chat" ? "" : job && mine.length > 1 ? <JobMenu title={title} jobs={mine} current={job} /> : title}
         </div>
         <button className="icon-button" aria-label="Hide the side panel" onClick={s.toggleInspector}>
           <PanelRight size={22} />
@@ -167,7 +188,7 @@ export function Inspector() {
           {job && !running ? (
             report ? (
               <>
-                <HandoverText report={report} title={chatTitle || job.name} />
+                <HandoverText report={report} title={mine.length > 1 ? job.name : chatTitle || job.name} />
                 <Deliverables report={report} />
               </>
             ) : (
@@ -179,6 +200,110 @@ export function Inspector() {
         </div>
       </div>
     </aside>
+  );
+}
+
+/** The panel's title when the chat has started more than one job: a button opening the list of
+ * them, each by name with how it stands, so any job's handover is one pick away. */
+function JobMenu({ title, jobs, current }: { title: string; jobs: JobRow[]; current: JobRow }) {
+  const api = useStore((s) => s.api);
+  const openHandover = useStore((s) => s.openHandover);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const [files, setFiles] = useState<Record<string, number>>({});
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+
+  // Opened: the job on show is the one highlighted, and the ended jobs' files are counted.
+  useEffect(() => {
+    if (!open) return;
+    setAt(Math.max(0, jobs.findIndex((j) => j.job_id === current.job_id)));
+    list.current?.focus();
+    const away = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    if (!api) return () => document.removeEventListener("mousedown", away);
+    let live = true;
+    for (const j of jobs) {
+      if (isRunning(j) || j.job_id in files) continue;
+      api.get<Report>(`/jobs/${encodeURIComponent(j.job_id)}/report`).then(
+        (r) => live && setFiles((f) => ({ ...f, [j.job_id]: r.deliverables.filter((d) => d.kind !== "other").length })),
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+      document.removeEventListener("mousedown", away);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- counted once per opening
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const pick = (j: JobRow) => {
+    openHandover(j.job_id);
+    close();
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") setAt((i) => Math.min(jobs.length - 1, i + 1));
+    else if (e.key === "ArrowUp") setAt((i) => Math.max(0, i - 1));
+    else if (e.key === "Home") setAt(0);
+    else if (e.key === "End") setAt(jobs.length - 1);
+    else if (e.key === "Enter" || e.key === " ") pick(jobs[at]);
+    else if (e.key === "Escape") close();
+    else if (e.key === "Tab") setOpen(false);
+    else return;
+    if (e.key !== "Tab") e.preventDefault();
+  };
+
+  return (
+    <div className="job-menu" ref={box}>
+      <button
+        ref={button}
+        className="job-menu-button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={`${jobs.length} jobs in this chat`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="job-menu-title">{title}</span>{" "}
+        <span className="job-menu-count">
+          ({Math.max(1, jobs.findIndex((j) => j.job_id === current.job_id) + 1)} of {jobs.length})
+        </span>
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      {open && (
+        <ul
+          ref={list}
+          className="job-menu-list"
+          role="listbox"
+          tabIndex={-1}
+          aria-label="This chat's jobs"
+          aria-activedescendant={`job-menu-${at}`}
+          onKeyDown={keys}
+        >
+          {jobs.map((j, i) => (
+            <li
+              key={j.job_id}
+              id={`job-menu-${i}`}
+              role="option"
+              aria-selected={i === at}
+              aria-current={j.job_id === current.job_id || undefined}
+              onMouseEnter={() => setAt(i)}
+              onClick={() => pick(j)}
+            >
+              <span className="job-menu-name">{j.name}</span>
+              <span className="job-menu-state">{jobState(j, files[j.job_id])}</span>
+              {j.job_id === current.job_id && <Check className="job-menu-tick" size={16} aria-hidden />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
