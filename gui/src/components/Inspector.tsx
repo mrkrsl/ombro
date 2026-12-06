@@ -204,6 +204,7 @@ function useJobStatus(job: JobRow | undefined): JobStatus | null {
   const [status, setStatus] = useState<JobStatus | null>(null);
   const id = job?.job_id;
   const tokens = job?.total_tokens;
+  const reloads = useStore((s) => s.reloads);
   useEffect(() => {
     if (!api || !id) return setStatus(null);
     let live = true;
@@ -211,7 +212,7 @@ function useJobStatus(job: JobRow | undefined): JobStatus | null {
     return () => {
       live = false;
     };
-  }, [api, id, tokens]);
+  }, [api, id, tokens, reloads]);
   return status?.job_id === id ? status : null;
 }
 
@@ -221,6 +222,7 @@ function useReport(job: JobRow | undefined): Report | null {
   const [report, setReport] = useState<Report | null>(null);
   const id = job?.job_id;
   const finished = job?.finished_at;
+  const reloads = useStore((s) => s.reloads);
   useEffect(() => {
     if (!api || !id) return setReport(null);
     let live = true;
@@ -235,7 +237,7 @@ function useReport(job: JobRow | undefined): Report | null {
     return () => {
       live = false;
     };
-  }, [api, id, finished]);
+  }, [api, id, finished, reloads]);
   return report?.job_id === id ? report : null;
 }
 

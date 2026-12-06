@@ -857,6 +857,11 @@ a:visited {
   .foot .input-box > input {
     padding-left: 38px;
   }
+
+  /* The slash menu's commands start there too, so "/" and the command under it line up. */
+  .foot .slash li {
+    padding-left: calc((100cqw - 780px) / 2 + 24px + 38px);
+  }
 }
 
 .input-box > .attach {
@@ -1032,6 +1037,29 @@ a:visited {
   height: 12px;
 }
 
+/* Something under way (reconnecting): a ring turning slowly where the dot would be. */
+.toast-ring {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--alert);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: toast-ring 1.1s linear infinite;
+}
+
+@keyframes toast-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-ring {
+    animation-duration: 3s;
+  }
+}
+
 /* One line, cut with an ellipsis; the whole of it on hover. */
 .toast-text {
   flex: 1;
@@ -1191,6 +1219,20 @@ a:visited {
   padding: 40px 32px 150px; /* a little higher than before: more below than above */
 }
 
+/* A toast pushes the page down by its height (45px each). Centred, the home would move by only
+   half of that: the room kept below gives up the rest, so it moves as the other pages do. */
+.main:has(.toast) .home {
+  padding-bottom: 105px;
+}
+
+.main:has(.toast:nth-child(2)) .home {
+  padding-bottom: 60px;
+}
+
+.main:has(.toast:nth-child(3)) .home {
+  padding-bottom: 15px;
+}
+
 /* The avatar sits level with "Working with …": its middle on that line's middle. */
 .home-grid {
   display: grid;
@@ -1311,6 +1353,21 @@ a:visited {
 
 .startup-panel p {
   margin: 0;
+}
+
+/* Lost while starting: what's happening, and once it's down, what can be done. */
+.startup-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 420px;
+  padding: 0 16px;
+}
+
+.startup-actions {
+  display: flex;
+  gap: 10px;
 }
 
 /* -- resizing: a line to drag beside the sidebar and the side panel, below the title bar ------- */

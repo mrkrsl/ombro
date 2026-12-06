@@ -3,7 +3,7 @@
 // a labelled field.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Client } from "../../api/serve";
+import { unreachable, type Client } from "../../api/serve";
 import { problemText, useStore } from "../../store/store";
 import { behind } from "../../where";
 
@@ -12,6 +12,7 @@ export type Check = { blocked: string | null; warnings: string[] };
 /** Run calls to serve; a failure becomes `problem`, in serve's own words. */
 export function useAction() {
   const api = useStore((s) => s.api);
+  const fail = useStore((s) => s.fail);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const run = useCallback(
@@ -22,20 +23,25 @@ export function useAction() {
       try {
         return await fn(api);
       } catch (e) {
-        setProblem(problemText(e));
+        // No answer at all: a calm notice, not a problem on the page.
+        if (unreachable(e)) fail(e);
+        else setProblem(problemText(e));
         return undefined;
       } finally {
         setBusy(false);
       }
     },
-    [api],
+    [api, fail],
   );
   return { run, problem, setProblem, busy, api };
 }
 
-/** Load a view when the page opens, and again on `reload()`. */
+/** Load a view when the page opens, again on `reload()`, and again when the link to serve comes
+ * back. While serve can't be reached, the page keeps what it showed: the window says it's reconnecting. */
 export function useView<T>(path: string): { data: T | null; reload: () => Promise<void>; set: (d: T) => void; problem: string } {
   const api = useStore((s) => s.api);
+  const reloads = useStore((s) => s.reloads);
+  const fail = useStore((s) => s.fail);
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState("");
   const reload = useCallback(async () => {
@@ -44,12 +50,13 @@ export function useView<T>(path: string): { data: T | null; reload: () => Promis
       setData(await api.get<T>(path));
       setProblem("");
     } catch (e) {
-      setProblem(problemText(e));
+      if (unreachable(e)) fail(e, true);
+      else setProblem(problemText(e));
     }
-  }, [api, path]);
+  }, [api, path, fail]);
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, reloads]);
   return { data, reload, set: setData, problem };
 }
 
@@ -65,7 +72,10 @@ export function useRemoval() {
     try {
       setCheck(await fn());
     } catch (e) {
-      setProblem(problemText(e));
+      if (unreachable(e)) {
+        useStore.getState().fail(e);
+        setTarget(null);
+      } else setProblem(problemText(e));
     }
   }
   function cancel() {

@@ -112,6 +112,14 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   const picker = useRef<HTMLInputElement | null>(null);
   const editing = conversation?.editing ?? null;
   const [text, setText] = useState("");
+  // A message that didn't reach serve comes back here, to send again.
+  const returned = useStore((s) => s.returned);
+  const takeReturned = useStore((s) => s.takeReturned);
+  useEffect(() => {
+    if (!returned) return;
+    setText((t) => t || returned);
+    takeReturned();
+  }, [returned, takeReturned]);
   const [pick, setPick] = useState(0);
   const [menuClosed, setMenuClosed] = useState(false);
   const area = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);

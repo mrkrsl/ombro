@@ -24,7 +24,8 @@ import { Scheduled } from "./screens/Scheduled";
 import { Settings, settingsTitle } from "./screens/settings/Settings";
 import { isMac, onTrayOpen, quitApp, setTray, startZoom } from "./platform";
 import { shortcutFor } from "./shortcuts";
-import { useStore } from "./store/store";
+import { inTauri } from "./api/serve";
+import { linkNotice, useStore } from "./store/store";
 import { startUpdates } from "./updates";
 
 export default function App() {
@@ -107,7 +108,8 @@ export default function App() {
       <div className="startup">
         <div className="startup-panel">
           <Logo size={34} />
-          <p>{s.where && s.where.mode !== "local" ? "Connecting to the server…" : "Starting Ombro…"}</p>
+          <p>{(s.where && s.where.mode !== "local") || s.remote ? "Connecting to the server…" : "Starting Ombro…"}</p>
+          {(s.link === "slow" || s.link === "down") && <StartupLink />}
         </div>
       </div>
     );
@@ -206,6 +208,35 @@ export default function App() {
       {showInspector && <Inspector />}
       <LiveView />
       {s.restarting && <Restarting />}
+    </div>
+  );
+}
+
+/** On the starting panel, when the link was lost while starting: that it's still trying, then (down)
+ * what to check, with the same buttons as the notice the window shows once started. */
+function StartupLink() {
+  const { link, remote, where, tryNow, connectionSettings, connectNow } = useStore();
+  const { text } = linkNotice(link, remote, where?.host ?? where?.address ?? "");
+  return (
+    <div className="startup-link">
+      <p>{text}</p>
+      {link === "down" && (
+        <div className="startup-actions">
+          <button className="secondary" onClick={tryNow}>
+            Try now
+          </button>
+          {remote && where && (
+            <button className="secondary" onClick={connectionSettings}>
+              Connection settings
+            </button>
+          )}
+          {!remote && inTauri && (
+            <button className="secondary" onClick={() => void connectNow()}>
+              Restart Ombro
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
