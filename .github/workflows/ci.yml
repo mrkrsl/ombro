@@ -9,6 +9,9 @@ on:
   # job that waits 15 minutes for one is cancelled, which blocks the merge. Not on a tag either:
   # a tag goes on a commit main has just tested, and the Release workflow builds it all again.
   # Run a branch with no pull request by hand (workflow_dispatch).
+  # The first job, changes, skips the tests where they'd only repeat: a merge that leaves the
+  # files exactly as the pull request had them, or a change that only sets the version. A skipped
+  # job counts as passed for the branch rules. Anything it can't tell runs them.
   push:
     branches: [main]
   pull_request:
@@ -28,7 +31,23 @@ env:
   FORCE_COLOR: "1"
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      test: ${{ steps.decide.outputs.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # both sides of the change
+      - id: decide
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_needs_tests.py
+
   lint:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +57,12 @@ jobs:
 
   python:
     name: python (Linux, ${{ matrix.python }})
+    # Runs either way, skipping its steps: a matrix job skipped whole reports under a name the
+    # branch rules don't know, which would block the merge.
+    needs: changes
+    if: ${{ !cancelled() }}
+    env:
+      TEST: ${{ needs.changes.outputs.test != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,15 +70,21 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.TEST == 'true'
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: env.TEST == 'true'
         with:
           python-version: ${{ matrix.python }}
       - name: bubblewrap (code.run's sandbox on Linux)
+        if: env.TEST == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
-      - run: uv run pytest -q
+      - if: env.TEST == 'true'
+        run: uv run pytest -q
 
   python-macos:
     name: python (macOS, 3.14)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +94,8 @@ jobs:
       - run: uv run pytest -q
 
   gui:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -79,6 +112,8 @@ jobs:
       - run: npm run build # tsc, then vite
 
   rust:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -101,6 +136,8 @@ jobs:
       - run: cargo test --locked
 
   audit:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,6 +160,8 @@ jobs:
         run: cargo audit
 
   gitleaks:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
