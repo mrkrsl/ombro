@@ -109,7 +109,7 @@ MEMORY_CHAT_DEFAULTS: dict[str, Any] = {
     "chat_max_tokens": 200_000,
     "chat_history_chars": 200_000,
     "chat_attach_chars": 40_000,
-    "fetch_max_query": 200,
+    "fetch_max_query": 1000,
     "chat_calls_per_message": 20,
     "chat_tool_max_calls": {},  # by hand only: a chat counts only what a job does (paid services)
 }
@@ -229,7 +229,7 @@ class Limits:
     chat_max_tokens: int | None = 200_000
     chat_history_chars: int | None = None  # None: as much as the model's context holds
     chat_attach_chars: int = 100_000  # of an attached file's text, in the message to Ombro
-    fetch_max_query: int = 200  # characters after ? in an address web.fetch will fetch
+    fetch_max_query: int = 1000  # characters after ? in an address web.fetch will fetch
     chat_calls_per_message: int = 20
     chat_tool_max_calls: dict[str, int] = field(default_factory=dict)
     schedule_grace: float = 900.0

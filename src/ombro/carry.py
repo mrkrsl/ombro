@@ -1,7 +1,7 @@
 """What a job carries to other sites through the browser, once it has read private material.
 
 A job (or a chat) that has only read the web is not held back here at all. Once it has read
-private material (a shared folder, memory, or anything through an MCP, API or Composio tool:
+private material (a shared folder, or anything through an MCP, API or Composio tool:
 Notion, email, a spreadsheet) every site it types into or opens is someone else's, so:
 
 - a budget of text typed into, or submitted to, each site (BUDGET characters a site, per job);
@@ -10,6 +10,9 @@ Notion, email, a spreadsheet) every site it types into or opens is someone else'
 - before typing, submitting or opening an address, the text is checked against the private
   material the job has read: a long run of its words, or an encoded copy, is held back, and
   the role is told why.
+
+None of this applies on the user's allowed sites (Settings › Browser Use): they chose to trust those
+with what Ombro types and sends there.
 
 An address Ombro has opened before, in any job or chat, is opened again without these checks:
 the site already has it from this person, so opening it again carries nothing new. A job may keep
@@ -51,7 +54,9 @@ OPENED_MAX = 20_000  # hashes kept; the oldest go first
 SIGNED_IN = "your signed-in pages on {site}"  # a source: what a page read signed in to a site shows
 
 # Native tools whose results are the user's own material. Every outward tool (MCP, API, Composio) is too.
-PRIVATE_TOOLS = {"memory.search", "memory.read", "memory.list", "folders.read", "folders.list", "circle.search"}
+# Not memory (7 Dec 2026): what Ombro knows about the user (their usual coffee, their address) is there
+# to be used for them, on any site; their files, email and connected services stay private.
+PRIVATE_TOOLS = {"folders.read", "folders.list", "circle.search"}
 WORD = re.compile(r"[^\W_]+")
 B64 = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
 HEX = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")

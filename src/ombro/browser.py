@@ -137,6 +137,7 @@ ELEMENTS_MAX = 120
 TYPE_MAX = 200  # characters typed into a field, unless fetch_max_query says otherwise
 HANDED_FOR = 600.0  # seconds after the user's own final press on a page in which Ombro won't press one there
 TYPE_LONG = 20_000  # on an allowed site in Permissive, and anywhere in Unrestricted (a post, a message)
+QUIET_PAGES = ("web.fetch", "web.search")  # pages that open behind the one being worked on
 PAGES_MAX = 4  # pages (tabs) open at once in a job: one per role, the oldest closed first
 
 PAGE_NOTE = (
@@ -149,21 +150,37 @@ REFUSED_FIELD = (
 )
 # A form waits for the user's approval when it commits them to something (by what its button or
 # its address says) or carries their details; any other form is sent in the job (see form_check).
+# Adding to a basket and going to the checkout commit to nothing: they can be undone, and nothing is
+# paid until the press that pays (Pay now, Place order, Buy now), which is listed here.
 COMMIT_WORDS = re.compile(
-    r"\b(buy|pay|purchase|order|checkout|check out|subscribe|sign ?up|register|send|post|publish|delete|book|"
-    r"reserve|donate|upload|comment|add to (?:cart|basket|bag))\b",
+    r"\b(buy|pay|purchase|order|subscribe|sign ?up|register|send|post|publish|delete|book|"
+    r"reserve|donate|upload|comment)\b",
     re.IGNORECASE,
 )
+# Not the basket (/cart/add, /basket) or the way into the checkout (/checkout): see COMMIT_WORDS.
+# Matched at the start of a part of the path (between / - _ .), so /orders and /bookings count but
+# /border and /facebook don't.
 COMMIT_PATHS = re.compile(
-    r"(checkout|order|pay|subscri|sign-?up|register|cart|basket|book|donat|comment|"
-    r"contact|delete|unsubscribe|newsletter)",
+    r"(?:^|[/_.-])(order|pay|subscri|sign-?up|register|book|donat|comment|contact|delete|unsubscribe|newsletter)",
     re.IGNORECASE,
 )
+
+
+def presses(el: dict) -> bool:
+    """Whether clicking `el` is pressing a button, which its words can make the final press. A link, a
+    choice (a tick box, a radio: "Subscribe & save"), a list, a tab or a summary only picks or opens."""
+    if el.get("tag") in ("a", "select", "summary", "option", "label") or el.get("role") in ("link", "tab", "option"):
+        return False
+    return not (el.get("tag") == "input" and el.get("type") in ("checkbox", "radio"))
+
+
 # A field is the user's details by what it's called (name, id, label, placeholder, autocomplete) or its type.
+# Only what reaches you: how to contact you, where you live, who you are. A message, a company or a
+# username isn't (a message form is caught by its Send or Post button), and "name" alone counts only
+# as the whole of a field's name (not "Name on gift message").
 PERSONAL = re.compile(
-    r"(e-?mail|phone|mobile|\btel\b|surname|(first|last|full|given|family|your|user)[ _-]?name|^name$|\bname\b|"
-    r"address|street|\bcity\b|\btown\b|county|post[ _-]?code|\bzip\b|birth|\bdob\b|gender|company|"
-    r"organi[sz]ation|job[ _-]?title|message|comment|feedback|enquiry|inquiry|username)",
+    r"(e-?mail|phone|mobile|\btel\b|surname|(first|last|full|given|family|your)[ _-]?name|^\s*name\s*$|"
+    r"address|street|\bcity\b|\btown\b|county|post[ _-]?code|\bzip\b|birth|\bdob\b)",
     re.IGNORECASE,
 )
 LOOKS_PERSONAL = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]{2,}|\+?\d[\d\s().-]{7,}\d", re.IGNORECASE)
@@ -803,7 +820,9 @@ class Browser:
             oldest = next(iter(self.pages))
             self.pages.pop(oldest).close()
         first = not self.pages
-        p = Page(self, cdp)
+        # web.fetch and web.search read pages for the job behind its back: in a window the user is
+        # watching, their tabs open behind the page Ombro is working on, never in front of it.
+        p = Page(self, cdp, background=key in QUIET_PAGES and self.window == "real")
         self.pages[key] = p
         if first and self.window == "real" and self.profile:
             self._settle_window(cdp)
@@ -999,7 +1018,7 @@ def _identity(cdp: Cdp, context: str, version: dict[str, Any], timeout: float) -
 
 
 class Page:
-    def __init__(self, browser: Browser, cdp: Cdp):
+    def __init__(self, browser: Browser, cdp: Cdp, background: bool = False):
         self.browser, self.cdp = browser, cdp
         self.closed = False
         self.loads = 0  # load events seen
@@ -1012,6 +1031,8 @@ class Page:
             self.target, browser._spare = browser._spare, None
         else:
             where = {"browserContextId": browser.context} if browser.context else {}
+            if background:
+                where["background"] = True
             self.target = cdp.send("Target.createTarget", {"url": "about:blank", **where})["targetId"]
         self.session = cdp.send("Target.attachToTarget", {"targetId": self.target, "flatten": True})["sessionId"]
         self._children: set[str] = set()  # sessions of the page's frames and workers in other processes
@@ -1400,7 +1421,7 @@ ELEMENT_JS = r"""
   const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
   const id = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
   const secret = type === 'password' || type === 'file' || /^cc-|one-time-code|password/.test(ac) ||
-                 /pass(word)?|card.?num|cvv|cvc|csc|security.?code|iban|sort.?code|account.?num|routing/.test(id);
+                 /password|passcode|passwd|card.?num|cvv|cvc|csc|security.?code|iban|sort.?code|account.?num|routing/.test(id);
   const label = String(el.getAttribute('aria-label') || (e => { const l = e.labels && e.labels[0]; if (!l) return ''; const c = l.cloneNode(true); c.querySelectorAll('select,input,textarea,button').forEach(x => x.remove()); return c.textContent; })(el) ||
                 el.getAttribute('aria-placeholder') || el.innerText || el.value || el.placeholder || el.name || el.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   // A form that only fetches a page (method GET, as most search boxes are) is reading: where it would lead.
@@ -1412,7 +1433,7 @@ ELEMENT_JS = r"""
     u.search = new URLSearchParams(Array.from(data, ([k, v]) => [k, typeof v === 'string' ? v : ''])).toString();
     leads = u.href;
   }
-  return {ref, tag, type, label, selector: css(el), form: form ? css(form) : null, href: tag === 'a' ? el.href : null, leads,
+  return {ref, tag, type, role: (el.getAttribute('role') || '').toLowerCase(), label, selector: css(el), form: form ? css(form) : null, href: tag === 'a' ? el.href : null, leads,
           field: (['input','textarea','select'].includes(tag) && !['button','submit','image','reset'].includes(type)) || $editable(el),
           editable: $editable(el) && !['input','textarea'].includes(tag),
           submits: !!form && ((tag === 'button' && (type === '' || type === 'submit')) || (tag === 'input' && ['submit','image'].includes(type))),
@@ -1445,7 +1466,8 @@ FORM_JS = r"""
     else if (tag === 'select') { changed = Array.from(e.options).some(o => o.selected !== o.defaultSelected); value = (e.selectedOptions[0] || {}).text || ''; }
     else { changed = e.value !== e.defaultValue; value = e.value; }
     if (!changed) continue;
-    out.fields.push({label: label(e), id: [e.name, e.id, label(e), e.placeholder, e.getAttribute('autocomplete')].join(' '),
+    const names = [e.name, e.id, label(e), e.placeholder, e.getAttribute('autocomplete')].filter(Boolean).map(String);
+    out.fields.push({label: label(e), id: names.join(' '), names,
                      type: tag === 'textarea' ? 'textarea' : (type || tag), choice, value: String(value).slice(0, 5000)});
   }
   return out;
@@ -1590,8 +1612,8 @@ def form_reasons(p: "Page", button_selector: str, pending: dict[str, str] | None
     """Why sending this form needs the user's approval, or [] when it can be sent in the job.
     It needs approval when it commits them to something (its button or address says buy, pay, order,
     book, subscribe, sign up, send, post, delete...) or carries their details: a field for a name,
-    email, phone, address, postcode, birth date or a message, a value that looks like an email
-    address or phone number, or more than `cap` characters typed in all."""
+    email, phone, address, postcode or birth date, a value that looks like an email address or phone
+    number, or more than `cap` characters typed in all."""
     f = p.eval(f"({_deep(FORM_JS)})({json.dumps(button_selector)}, {json.dumps(pending or {})})")
     if not f:
         raise ToolInputError("that button is no longer on the page")
@@ -1607,7 +1629,7 @@ def form_reasons(p: "Page", button_selector: str, pending: dict[str, str] | None
     typed = 0
     for x in f.get("fields") or []:
         name = x.get("label") or x.get("type")
-        if x.get("type") in ("email", "tel", "textarea") or PERSONAL.search(x.get("id") or ""):
+        if x.get("type") in ("email", "tel") or any(PERSONAL.search(n) for n in x.get("names") or [x.get("id") or ""]):
             why.append(("details", f'"{name}" is for the user\'s details'))
         elif LOOKS_PERSONAL.search(x.get("value") or ""):
             why.append(("details", f'"{name}" holds what looks like an email address or phone number'))
@@ -2052,11 +2074,12 @@ def browser_tools(browser: Browser) -> list[Tool]:
             site = site_of(el.get("url") or "")
             may_press(el, form_reasons(p, el["selector"], None, rules.cap(site, ctx)), ctx)
             pressed = True
-        elif el["tag"] != "a" and COMMIT_WORDS.search(el.get("label") or ""):
+        elif presses(el) and COMMIT_WORDS.search(el.get("label") or ""):
             may_press(el, [("commit", f'its label says "{el.get("label")}"')], ctx)
             pressed = True
-        if el.get("href"):
-            _check_address(el["href"], ctx)
+        if el.get("href") and not el["href"].startswith(("http://", "https://")):
+            # The page's own link: however long its address, it's the site's, not one Ombro built.
+            raise ToolInputError("only http and https addresses can be opened")
         if searching:
             _check_address(el["leads"], ctx)
         if el.get("field") and el.get("type") not in ("checkbox", "radio"):
@@ -2105,19 +2128,24 @@ def browser_tools(browser: Browser) -> list[Tool]:
         # A page's script sees each character as it is typed: once the job holds private material,
         # typing counts as sending to that site. Unrestricted records it, but doesn't hold it.
         label = _short(el.get("label"), 60)
-        if rules.mode != "unrestricted" and not _carry_typing(
-            ctx,
-            where,
-            text,
-            f'type into "{label}" on {where}',
-            [f"Page: {el.get('url')}", f"Field: {label}", f"Text: {text}"],
+        # An allowed site is one the user trusts with what Ombro types there: no checks.
+        if (
+            rules.mode != "unrestricted"
+            and not rules.allowed(where)
+            and not _carry_typing(
+                ctx,
+                where,
+                text,
+                f'type into "{label}" on {where}',
+                [f"Page: {el.get('url')}", f"Field: {label}", f"Text: {text}"],
+            )
         ):
             raise ToolInputError(
                 ctx.carry.held(f"Not typed into {where}", ctx.carry.typing(where, text))
                 + " If the user needs it sent, give it to browser.submit as a field: the form then "
                 "waits for the user's approval. Otherwise say in did_not_do what you could not type."
             )
-        if ctx.carry is not None and ctx.carry.private:
+        if ctx.carry is not None and ctx.carry.private and not rules.allowed(where):
             ctx.carry.spend(where, len(text))
         p.fill(el["selector"], text)
         ctx.record(
@@ -2175,7 +2203,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
             reasons = [(k, t) for k, t in reasons if k in ("commit", "secret")]  # details go on an allowed site
         why = [t for _, t in reasons]
         carry, carried = ctx.carry, False
-        if carry is not None and carry.private and rules.mode != "unrestricted":
+        if carry is not None and carry.private and rules.mode != "unrestricted" and not rules.allowed(site):
             # Once the job holds private material, a form that would carry it, or more than the site's
             # budget, waits for the user like one that carries their details.
             where = site_of(button["url"])

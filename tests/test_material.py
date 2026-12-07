@@ -95,4 +95,4 @@ def test_a_fetch_cannot_carry_data_out_in_its_address(home, tmp_path):
     ctx = ToolContext(tmp_path, "researcher")
     assert fetch.handler({"url": "https://example.invalid/page?q=teapots"}, ctx)["content"]
     with pytest.raises(ToolInputError, match="after '\\?'"):
-        fetch.handler({"url": "https://example.invalid/collect?d=" + "x" * 300}, ctx)
+        fetch.handler({"url": "https://example.invalid/collect?d=" + "x" * 1200}, ctx)

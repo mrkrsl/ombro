@@ -1733,7 +1733,7 @@ class Chat:
 
     def _act(self, tool, args: dict) -> dict[str, Any]:
         """A tool that changes or sends something, used by Ombro in chat. The job's rules, with you
-        here: what a job would stage for approval (and anything external) asks you first, in the chat.
+        here: what a job would stage for approval asks you first, in the chat.
         You are asked once per thing worked on: after a yes, later calls on the same sheet, document or
         page in the same service go ahead, unless they send, share, delete or spend (outward.Scope)."""
         from ombro import outward
@@ -1752,8 +1752,10 @@ class Chat:
         decision = outward.decide(setting, tool.name, effect, settings)
         if decision == "refuse":
             return {"error": f"{tool.name} is refused by the user's settings."}
-        if effect == "external" and (carried or tool.name not in (setting.get("allow") or [])):
-            decision = "stage"  # reaches people outside, or spends: never without the user's yes in chat
+        if effect == "external" and (carried or (self.carry.private and tool.name not in (setting.get("allow") or []))):
+            # After the user's private material, reaching outside waits for their yes, as in a job. Otherwise
+            # the preset decides: balanced asks, auto (the user's choice) goes ahead.
+            decision = "stage"
         held = (
             decision == "allow"
             and effect == "internal"

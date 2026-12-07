@@ -22,7 +22,8 @@ def holding() -> Carry:
 
 
 def test_what_counts_as_private():
-    assert is_private("memory.search") and is_private("folders.read")
+    assert is_private("folders.read") and is_private("circle.search")
+    assert not is_private("memory.search")  # what Ombro knows about the user is used for them
     assert is_private("notion.search", outward=True)  # anything through an MCP, API or Composio tool
     assert is_private("workspace.read", args={"path": "shared/clients/a.md"})
     assert not is_private("workspace.read", args={"path": "workspace/notes.md"})  # the job's own file
