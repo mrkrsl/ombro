@@ -68,3 +68,16 @@ def test_the_bump_script_changes_every_copy_and_nothing_else(tmp_path):
 def test_the_bump_script_refuses_a_bad_version(tmp_path):
     with pytest.raises(SystemExit):
         _bump_script().bump("v0.2", tmp_path)
+
+
+def test_the_summary_shows_the_core_version(monkeypatch):
+    # The TUI's welcome panel reads this; in the frozen app there is no package metadata.
+    import importlib.metadata
+
+    from ombro import views
+
+    def no_metadata(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", no_metadata)
+    assert views.version() == ombro.__version__
