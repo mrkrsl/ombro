@@ -515,6 +515,7 @@ class Chat:
         self.schedule_wish = ""  # when the user wants the work being briefed to run, if on a schedule
         self.asks_after_brief = getattr(self, "asks_after_brief", False)  # a session asks now / schedule / later
         self.attached: list[str] = []  # files attached in this chat (under Files/): given to its briefs and jobs
+        self.via = ""  # the chat app it was started from (telegram), shown with it in the app
         self.turn_images: list[Path] = []  # images attached to the message being answered: shown to a model that sees
         self.ended = "you ended the chat"
         # When the chat was last used, and how many turns (yours and Ombro's) it had then:
@@ -639,6 +640,7 @@ class Chat:
         self.id = str(meta.get("id") or self.id)
         self.jobs = [str(j) for j in meta.get("jobs") or []]
         self.attached = [str(a) for a in meta.get("attached") or []]
+        self.via = str(meta.get("via") or "")
         self.tainted = bool(meta.get("tainted"))  # what it read may still steer Ombro's words
         # Everything said in it comes back, for the Lead too: its turns, the interviews held in it
         # (your answers and its questions), and Ombro's notices of what came back.
@@ -3441,6 +3443,7 @@ class Chat:
             "id": self.id,
             "jobs": self.jobs,
             **({"attached": self.attached} if self.attached else {}),
+            **({"via": self.via} if self.via else {}),
             **({"tainted": True} if self.tainted else {}),
             "refused_tools": sorted(set(self.refused)),
             "limits": {"max_tokens": self.limits.max_tokens, "tool_max_calls": self.limits.tool_max_calls},

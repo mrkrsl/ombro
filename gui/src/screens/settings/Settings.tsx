@@ -1,12 +1,13 @@
 // Settings (designs 09–16): its own sub-navigation beside the page. /preferences, /crew, /folder,
 // /tools, /skills and /models open it at their page. Three groups, a space between each: you and
 // the people you work with (You, Your circle); what Ombro works with (Crews, Folders, Tools, Skills);
-// and Setup, how Ombro runs, with Browser Use beneath it, at the foot of the list.
+// and Setup, how Ombro runs, with Chat apps and Browser Use beneath it, at the foot of the list.
 
-import { BadgeCheck, CircleUserRound, Folder, Globe, Orbit, Settings2, UserRoundGroup, Wrench } from "lucide-react";
+import { BadgeCheck, CircleUserRound, Folder, Globe, Orbit, Settings2, Smartphone, UserRoundGroup, Wrench } from "lucide-react";
 import type { ReactElement } from "react";
 import { useStore, type SettingsPage } from "../../store/store";
 import { BrowserUse } from "./BrowserUse";
+import { ChatApps } from "./ChatApps";
 import { Circle } from "./Circle";
 import { Crews } from "./Crews";
 import { Folders } from "./Folders";
@@ -23,6 +24,7 @@ const PAGES: [SettingsPage, string, ReactElement][] = [
   ["tools", "Tools", <Wrench key="t" size={22} />],
   ["skills", "Skills", <BadgeCheck key="s" size={22} />],
   ["setup", "Setup", <Settings2 key="u" size={22} />],
+  ["chat-apps", "Chat apps", <Smartphone key="m" size={22} />],
   ["browser", "Browser Use", <Globe key="b" size={22} />],
 ];
 
@@ -44,6 +46,7 @@ export function Settings() {
     tools: <Tools />,
     skills: <Skills />,
     setup: <Setup />,
+    "chat-apps": <ChatApps />,
     browser: <BrowserUse />,
   };
   return (

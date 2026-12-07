@@ -146,6 +146,7 @@ class ChatRow(TypedDict):
     when: str
     id: str | None
     jobs: list[str]
+    via: NotRequired[str]  # the chat app it was started from (telegram), or ""; an older server has none
     pinned: bool  # kept at the top of the list
 
 

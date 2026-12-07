@@ -216,11 +216,11 @@ describe("Settings › You", () => {
     expect(calls.some(([, p]) => p === "/memory/legal")).toBe(false);
   });
 
-  it("lists the pages in three groups, Setup and Browser Use last", async () => {
+  it("lists the pages in three groups, Setup, Chat apps and Browser Use last", async () => {
     render(<Settings />);
     const links = within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("button");
     expect(links.map((l) => l.textContent?.trim())).toEqual([
-      "You", "Your circle", "Crews", "Folders", "Tools", "Skills", "Setup", "Browser Use",
+      "You", "Your circle", "Crews", "Folders", "Tools", "Skills", "Setup", "Chat apps", "Browser Use",
     ]);
     expect(links.filter((l) => l.classList.contains("apart")).map((l) => l.textContent?.trim())).toEqual(["Crews", "Setup"]);
     expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
