@@ -46,7 +46,7 @@ COMMANDS = [
     Command("/stop", "stop a job; it writes its handover first", "session"),
     Command("/open", "open a job's workspace folder", "screen", "open"),
     Command("/approvals", "what waits for your approval", "screen", "approvals"),
-    Command("/schedule", "scheduled jobs", "screen", "scheduled"),
+    Command("/schedule", "scheduled jobs; /schedule add <spec> <when> puts one on a schedule", "screen", "scheduled"),
     Command("/crew", "crews and their roles", "screen", "settings/crews"),
     Command("/role", "add or edit a role", "flow"),
     Command("/model", "which model Ombro and each role use", "flow"),
@@ -72,6 +72,7 @@ ALIASES = {"/folders": "/folder", "/q": "/quit", "/exit": "/quit", "/report": "/
 UNLISTED = [
     Command("/setup", "set Ombro up again", "flow"),
     Command("/pass-on", "pass on an update a job suggested (its buttons send this)", "chat"),
+    Command("/next", "brief the next task a job suggested (its buttons send this)", "chat"),
 ]
 
 _BY_NAME = {c.name: c for c in COMMANDS + UNLISTED}

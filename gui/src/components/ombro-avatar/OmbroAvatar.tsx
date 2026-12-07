@@ -68,6 +68,29 @@ function seeded(seed: string | number | undefined): () => number {
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** Small and square to the page, the grid is laid on whole screen pixels: a cell or a gap that falls
+ * between two is smoothed across both, and the avatar looks soft. Its cells and gaps are rounded to
+ * whole screen pixels, the space left over goes round the edge, and cells only a few screen pixels
+ * across lose their rounded corners, which can't be drawn that small. Null when slanted or large,
+ * where the grid is drawn as designed. */
+export function crispGrid(
+  size: number,
+  slant: boolean,
+  dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+): { cell: number; gap: number; padding: string; square: boolean } | null {
+  if (slant || size >= 48) return null;
+  const g = GEOMETRY;
+  const side = Math.round(size * dpr);
+  const gap = Math.max(1, Math.round(size * g.gap * dpr));
+  const pad = Math.round(size * g.padding * dpr);
+  const cell = Math.max(1, Math.floor((side - 2 * pad - 7 * gap) / 8));
+  const spare = side - (8 * cell + 7 * gap);
+  const before = Math.floor(spare / 2);
+  const after = spare - before;
+  const px = (n: number) => `${n / dpr}px`;
+  return { cell: cell / dpr, gap: gap / dpr, padding: `${px(before)} ${px(after)} ${px(after)} ${px(before)}`, square: cell < 6 };
+}
+
 export const OmbroAvatar = forwardRef<OmbroAvatarHandle, OmbroAvatarProps>(function OmbroAvatar(
   {
     size = 32,
@@ -181,6 +204,7 @@ export const OmbroAvatar = forwardRef<OmbroAvatarHandle, OmbroAvatarProps>(funct
 
   const g = GEOMETRY;
   const skew = slant ? `skewY(${g.skewY}deg) skewX(${g.skewX}deg)` : "none";
+  const grid = crispGrid(size, slant);
   const tile: CSSProperties = {
     position: "absolute",
     width: size,
@@ -212,19 +236,19 @@ export const OmbroAvatar = forwardRef<OmbroAvatarHandle, OmbroAvatarProps>(funct
           left: 0,
           top: 0,
           background: pal.panel,
-          padding: size * g.padding,
+          padding: grid ? grid.padding : size * g.padding,
           boxSizing: "border-box",
           display: "grid",
-          gridTemplateColumns: "repeat(8, 1fr)",
-          gridTemplateRows: "repeat(8, 1fr)",
-          gap: size * g.gap,
+          gridTemplateColumns: grid ? `repeat(8, ${grid.cell}px)` : "repeat(8, 1fr)",
+          gridTemplateRows: grid ? `repeat(8, ${grid.cell}px)` : "repeat(8, 1fr)",
+          gap: grid ? grid.gap : size * g.gap,
         }}
       >
         {Array.from({ length: 64 }, (_, i) => (
           <span
             key={i}
             ref={(el) => { cells.current[i] = el; }}
-            style={{ display: "block", borderRadius: `${g.pixelRadius * 100}%`, background: pal.off }}
+            style={{ display: "block", borderRadius: grid?.square ? 0 : `${g.pixelRadius * 100}%`, background: pal.off }}
           />
         ))}
       </span>

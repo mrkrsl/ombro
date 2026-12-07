@@ -123,6 +123,10 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       const passOn: Line[] = e.pass_on?.length
         ? [{ key: `${key}-pass-on`, kind: "again", text: e.pass_on_text ?? "", offers: e.pass_on }]
         : [];
+      // A next task Ombro suggests, for a job started from a chat: offered once, with Brief it / Not now.
+      const next: Line[] = e.next_offers?.length
+        ? [{ key: `${key}-next`, kind: "again", text: e.next_text ?? "", offers: e.next_offers }]
+        : [];
       const said: Line[] =
         e.status === "completed" && !waiting
           ? []
@@ -132,6 +136,7 @@ function eventLines(e: CoreEvent, key: string): Line[] {
         { key: `${key}-report`, kind: "livereport", jobId: e.job_id },
         ...again,
         ...passOn,
+        ...next,
       ];
     }
     case "open_page":

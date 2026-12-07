@@ -201,6 +201,8 @@ class JobEnded(Event):
     offers: list[JobOffer] = field(default_factory=list)
     pass_on_text: str = ""  # something in the job someone in your circle may want to know, and the offer
     pass_on: list[JobOffer] = field(default_factory=list)  # Tell them / Not now
+    next_text: str = ""  # Ombro's suggestion of a next task, for a job started from a chat
+    next_offers: list[JobOffer] = field(default_factory=list)  # Brief it / Not now
 
 
 @dataclass
@@ -664,5 +666,10 @@ def render(event: Event) -> list[str]:
             + [f"Read the handover: ombro handover {event.job_id}"]
             + ([event.again_text] + [f"  {o.label}: {o.command}" for o in event.offers] if event.offers else [])
             + ([event.pass_on_text] + [f"  {o.label}: {o.command}" for o in event.pass_on] if event.pass_on else [])
+            + (
+                [event.next_text] + [f"  {o.label}: {o.command}" for o in event.next_offers]
+                if event.next_offers
+                else []
+            )
         )
     return [str(event.to_dict())]

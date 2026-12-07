@@ -638,6 +638,12 @@ class Engine:
                 "harness", "circle", f"the circle step failed: {type(e).__name__}: {e}", outcome="skipped"
             )
         try:
+            self._next_step(status)
+        except Exception as e:  # never leave a job without a report
+            self.journal.write(
+                "harness", "next", f"the next-task step failed: {type(e).__name__}: {e}", outcome="skipped"
+            )
+        try:
             self._stage_run_again()
         except Exception as e:  # never leave a job without a report
             self.journal.write("harness", "warning", f"the run-again offer couldn't be made: {type(e).__name__}: {e}")
@@ -1969,6 +1975,61 @@ class Engine:
         suggestion = {"to": [p.id for p in r.to], "names": names, "text": text, "kind": kind, "why": why}
         jobs.update_job(self.job_dir, circle_suggestion=suggestion)
         record("suggested", f"{', '.join(names)} may want to know: {_short(text, 200)}", **suggestion)
+
+    # -- a next task ---------------------------------------------------------
+
+    NEXT_MAX_OUTPUT = 500
+
+    def _next_step(self, status: str) -> None:
+        """One small Lead call for a job started from a chat: is there a next task worth offering? A
+        suggestion goes in the job's record, and the chat offers it once, with Brief it / Not now.
+        Skipped for scheduled and other jobs with no chat, for a job that didn't finish, and with too
+        little of the token limit left."""
+        from ombro import followups
+
+        if status != "completed" or not jobs.read_job(self.job_dir)[0].get("chat"):
+            return
+        if self.lead is None or self.lead.model not in self.models:
+            return
+        self.gate.enter_report_phase("next")
+        facts = report.gather_facts(self.home, self.job_dir, status)
+        record = report.narrative_input(facts)
+        messages: list[dict] = [
+            {"role": "system", "content": prompts.next_suggest_system(self.lead, self.today)},
+            {"role": "user", "content": prompts.next_suggest_input(followups.declined_text(self.home), record)},
+        ]
+        report_worst = (
+            estimate_tokens([{"role": "user", "content": record}]) + 2_000 + self.limits.report_max_output_tokens
+        )
+        worst = estimate_tokens(messages, prompts.NEXT_SUGGEST_TOOLS) + self.NEXT_MAX_OUTPUT
+        if (
+            self.limits.max_tokens is not None
+            and self.gate.usage.counted_tokens + worst + report_worst > self.limits.max_tokens
+        ):
+            self.journal.write(
+                "harness", "next", "not enough of the token limit was left to consider a next task", outcome="skipped"
+            )
+            return
+        try:
+            reply = self._model_call(
+                self.lead, messages, prompts.NEXT_SUGGEST_TOOLS, max_output=self.NEXT_MAX_OUTPUT, thinking_off=True
+            )
+        except (LimitReached, ModelError) as e:
+            self.journal.write("harness", "next", f"the next-task call could not be made: {e}", outcome="skipped")
+            return
+        except KeyboardInterrupt:
+            return
+        tc = reply.tool_calls[0] if reply.tool_calls else None
+        args = tc.arguments if tc is not None and isinstance(tc.arguments, dict) else {}
+        task = " ".join(str(args.get("task") or "").split())
+        why = " ".join(str(args.get("why") or "").split())
+        if tc is None or tc.name != "suggest_next" or not task:
+            self.journal.write("lead", "next", _short(str(args.get("reason") or "no next task"), 300), outcome="none")
+            return
+        task, _ = keys.scrub(self.home, _short(task, 300))
+        why, _ = keys.scrub(self.home, _short(why, 300))
+        jobs.update_job(self.job_dir, next_suggestion={"task": task, "why": why})
+        self.journal.write("lead", "next", f"next task suggested: {task}", outcome="suggested", task=task, why=why)
 
     # -- report ------------------------------------------------------------
 

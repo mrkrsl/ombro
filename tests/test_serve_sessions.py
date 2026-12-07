@@ -270,7 +270,7 @@ def test_brief_job_progress_and_approval_end_to_end(serve, home, tmp_path):
     assert accept["field"]["kind"] == "choice"
     serve.post(f"/sessions/{sid}/answer", {"id": accept["id"], "value": "a"})
     start = ws.until(lambda m: question(sid)(m) and m["field"]["name"] == "start_now")
-    serve.post(f"/sessions/{sid}/answer", {"id": start["id"], "value": True})
+    serve.post(f"/sessions/{sid}/answer", {"id": start["id"], "value": "now"})
     started = ws.until(event("job_started", sid))["event"]
     job_id = started["job_id"]
     assert job_id.startswith("invented-news-") and started["name"] == "Invented news"

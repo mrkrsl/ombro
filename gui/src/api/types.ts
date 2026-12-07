@@ -957,6 +957,8 @@ export interface JobEnded {
   job_id: string;
   limit_hit?: string | null;
   name: string;
+  next_offers?: JobOffer[];
+  next_text?: string;
   offers?: JobOffer[];
   pass_on?: JobOffer[];
   pass_on_text?: string;

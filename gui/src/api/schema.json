@@ -1939,6 +1939,16 @@
         "name": {
           "type": "string"
         },
+        "next_offers": {
+          "items": {
+            "$ref": "#/$defs/JobOffer"
+          },
+          "type": "array"
+        },
+        "next_text": {
+          "default": "",
+          "type": "string"
+        },
         "offers": {
           "items": {
             "$ref": "#/$defs/JobOffer"

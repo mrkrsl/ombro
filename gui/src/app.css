@@ -442,6 +442,35 @@
   white-space: pre-wrap;
 }
 
+/* The little Markdown your own words may have: lists, `code`, ``` blocks. */
+.line.you ul,
+.line.you ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+.line.you code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+}
+
+.line.you pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.line.you > :first-child {
+  margin-top: 0;
+}
+
+.line.you > :last-child {
+  margin-bottom: 0;
+}
+
 .line.note {
   color: var(--muted);
   font-size: 14px;
@@ -899,6 +928,94 @@ a:visited {
   color: var(--text);
 }
 
+/* A long message: the way into the bigger box, under send, once what you type reaches five lines. */
+.input-box > .expand {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  order: 5;
+}
+
+/* Fenced lines (```), shaded behind the words as you type them: see Fences.tsx. */
+.fences {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fences-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.fences-text .fence {
+  background: color-mix(in srgb, var(--text) 7%, transparent); /* shows on any background, light or dark */
+  border-radius: 6px;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+
+.input-box textarea,
+.big-editor textarea {
+  position: relative;
+  z-index: 1;
+}
+
+.big-editor {
+  isolation: isolate;
+}
+
+/* The bigger box: most of the width, from a third of the way down the window to its foot, so the
+   end of the chat stays in view above it. The same words as the small box. */
+.big-editor {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  max-width: 900px; /* a little wider than the column: lines short enough to read and type */
+  margin: 0 auto;
+  bottom: 12px;
+  height: calc(67vh - 12px);
+  display: flex;
+  flex-direction: column;
+  background: var(--menu-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.12);
+  z-index: 6;
+}
+
+.big-editor textarea {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.55;
+  padding: 20px 24px 8px;
+}
+
+.big-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 10px 24px;
+}
+
+.big-foot .hint {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* Attaching files: the paperclip, the chips above the input, and the hint while a file is dragged in. */
 .input-box .attach {
   flex: none;
@@ -993,6 +1110,16 @@ a:visited {
 .modes button[aria-pressed="true"] {
   background: var(--pill);
   color: var(--pill-text);
+}
+
+/* The one not in use sits close to the pill beside it: its own padding on that side is mostly the
+   pill's round end already. */
+.modes button[aria-pressed="false"]:first-child {
+  padding-right: 8px;
+}
+
+.modes button[aria-pressed="false"]:last-child {
+  padding-left: 8px;
 }
 
 /* -- toasts: notices across the top of the page, under the title bar ---------------------- */

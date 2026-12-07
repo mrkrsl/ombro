@@ -5,14 +5,16 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, FileText, FolderOpen, Paperclip, X } from "lucide-react";
+import { ArrowUp, FileText, FolderOpen, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
 import type { CommandView } from "../api/types";
 import type { Attachment } from "../api/serve";
 import { listAnswers, quickAnswers, type Conversation } from "../store/conversation";
 import { useStore } from "../store/store";
-import { fileManager } from "../platform";
+import { fileManager, isMac } from "../platform";
 import { ThinkingAvatar } from "./Avatar";
-import { Caret } from "./Caret";
+import { Caret, caretIntoView } from "./Caret";
+import { Fences } from "./Fences";
+import { bulletise, draft, inCodeBlock, keepDraft, listEdit, unbulletise } from "../typing";
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -111,7 +113,34 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement | null>(null);
   const editing = conversation?.editing ?? null;
-  const [text, setText] = useState("");
+  // What you've typed and not sent is kept for the chat, so going to another page and back (or, for a
+  // saved chat, quitting and coming back) leaves it as it was. Never for a secret.
+  const draftKey = useStore((s) =>
+    s.current === conversation?.id && s.chatOn ? `chat:${s.chatOn}` : `session:${conversation?.id ?? "home"}`,
+  );
+  const [text, setTextNow] = useState(() => draft(draftKey));
+  const keyRef = useRef(draftKey);
+  useEffect(() => {
+    if (keyRef.current === draftKey) return;
+    // A saved chat's name arrives once its first message is sent: what's typed carries over to it.
+    const carried = keyRef.current.startsWith("session:") && draftKey.startsWith("chat:") ? draft(keyRef.current) : "";
+    if (carried) keepDraft(keyRef.current, "");
+    keyRef.current = draftKey;
+    const next = draft(draftKey) || carried;
+    keepDraft(draftKey, next);
+    setTextNow(next);
+  }, [draftKey]);
+  const secretRef = useRef(false);
+  const setText = (v: string | ((t: string) => string)) =>
+    setTextNow((t) => {
+      const next = typeof v === "function" ? v(t) : v;
+      if (!secretRef.current) keepDraft(keyRef.current, next);
+      return next;
+    });
+  // The bigger box for a long message: the same words, with room, opened and closed as often as you like.
+  const [big, setBig] = useState(false);
+  const [long, setLong] = useState(false);
+  const bigArea = useRef<HTMLTextAreaElement | null>(null);
   // A message that didn't reach serve comes back here, to send again.
   const returned = useStore((s) => s.returned);
   const takeReturned = useStore((s) => s.takeReturned);
@@ -127,6 +156,7 @@ export function Composer({ conversation }: { conversation: Conversation | null }
 
   const question = conversation?.question ?? null;
   const secret = question?.field.kind === "secret";
+  secretRef.current = secret;
   const working = conversation?.state === "working" && !question && !editing;
   const thinking = useHeld(working, 400);
   // Esc stops the Lead's reply in an ordinary chat, never an
@@ -157,7 +187,7 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     const MINE = "a, button, input, textarea, select, summary, label, [contenteditable], [role='button'], [role='option'], [tabindex]";
     function click(e: MouseEvent) {
       const t = e.target as Element | null;
-      if (!t || !t.closest(".main, .foot-bar") || t.closest(MINE)) return;
+      if (!t || !t.closest(".main, .foot-bar") || t.closest(MINE) || t.closest(".big-editor")) return;
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed) return; // reading or copying: leave the selection be
       area.current?.focus({ preventScroll: true });
@@ -235,8 +265,15 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   // The box is as tall as its lines. They rewrap when its width changes (a pane dragged wider or
   // narrower, the window resized), not only as you type, so it's measured again then too.
   function grow(el: HTMLTextAreaElement) {
+    // Measuring resets where the box is scrolled to: put it back, and with the caret at the end (a new
+    // line, the next item of a list), keep the end in view.
+    const top = el.scrollTop;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    el.scrollTop = document.activeElement === el && el.selectionEnd === el.value.length ? el.scrollHeight : top;
+    // Five lines or more: the box is about to stop growing, so the bigger one is offered.
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+    setLong(el.scrollHeight >= line * 5);
   }
 
   useLayoutEffect(() => {
@@ -256,7 +293,17 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     return () => ro.disconnect();
   }, [secret]);
 
+  /** What was typed, with "- " or "* " at the start of a line turned into a bullet. */
+  function typed(el: HTMLTextAreaElement): string {
+    const at = el.selectionStart;
+    const b = at === el.selectionEnd ? bulletise(el.value, at) : null;
+    if (b === null) return el.value;
+    requestAnimationFrame(() => el.setSelectionRange(at, at));
+    return b;
+  }
+
   function submit(value = text) {
+    value = secret ? value : unbulletise(value);
     if (question && (secret || !value.trim().startsWith("/"))) {
       void answer(value);
     } else {
@@ -300,11 +347,91 @@ export function Composer({ conversation }: { conversation: Conversation | null }
       void interrupt();
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || secret) return;
+    const el = e.currentTarget as HTMLTextAreaElement;
+    // Enter sends, except inside a ``` block; Shift+Enter is a new line, and in a list the next item.
+    if (!e.shiftKey && !inCodeBlock(el.value, el.selectionStart)) {
       e.preventDefault();
       submit();
+      return;
     }
+    newLine(e, el);
   }
+
+  /** A new line typed: in a list, the next item (or, on an empty one, the end of the list). */
+  function newLine(e: React.KeyboardEvent, el: HTMLTextAreaElement) {
+    const edit = listEdit(el.value, el.selectionStart, el.selectionEnd);
+    if (!edit) return; // the field's own new line
+    e.preventDefault();
+    // Typed in as the field's own typing would be: it scrolls to the new line, and Cmd Z undoes it.
+    el.setSelectionRange(edit.from, edit.to);
+    const done = edit.insert
+      ? document.execCommand?.("insertText", false, edit.insert)
+      : document.execCommand?.("delete", false);
+    if (done) {
+      requestAnimationFrame(() => caretIntoView(el)); // after the box has grown to fit
+      return;
+    }
+    // No execCommand (tests): set it by hand.
+    setText(el.value.slice(0, edit.from) + edit.insert + el.value.slice(edit.to));
+    requestAnimationFrame(() => {
+      const at = edit.from + edit.insert.length;
+      el.setSelectionRange(at, at);
+      caretIntoView(el);
+    });
+  }
+
+  /** In the bigger box, Enter is a new line and Cmd (Ctrl) Enter sends. */
+  function onBigKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeBig();
+      return;
+    }
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (isMac ? e.metaKey : e.ctrlKey) {
+      e.preventDefault();
+      setBig(false);
+      submit();
+      return;
+    }
+    newLine(e, e.currentTarget);
+  }
+
+  function openBig() {
+    const small = area.current;
+    const at = small ? [small.selectionStart ?? text.length, small.selectionEnd ?? text.length] : [text.length, text.length];
+    setBig(true);
+    requestAnimationFrame(() => {
+      bigArea.current?.focus();
+      bigArea.current?.setSelectionRange(at[0], at[1]);
+    });
+  }
+
+  function closeBig() {
+    const at = bigArea.current ? [bigArea.current.selectionStart, bigArea.current.selectionEnd] : [text.length, text.length];
+    setBig(false);
+    requestAnimationFrame(() => {
+      const small = area.current;
+      if (!(small instanceof HTMLTextAreaElement)) return;
+      small.focus();
+      small.setSelectionRange(at[0], at[1]);
+    });
+  }
+
+  // Cmd (Ctrl) Shift E opens and closes the bigger box.
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key.toLowerCase() !== "e" || !e.shiftKey || e.altKey || !(isMac ? e.metaKey : e.ctrlKey)) return;
+      if (secretRef.current) return;
+      e.preventDefault();
+      if (bigArea.current) closeBig();
+      else openBig();
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
 
   // The hint shows on an empty chat; once it's under way, a quiet "Reply to Ombro…" says where to type.
   const started = (conversation?.lines.length ?? 0) > 0;
@@ -457,19 +584,68 @@ export function Composer({ conversation }: { conversation: Conversation | null }
                 placeholder={placeholder}
                 value={text}
                 onChange={(e) => {
-                  setText(e.target.value);
+                  setText(typed(e.target));
                   setMenuClosed(false);
                 }}
                 onKeyDown={onKey}
               />
             )}
             <Caret field={area} text={text} />
+            {!secret && <Fences field={area} text={text} />}
             <button className="icon-button send" aria-label="Send" onClick={() => submit()}>
+              <ArrowUp size={22} />
+            </button>
+            {long && !secret && !big && (
+              <button
+                className="icon-button expand"
+                aria-label="Write in a bigger box"
+                title={`Write in a bigger box (${isMac ? "⌘⇧E" : "Ctrl+Shift+E"})`}
+                onClick={openBig}
+              >
+                <Maximize2 size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      {big && !secret && (
+        <div className="big-editor" role="dialog" aria-label="Your message">
+          <textarea
+            ref={bigArea}
+            aria-label={question ? question.field.label || "Your answer" : "Message"}
+            value={text}
+            onChange={(e) => {
+              setText(typed(e.target));
+              setMenuClosed(false);
+            }}
+            onKeyDown={onBigKey}
+          />
+          <Fences field={bigArea} text={text} />
+          <div className="big-foot">
+            <span className="hint">
+              {isMac ? "⌘↩" : "Ctrl+Enter"} sends · {isMac ? "⌘⇧E" : "Ctrl+Shift+E"} or Esc goes back
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Back to the small box"
+              title={`Back to the small box (${isMac ? "⌘⇧E" : "Ctrl+Shift+E"})`}
+              onClick={closeBig}
+            >
+              <Minimize2 size={16} />
+            </button>
+            <button
+              className="icon-button send"
+              aria-label="Send"
+              onClick={() => {
+                setBig(false);
+                submit();
+              }}
+            >
               <ArrowUp size={22} />
             </button>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

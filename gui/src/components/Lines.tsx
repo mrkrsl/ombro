@@ -10,6 +10,7 @@ import { useStore } from "../store/store";
 import { unreachable } from "../api/serve";
 import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
+import { blocks, inlineParts } from "../typing";
 import { ReplyAvatar } from "./Avatar";
 import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
 
@@ -337,6 +338,50 @@ function NeedsYou({ line }: { line: Extract<Line, { kind: "needs" }> }) {
   return null;
 }
 
+/** Your words as typed, with the little Markdown the input understands: lists from "- " and "1. ",
+ * `code`, **bold**, *italic*, and ``` blocks. Nothing else is read as Markdown. */
+function YouWords({ text }: { text: string }) {
+  const inline = (t: string) =>
+    inlineParts(t).map((p, i) =>
+      p.kind === "code" ? (
+        <code key={i}>{p.text}</code>
+      ) : p.kind === "bold" ? (
+        <strong key={i}>{p.text}</strong>
+      ) : p.kind === "italic" ? (
+        <em key={i}>{p.text}</em>
+      ) : (
+        p.text
+      ),
+    );
+  return (
+    <>
+      {blocks(text).map((b, i) =>
+        b.kind === "code" ? (
+          <pre key={i}>
+            <code>{b.text}</code>
+          </pre>
+        ) : b.kind === "ul" ? (
+          <ul key={i}>
+            {b.items.map((it, j) => (
+              <li key={j}>{inline(it)}</li>
+            ))}
+          </ul>
+        ) : b.kind === "ol" ? (
+          <ol key={i} start={b.start}>
+            {b.items.map((it, j) => (
+              <li key={j}>{inline(it)}</li>
+            ))}
+          </ol>
+        ) : (
+          <div key={i} className="you-text">
+            {inline(b.text)}
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
 /** Your words, and below them any files sent with them (written "📎 name" when the message was sent),
  * each with the paperclip the input box uses. */
 function YouLine({ text }: { text: string }) {
@@ -349,7 +394,7 @@ function YouLine({ text }: { text: string }) {
     .filter(Boolean);
   return (
     <div className="line you">
-      {words}
+      <YouWords text={words} />
       {names.length > 0 && (
         <ul className="attached sent" aria-label="Attached files">
           {names.map((n, i) => (

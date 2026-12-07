@@ -18,7 +18,19 @@ from typing import Any, Callable
 
 from ombro import jobs, mdfile, views
 from ombro.home import Home
-from ombro.ui import UI, Event, Failure, JobEnded, JobFile, JobOffer, JobProgress, JobStarted, SetAside
+from ombro.ui import (
+    UI,
+    Event,
+    Failure,
+    Field,
+    JobEnded,
+    JobFile,
+    JobOffer,
+    JobProgress,
+    JobStarted,
+    Option,
+    SetAside,
+)
 
 
 class StartError(Exception):
@@ -394,6 +406,7 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         kind = plan["kind"]
         again_text, offers = again_offer(job_id, plan)
     pass_on_text, pass_on = pass_on_offer(job_id, job_dir)
+    next_text, next_offers = next_offer(job_id, job_dir)
     return JobEnded(
         job_id,
         name,
@@ -409,6 +422,8 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         offers=offers,
         pass_on_text=pass_on_text,
         pass_on=pass_on,
+        next_text=next_text,
+        next_offers=next_offers,
     )
 
 
@@ -426,6 +441,20 @@ def pass_on_offer(job_id: str, job_dir: Path) -> tuple[str, list[JobOffer]]:
     first = names[0].split()[0] if len(names) == 1 else "them"
     text = f"{who} may want to know this: “{s['text']}” Shall I tell {'them' if len(names) > 1 else first}?"
     return text, [JobOffer(f"Tell {first}", f"/pass-on {job_id}"), JobOffer("Not now", f"/pass-on {job_id} no")]
+
+
+def next_offer(job_id: str, job_dir: Path) -> tuple[str, list[JobOffer]]:
+    """Ombro's suggestion of a next task after a job started from a chat, and the buttons that answer
+    it, or ("", []). Offered once, in that chat; nothing starts here."""
+    try:
+        s = jobs.read_job(job_dir)[0].get("next_suggestion")
+    except (OSError, mdfile.FrontMatterError):
+        return "", []
+    if not isinstance(s, dict) or s.get("answered") or not s.get("task"):
+        return "", []
+    why = str(s.get("why") or "").strip()
+    text = f"A next step, if you'd like it: {s['task'].rstrip('.')}." + (f" {why}" if why else "")
+    return text, [JobOffer("Brief it", f"/next {job_id}"), JobOffer("Not now", f"/next {job_id} no")]
 
 
 class JobWatcher:
@@ -545,6 +574,7 @@ class Session:
             kw = {"client_factory": self.client_factory} if self.client_factory else {}
             self.chat = Chat(self.home, ui=self.ui, titles=self.titles, **kw)
             self.chat.on_saved = self.on_chat_saved
+            self.chat.asks_after_brief = True
             self.chat.on_consult_question = lambda: self.on_consult_question()
         return self.chat
 
@@ -566,7 +596,7 @@ class Session:
         if not go_on:
             return False
         if len(chat.specs) > specs_before:
-            self.offer_start(chat.specs[-1], aside=True)
+            self.after_brief(chat.specs[-1])
         while chat.start_offers:  # the user already said yes in chat
             offer = chat.start_offers.pop(0)
             if isinstance(offer, dict):  # carry on a job that didn't finish
@@ -624,6 +654,45 @@ class Session:
             )
         )
         return new_id
+
+    def after_brief(self, spec: str) -> None:
+        """A brief just saved in the chat: started now, put on a schedule, or left for later. When the
+        user asked for it on a schedule before the brief, Ombro offers that schedule straight away."""
+        chat = self.chat
+        wish, chat.schedule_wish = chat.schedule_wish, ""
+        if not wish:
+            try:
+                pick = self.ui.ask(
+                    Field(
+                        "start_now",
+                        "Start it now, or put it on a schedule?",
+                        "choice",
+                        default="now",
+                        aside=True,
+                        options=[
+                            Option("now", "Start now", ("now", "start", "start it", "yes", "y")),
+                            Option("schedule", "On a schedule", ("schedule", "scheduled", "on a schedule")),
+                            Option("later", "Later", ("later", "not now", "no", "n")),
+                        ],
+                    )
+                )
+            except SetAside as e:
+                chat.set_aside(e)
+                return
+            if pick == "now":
+                self.offer_start(spec, ask=False)
+                return
+            if pick != "schedule":
+                chat.transcript.note(f"Spec {spec!r} was saved and not started.")
+                self.ui.say("It's saved. Ask me to start it, or put it on a schedule, whenever you like.")
+                return
+            chat.transcript.note(f"You chose to put spec {spec!r} on a schedule.")
+        said = f"they said they want it to run {wish!r}" if wish else "they chose to put it on a schedule"
+        chat.app_turn(
+            f"the brief is saved as spec {spec!r} and has not been started; {said}. Call offer_schedule "
+            "for it now if what was said in this chat or the brief says when it should run; otherwise ask, "
+            "in one short question, when it should run."
+        )
 
     def offer_start(
         self,

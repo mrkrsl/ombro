@@ -234,7 +234,7 @@ def render_notice(e: JobEnded, app: "OmbroApp") -> Text:
         ),
     )
     out.append(f"  (or type /handover {e.job_id})", style=p.muted)
-    for text, offers in ((e.again_text, e.offers), (e.pass_on_text, e.pass_on)):
+    for text, offers in ((e.again_text, e.offers), (e.pass_on_text, e.pass_on), (e.next_text, e.next_offers)):
         if not offers:  # restart or resume one that didn't finish; pass something on to your circle
             continue
         out.append(f"\n{text}\n", style=p.text)

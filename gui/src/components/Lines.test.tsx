@@ -72,3 +72,18 @@ describe("a message sent with files", () => {
     expect(chips.every((c) => c.querySelector("svg"))).toBe(true);
   });
 });
+
+describe("your own words", () => {
+  it("show lists and code, and leave any other Markdown as typed", () => {
+    const { container } = render(
+      <Lines lines={[{ key: "y", kind: "you", text: "Please:\n- read `notes.md`\n- *then* reply\n\n```\nls -l\n```\n# not a heading" }]} />,
+    );
+    const you = container.querySelector(".line.you")!;
+    expect(you.querySelectorAll("li")).toHaveLength(2);
+    expect(you.querySelector("li code")?.textContent).toBe("notes.md");
+    expect(you.querySelector("pre code")?.textContent).toBe("ls -l");
+    expect(you.querySelector("li em")?.textContent).toBe("then");
+    expect(you.textContent).toContain("# not a heading");
+    expect(you.querySelector("h1")).toBeNull();
+  });
+});
