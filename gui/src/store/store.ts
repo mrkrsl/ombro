@@ -1451,6 +1451,10 @@ export function problemText(e: unknown): string {
     noAnswerHook();
     return notDone(useStore.getState().remote);
   }
-  if (e instanceof ApiError && e.status === 404 && useStore.getState().remote) return behind(useStore.getState().serverVersion);
+  // Only a page the server doesn't have at all (its bare "404") means it's behind. A "not found" that
+  // comes with the server's own words (a question that has closed, a chat it no longer has open)
+  // is said in those words.
+  if (e instanceof ApiError && e.status === 404 && e.message === "404" && useStore.getState().remote)
+    return behind(useStore.getState().serverVersion);
   return e instanceof Error ? e.message : String(e);
 }
