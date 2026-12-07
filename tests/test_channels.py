@@ -405,3 +405,36 @@ def test_what_waited_before_pairing_is_not_sent_but_approvals_lists_it(served):
     assert not any("🔔" in t for t in served.chat.texts())
     served.chat.say(MARK, "/approvals")
     assert "An invented old item." in _approval(served)["html"]
+
+
+def test_chats_lists_them_and_a_tap_carries_on_in_one(served):
+    _pair(served)
+    mdfile.write(
+        served.home.chats_dir / "invented-plans-20261201-0900.md",
+        {"kind": "chat", "labels": 2, "title": "Invented plans", "updated_at": "2026-12-01T09:00:00Z"},
+        "**You (Chat):** What are the invented plans?\n\n**Ombro:** The **invented** plans are ready.\n",
+    )
+    served.chat.say(MARK, "/chats")
+    m = served.chat.wait_for(lambda x: x.get("buttons") is not None and "recent chats" in x["html"])
+    pick = next(b for row in m["buttons"].rows for b in row if b.label.startswith("Invented plans"))
+    served.chat.tap(MARK, pick.data, message=m["message"])
+    said = served.chat.wait_for(lambda x: "Carrying on in" in x.get("html", ""))
+    assert "<b>Invented plans</b>" in said["html"] and "The <b>invented</b> plans are ready." in said["html"]
+    assert Store(served.home).read().ombro_chat == "invented-plans-20261201-0900"
+    # The next message goes to that chat, which keeps its own (app) mark.
+    served.client._queue.extend([fake.say("Still on the invented plans.")])
+    served.chat.say(MARK, "Where were we?")
+    served.chat.wait_for(lambda x: x.get("html") == "Still on the invented plans.")
+    text = (served.home.chats_dir / "invented-plans-20261201-0900.md").read_text()
+    assert "Where were we?" in text
+    meta, _ = mdfile.read(served.home.chats_dir / "invented-plans-20261201-0900.md")
+    assert not meta.get("via")
+
+
+def test_scheduled_lists_schedules_by_any_of_its_names(served):
+    _pair(served)
+    for word in ("/scheduled", "/schedules", "/schedule"):
+        n = len(served.chat.sent)
+        served.chat.say(MARK, word)
+        served.chat.wait_for(lambda m, n=n: served.chat.sent.index(m) >= n and m.get("html") == "No scheduled jobs.")
+    assert not served.client.calls  # none went to Ombro
