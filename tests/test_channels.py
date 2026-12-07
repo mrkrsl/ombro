@@ -292,3 +292,116 @@ def test_telegram_reads_updates_and_sends_html():
     with pytest.raises(ChannelError) as e:
         t.me()
     assert e.value.retry is False and BOT_TOKEN not in str(e.value)
+
+
+# -- approvals from the phone -------------------------------------------------------------
+
+POST = "mcp.sheets.post_message"
+
+
+def _stage(home, text: str, *, effect: str = "external"):
+    from ombro import jobs, outbox
+    from ombro.schedules import base_limits
+
+    job_dir = jobs.create_job(home, ["default"], {"name": "invented"}, "# Invented\n", base_limits(home), source="test")
+    a, _ = outbox.stage(
+        job_dir,
+        tool=POST,
+        effect=effect,
+        arguments={"channel": "news", "text": text},
+        reason="The invented news is ready.",
+        role="poster",
+        input_schema={},
+    )
+    return a
+
+
+def _approval(s, test=lambda m: True) -> dict:
+    return s.chat.wait_for(lambda m: m.get("buttons") is not None and "🔔" in m.get("html", "") and test(m))
+
+
+def _button(m: dict, label_start: str):
+    return next(b for row in m["buttons"].rows for b in row if b.label.startswith(label_start))
+
+
+def test_an_approval_waiting_comes_as_a_message_and_a_tap_declines_it(served):
+    from ombro import outbox
+
+    _pair(served)
+    a = _stage(served.home, "Invented reservoir news.")
+    m = _approval(served)
+    assert "Post message in Sheets" in m["html"] and "Invented reservoir news." in m["html"]
+    assert "The invented news is ready." in m["html"]
+    assert [b.label for b in m["buttons"].rows[0]] == ["Approve", "Decline"]
+    served.chat.tap(MARK, _button(m, "Decline").data, message=m["message"])
+    for _ in range(100):
+        if outbox.find(served.home, a.long_ref).status == "declined":
+            break
+        time.sleep(0.05)
+    done = outbox.find(served.home, a.long_ref)
+    assert done.status == "declined" and done.meta["decided_via"] == "Telegram"
+    for _ in range(100):
+        if any(e["message"] == m["message"] and "Declined from Telegram" in e["html"] for e in served.chat.edits):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError(served.chat.edits)
+    assert "from Telegram" in (a.job_dir / "journal.jsonl").read_text()
+
+
+def test_long_content_is_attached_and_the_yes_says_so(served):
+    _pair(served)
+    _stage(served.home, "\n".join(f"Line {n} of the invented newsletter." for n in range(200)))
+    m = _approval(served)
+    assert _button(m, "Approve").label == "Approve (full text attached)"
+    sent = served.chat.wait_for(lambda x: x.get("file", "").endswith(".md"))
+    assert "Line 199 of the invented newsletter." in open(sent["file"]).read()
+    assert "Line 199" not in m["html"]  # only the first lines are in the message
+
+
+def test_a_tap_on_something_changed_since_is_refused_and_it_is_sent_again(served):
+    from ombro import outbox
+
+    _pair(served)
+    a = _stage(served.home, "First invented words.")
+    m = _approval(served)
+    outbox.edit(served.home, a, {"channel": "news", "text": "Second invented words."})  # in the app
+    served.chat.tap(MARK, _button(m, "Approve").data, message=m["message"])
+    again = _approval(served, lambda x: "Second invented words." in x["html"])
+    assert again["message"] != m["message"]
+    assert outbox.find(served.home, a.long_ref).status == "pending"  # nothing ran
+    assert any("changed since" in t for _, t in served.chat.taps)
+
+
+def test_decided_in_the_app_the_message_says_so(served):
+    from ombro import outbox
+
+    _pair(served)
+    a = _stage(served.home, "Invented words.")
+    m = _approval(served)
+    outbox.decline(served.home, a)
+    for _ in range(100):
+        if any(e["message"] == m["message"] and "Declined in Ombro" in e["html"] for e in served.chat.edits):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError(served.chat.edits)
+
+
+def test_approving_from_the_chat_can_be_kept_to_the_app(served):
+    _pair(served)
+    served.http.put("/channels/telegram/settings", json={"approve": "some", "keep_in_app": ["external"]})
+    _stage(served.home, "Invented outside words.")
+    m = _approval(served)
+    assert [b.label for b in m["buttons"].rows[0]] == ["Decline"] and "Approve this one in Ombro" in m["html"]
+    r = served.http.put("/channels/telegram/settings", json={"keep_in_app": ["nonsense"]})
+    assert r.status_code == 400
+
+
+def test_what_waited_before_pairing_is_not_sent_but_approvals_lists_it(served):
+    _stage(served.home, "An invented old item.")
+    _pair(served)
+    time.sleep(0.6)
+    assert not any("🔔" in t for t in served.chat.texts())
+    served.chat.say(MARK, "/approvals")
+    assert "An invented old item." in _approval(served)["html"]

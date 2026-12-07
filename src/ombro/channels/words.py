@@ -181,7 +181,7 @@ HELP = (
     "I'm Ombro. Send me a message to chat, as you would in the app.\n\n"
     "/status: what's running, what's waiting, what's next\n"
     "/jobs: recent jobs\n"
-    "/approvals: what waits for your yes\n"
+    "/approvals: what waits for your yes, to approve or decline\n"
     "/schedules: your scheduled jobs\n"
     "/stop: stop my reply (or /stop &lt;job&gt; to stop a job)\n"
     "/new: start a fresh chat\n"

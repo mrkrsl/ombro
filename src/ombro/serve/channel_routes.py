@@ -14,7 +14,7 @@ from starlette.routing import Route
 
 from ombro import keys
 from ombro.channels.base import ChannelError
-from ombro.channels.store import CONTENT, TELL, Store
+from ombro.channels.store import APPROVE, CONTENT, KINDS, TELL, Store
 from ombro.channels.telegram import TOKEN_KEY, Telegram
 
 if TYPE_CHECKING:
@@ -70,6 +70,8 @@ def view(s: "Serve") -> dict[str, Any]:
             "code": st.live_code(Store(s.home).clock()) if not st.paired else "",
             "content": st.content,
             "tell": st.tell,
+            "approve": st.approve,
+            "keep_in_app": st.keep_in_app,
             "server": s.devices_mode,  # this serve is a server: the bot works with the laptop shut
         }
     }
@@ -133,6 +135,15 @@ def channel_routes(s: "Serve") -> list[Route]:
             if not isinstance(tell, dict) or any(k not in TELL or not isinstance(v, bool) for k, v in tell.items()):
                 raise HttpError(400, f"tell maps {', '.join(TELL)} to true or false")
             changes["tell"] = {**Store(home).read().tell, **tell}
+        if "approve" in data:
+            if data["approve"] not in APPROVE:
+                raise HttpError(400, f"approve is one of {', '.join(APPROVE)}")
+            changes["approve"] = data["approve"]
+        if "keep_in_app" in data:
+            kinds = data["keep_in_app"]
+            if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
+                raise HttpError(400, f"keep_in_app lists kinds from {', '.join(KINDS)}")
+            changes["keep_in_app"] = list(dict.fromkeys(kinds))
         Store(home).change(**changes)
         return view(s)
 

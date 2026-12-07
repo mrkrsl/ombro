@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from ombro import attachments, jobs, views
 from ombro import commands as core_commands
 from ombro.channels import words
+from ombro.channels.approvals import Approvals
 from ombro.channels.base import Adapter, Button, ChannelError, Incoming, Rows
 from ombro.channels.store import Store
 
@@ -72,7 +73,7 @@ class Bridge:
         self.held: list[Path] = []  # files sent with no words yet: they go with the next message
         self.listed_jobs: list[str] = []  # /jobs, in the order shown, for its buttons
         self.listed_schedules: list[str] = []
-        self.waiting = -1  # approvals waiting, as last told
+        self.approvals = Approvals(self)
         self.error = ""  # why the bridge stopped, for Settings
         self.running = False
         self.started_at = 0.0
@@ -107,6 +108,7 @@ class Bridge:
             t.start()
             self.threads.append(t)
         self._catch_up(state.last_seen)
+        self.inbox.put({"type": "counts"})  # approvals that came while it was away
         return True
 
     def stop(self) -> None:
@@ -196,6 +198,7 @@ class Bridge:
             if word.split("@")[0].lower() == "/pair" and not state.paired:
                 why = self.store.pair(rest.strip(), i.user, i.chat, i.username, i.name)
                 if why is None:
+                    self.approvals.sync()  # what waits now is noted, not sent: /approvals shows it
                     self.say(
                         "Paired. This chat now talks to your Ombro.\n\n" + words.HELP,
                     )
@@ -273,6 +276,9 @@ class Bridge:
 
     def on_tap(self, i: Incoming) -> None:
         kind, _, rest = i.tap.partition(":")
+        if kind == "a":
+            self.approvals.tap(rest, i.tap_id)  # it answers the tap itself, before acting
+            return
         note = ""
         try:
             if kind == "q":
@@ -463,19 +469,8 @@ class Bridge:
             self.adapter.send_file(self.store.read().chat, path)
 
     def on_counts(self, m: dict[str, Any]) -> None:
-        waiting = int(m.get("waiting") or 0)
-        before, self.waiting = self.waiting, waiting
-        state = self.store.read()
-        if before < 0 or waiting <= before or not state.paired or not state.tells("approvals"):
-            return
-        n = waiting - before
-        if state.content == "full":
-            self.say(
-                f"{n} new item{'s' if n != 1 else ''} waiting for your approval ({waiting} in all). "
-                "Send /approvals to see them."
-            )
-        else:
-            self.say("Something needs your approval. Open Ombro to see it.")
+        """The counts changed: an approval may have arrived, or been decided in the app."""
+        self.approvals.sync()
 
     def _catch_up(self, last_seen: float) -> None:
         """Jobs that ended while the bridge was away (the app closed, the laptop asleep): one message."""
@@ -557,18 +552,7 @@ class Bridge:
         self.send_ended(job_ended(self.home, job_id).to_dict(), full=self.store.read().content == "full")
 
     def cmd_approvals(self, rest: str) -> None:
-        rows = views.approval_list(self.home)
-        if not rows:
-            self.say("Nothing waits for your approval.")
-            return
-        if self.store.read().content != "full":
-            self.say(f"{len(rows)} item{'s' if len(rows) != 1 else ''} waiting. Open Ombro to review them.")
-            return
-        lines = [f"<b>Waiting for your approval ({len(rows)})</b>"]
-        for r in rows[:15]:
-            lines.append(f"• {words.esc(r['summary'])} <i>({words.esc(r['job_name'])})</i>")
-        lines.append("\nApprove or decline them in Ombro.")
-        self.say("\n".join(lines))
+        self.approvals.list()
 
     def cmd_schedules(self, rest: str) -> None:
         rows = [r for r in views.schedule_list(self.home) if not r.get("ended")]

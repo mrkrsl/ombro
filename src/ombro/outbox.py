@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -609,7 +610,27 @@ def lock(job_dir: Path, wait: float = 0.0):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+_from = threading.local()
+
+
+@contextmanager
+def decided_from(where: str):
+    """Decisions made in this block were made from `where` (Telegram): the action, its journal line and
+    the handover's Approvals list say so."""
+    _from.where = where
+    try:
+        yield
+    finally:
+        _from.where = ""
+
+
+def _where() -> str:
+    return getattr(_from, "where", "")
+
+
 def _save(a: Action, **fields: Any) -> None:
+    if "decided_at" in fields and _where():
+        fields["decided_via"] = _where()
     a.meta.update(fields)
     _, body = mdfile.read(a.path)
     mdfile.write(a.path, a.meta, body)
@@ -647,6 +668,8 @@ def settle(job_dir: Path) -> None:
 
 def _journal(job_dir: Path, action: str, a: Action, note: str, **extra: Any) -> None:
     note = " ".join(str(note).split())  # one line, whatever the server's answer looked like
+    if _where():
+        note, extra = f"{note} (from {_where()})", {**extra, "via": _where()}
     Journal(Path(job_dir) / "journal.jsonl").write(
         "you", action, f"{a.ref} {a.tool}: {note}", ref=a.ref, tool=a.tool, **extra
     )
@@ -660,6 +683,8 @@ def _record(job_dir: Path, a: Action | None = None, line: str | None = None) -> 
         pass
     report = Path(job_dir) / "report.md"
     if line and a and report.is_file():
+        if _where():
+            line = f"{line} (from {_where()})"
         text = report.read_text(encoding="utf-8")
         if DECISIONS_HEADING not in text:
             text = text.rstrip() + f"\n\n{DECISIONS_HEADING}\n\nRecorded by Ombro as you decide.\n"

@@ -24,6 +24,8 @@ CODE_SECONDS = 3600
 MAX_WRONG = 10
 CONTENT = ("full", "notify")
 TELL = ("approvals", "jobs", "scheduled", "needs_you")
+APPROVE = ("on", "off", "some")  # approvals from the chat: all, none, or all but the kinds kept in the app
+KINDS = ("external", "internal", "skills", "files", "forms")
 
 
 @dataclass
@@ -41,6 +43,12 @@ class ChannelState:
     content: str = "full"  # full | notify
     tell: dict[str, bool] = field(default_factory=lambda: {k: True for k in TELL})
     last_seen: float = 0.0  # when the bridge last ran, for the catch-up after time away
+    approve: str = "on"  # on | off | some
+    keep_in_app: list[str] = field(default_factory=list)  # with "some": the kinds approved only in the app
+    # Approvals sent as messages, by a short key the buttons carry: {"ref", "message", "hash", "text"}.
+    told: dict[str, dict] = field(default_factory=dict)
+    next_key: int = 0
+    synced: bool = False  # what waited when the bot was first set up has been noted (not sent)
 
     @property
     def paired(self) -> bool:
@@ -81,6 +89,9 @@ class Store:
         s.tell = {k: bool(s.tell.get(k, True)) for k in TELL}
         if s.content not in CONTENT:
             s.content = "full"
+        if s.approve not in APPROVE:
+            s.approve = "on"
+        s.keep_in_app = [k for k in s.keep_in_app if k in KINDS]
         return s
 
     def write(self, s: ChannelState) -> None:
@@ -133,7 +144,7 @@ class Store:
             return None
 
     def unpair(self) -> None:
-        self.change(user=0, chat=0, username="", name="", ombro_chat="")
+        self.change(user=0, chat=0, username="", name="", ombro_chat="", told={}, synced=False)
 
     def forget(self) -> None:
         """The bot is removed: everything about it goes, its settings included."""

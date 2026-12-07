@@ -18,9 +18,19 @@ type Telegram = {
   code: string;
   content: "full" | "notify";
   tell: Tell;
+  approve: "on" | "off" | "some";
+  keep_in_app: string[];
   server: boolean;
 };
 type Channels = { telegram: Telegram };
+
+const KINDS: [string, string][] = [
+  ["external", "Sending or publishing outside Ombro (emails, posts)"],
+  ["internal", "Changes inside your tools"],
+  ["skills", "Skills"],
+  ["files", "Files placed in your folders"],
+  ["forms", "Forms on websites"],
+];
 
 const TELL: [keyof Tell, string][] = [
   ["approvals", "Something waits for my approval"],
@@ -147,6 +157,42 @@ export function ChatApps() {
               </select>
             </span>
           </Field>
+          <Field
+            label="Approvals from the chat"
+            hint="Each one comes as a message with Approve and Decline. Approve is only offered when you can see all of it: long text and files are attached. Editing stays in the app."
+          >
+            <span className="form-row tight">
+              <select
+                aria-label="Approvals from the chat"
+                value={t.approve}
+                onChange={(e) => void act((api) => api.put<Channels>("/channels/telegram/settings", { approve: e.target.value }))}
+              >
+                <option value="on">On</option>
+                <option value="some">Not for some kinds</option>
+                <option value="off">Off: only tell me something is waiting</option>
+              </select>
+            </span>
+          </Field>
+          {t.approve === "some" && (
+            <Field label="Approve these only in Ombro">
+              <span className="switches">
+                {KINDS.map(([key, label]) => (
+                  <label className="switch" key={key}>
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={t.keep_in_app.includes(key)}
+                      onChange={(e) => {
+                        const next = e.target.checked ? [...t.keep_in_app, key] : t.keep_in_app.filter((k) => k !== key);
+                        void act((api) => api.put<Channels>("/channels/telegram/settings", { keep_in_app: next }));
+                      }}
+                    />
+                  </label>
+                ))}
+              </span>
+            </Field>
+          )}
           <Field label="Tell me when">
             <span className="switches">
               {TELL.map(([key, label]) => (
@@ -165,8 +211,8 @@ export function ChatApps() {
             </span>
           </Field>
           <p className="muted">
-            From the chat you can talk to Ombro and send /status, /jobs, /approvals, /schedules, /stop and /new. Settings,
-            keys and crews can only be changed here.
+            From the chat you can talk to Ombro, approve or decline, and send /status, /jobs, /approvals, /schedules, /stop
+            and /new. Settings, keys and crews can only be changed here.
           </p>
           <div className="form-actions">
             {removing ? (
