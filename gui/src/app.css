@@ -2504,6 +2504,25 @@ input[type="checkbox"]:not([role="switch"]) {
   margin-bottom: 40px;
 }
 
+/* Settings › Chat apps: BotFather's steps, the pairing message, the Tell me when switches. */
+.steps {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+.code-line code {
+  font-size: 18px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel, rgba(127, 127, 127, 0.12));
+  user-select: all;
+}
+.switches {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* Settings › Skills: ready-made skills by Ombro, under the add buttons. */
 .settings-section.ready-made {
   margin-top: 72px;

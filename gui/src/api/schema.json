@@ -660,6 +660,9 @@
         "updated_at": {
           "type": "string"
         },
+        "via": {
+          "type": "string"
+        },
         "when": {
           "type": "string"
         }
@@ -763,6 +766,9 @@
           "type": "string"
         },
         "updated_at": {
+          "type": "string"
+        },
+        "via": {
           "type": "string"
         },
         "when": {

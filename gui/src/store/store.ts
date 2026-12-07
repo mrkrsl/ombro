@@ -93,8 +93,8 @@ export type FeedLine = { key: number; jobId: string; name: string; line: string;
 export type Screen = "home" | "chat" | "jobs" | "approvals" | "scheduled" | "settings" | "report" | "brief";
 export type Theme = "light" | "dark";
 export type ThemeChoice = "auto" | "light" | "dark"; // auto: as the system
-export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "skills" | "setup" | "browser";
-const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "tools", "skills", "setup", "browser"];
+export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "skills" | "setup" | "chat-apps" | "browser";
+const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "tools", "skills", "setup", "chat-apps", "browser"];
 /** Pages that were split or renamed, for a server that still names them. */
 const OLD_PAGES: Record<string, SettingsPage> = { general: "setup" };
 

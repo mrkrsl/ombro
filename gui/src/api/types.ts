@@ -230,6 +230,7 @@ export interface ChatRow {
   pinned: boolean;
   title: string;
   updated_at: string;
+  via?: string;
   when: string;
 }
 /**
@@ -245,6 +246,7 @@ export interface ChatDetail {
   title: string;
   turns: ChatTurn[];
   updated_at: string;
+  via?: string;
   when: string;
 }
 /**

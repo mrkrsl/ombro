@@ -195,6 +195,8 @@ def key_uses(home: Home) -> dict[str, list[str]]:
                 uses.setdefault(str(cfg["key"]), []).append(f"API {api}")
         if tools.composio:
             uses.setdefault(str(tools.composio["key"]), []).append("Composio")
+    if read_env(home).get("TELEGRAM_BOT_TOKEN"):
+        uses.setdefault("TELEGRAM_BOT_TOKEN", []).append("Telegram (Settings › Chat apps)")
     return uses
 
 

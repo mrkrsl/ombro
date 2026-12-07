@@ -265,6 +265,7 @@ def chat_list(home: Home) -> list[vt.ChatRow]:
                 "when": f"{stamp.day} {stamp:%b}, {stamp:%H:%M}",
                 "id": meta.get("id"),
                 "jobs": [str(j) for j in meta.get("jobs") or []],
+                "via": str(meta.get("via") or ""),
             }
         )
     out.sort(key=lambda c: (c["updated_at"], c["name"]), reverse=True)

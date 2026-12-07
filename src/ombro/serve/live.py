@@ -48,12 +48,19 @@ class Hub:
     def __init__(self):
         self.loop: asyncio.AbstractEventLoop | None = None
         self.clients: set["Client"] = set()
+        # Called with every message, on the thread that publishes it: the chat app bridge.
+        self.listeners: list[Callable[[dict[str, Any]], None]] = []
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
 
     def publish(self, message: dict[str, Any]) -> None:
         """Send to every client that wants it. Safe from any thread."""
+        for listener in list(self.listeners):
+            try:
+                listener(message)
+            except Exception:  # noqa: BLE001 - a listener never stops a message reaching the windows
+                pass
         loop = self.loop
         if loop is None or loop.is_closed():
             return

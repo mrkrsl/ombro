@@ -175,6 +175,8 @@ class Serve:
         titles: bool = True,
         poll_seconds: float = POLL_SECONDS,
         tick: bool = False,
+        channel_factory: Callable | None = None,
+        channel_probe: Callable[[str], str] | None = None,
     ):
         self.home = home
         self.ticking = tick  # this serve starts scheduled jobs itself (--tick)
@@ -191,6 +193,12 @@ class Serve:
         self._scheduler: asyncio.Task | None = None  # installing the scheduler service at start
         self.signing: dict[str, dict[str, Any]] = {}  # tool server: its sign-in from the app, while it lasts
         self.handovers: dict[str, Any] = {}  # tool server: its sign-in waiting for the app to hand over the answer
+        from ombro.serve.channel_routes import default_factory, default_probe
+
+        self.channel_factory: Callable = channel_factory or default_factory  # home -> a chat app adapter
+        self.channel_probe: Callable[[str], str] = channel_probe or default_probe  # token -> the bot's name
+        self.bridge: Any = None  # the chat app bridge, while one runs (channels/bridge.py)
+        self.devices_mode = False  # a server (paired devices), not the app's own serve
 
     # -- jobs -------------------------------------------------------------------
 
@@ -321,8 +329,14 @@ class Serve:
         self._scheduler = asyncio.create_task(asyncio.to_thread(self.ensure_scheduler))
         if self.ticking:
             self._ticker = asyncio.create_task(self.run_ticker())
+        from ombro.serve.channel_routes import start_bridge
+
+        self._bridge_start = asyncio.create_task(asyncio.to_thread(start_bridge, self))
 
     async def shutdown(self) -> None:
+        from ombro.serve.channel_routes import stop_bridge
+
+        await asyncio.to_thread(stop_bridge, self)
         if self._ticker:
             self._ticker.cancel()
         if self._poller:
@@ -1029,15 +1043,27 @@ def build_app(
     devices: Any = None,
     hosts: list[str] | None = None,
     tick: bool = False,
+    channel_factory: Callable | None = None,
+    channel_probe: Callable[[str], str] | None = None,
 ) -> Starlette:
     """For the app: one `token`, made for this launch. For a service: `devices` (pairing.Devices),
     whose paired tokens are accepted, `POST /pair` to pair a new one, and the `hosts` it answers to."""
     from ombro.serve.files import file_routes
     from ombro.serve.circle_routes import circle_routes
+    from ombro.serve.channel_routes import channel_routes
     from ombro.serve.settings_routes import settings_routes
 
     allowed = origins(dev)
-    s = Serve(home or Home(), client_factory=client_factory, titles=titles, poll_seconds=poll_seconds, tick=tick)
+    s = Serve(
+        home or Home(),
+        client_factory=client_factory,
+        titles=titles,
+        poll_seconds=poll_seconds,
+        tick=tick,
+        channel_factory=channel_factory,
+        channel_probe=channel_probe,
+    )
+    s.devices_mode = devices is not None
     if devices is not None:
         check, open_paths = devices.valid, OPEN_PATHS
     elif token:
@@ -1069,6 +1095,7 @@ def build_app(
         *_action_routes(s),
         *settings_routes(s),
         *circle_routes(s),
+        *channel_routes(s),
         *_session_routes(s),
         *_views(s),
     ]
