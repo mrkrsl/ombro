@@ -173,6 +173,23 @@ class Site:
                     )
                 elif self.path.startswith("/components"):
                     self._send(COMPONENTS)
+                elif self.path.startswith("/beans"):
+                    # A shop's product page and basket, laid out as a Shopify shop's are.
+                    self._send(
+                        "<html><body><h1>Invented beans, 500g</h1>"
+                        "<form method=post action=/cart/add><input type=hidden name=id value=55>"
+                        "<label>Quantity <input type=number name=quantity value=1></label>"
+                        "<button type=submit>ADD TO BASKET</button></form>"
+                        "<form method=post action=/cart><button type=submit name=checkout>CHECKOUT</button></form>"
+                        "<form method=post action=/checkouts/7><button type=submit>Pay now</button></form>"
+                        "<label><input type=radio name=plan value=sub> Subscribe &amp; save</label>"
+                        "<form method=post action=/lookbook><label>Passport number <input name=passport></label>"
+                        "<label>Name on gift message <input name=giftname></label>"
+                        "<label>Delivery notes <textarea name=notes></textarea></label>"
+                        "<button type=submit>Save choices</button></form>"
+                        f"<a href=/beans?from={'b' * 300}>More beans</a>"
+                        "</body></html>"
+                    )
                 elif self.path.startswith("/checked"):
                     self._send("<html><body><p>Please confirm you are not a robot to continue.</p></body></html>")
                 else:
@@ -261,7 +278,7 @@ def test_a_page_cannot_reach_this_machine(tools, site):
     with pytest.raises(ToolInputError, match="private network"):
         t["browser.open"].handler({"url": f"http://127.0.0.1:{site.port}/"}, ctx)
     with pytest.raises(ToolInputError, match="after '\\?'"):
-        t["browser.open"].handler({"url": site.url + "?d=" + "x" * 300}, ctx)
+        t["browser.open"].handler({"url": site.url + "?d=" + "x" * 1200}, ctx)
 
 
 def test_pages_see_an_ordinary_browser_not_a_headless_one(site):
@@ -362,6 +379,38 @@ def test_a_form_without_your_details_is_sent_in_the_job(tools, site):
     )
     assert email["_effect"] == "external" and "email" in email["_why"]
     assert len([r for r in site.requests if r[0] == "POST"]) == 1
+
+
+def test_a_basket_and_the_checkout_are_ready_but_paying_is_the_users(tools, site):
+    # Adding to a basket and going to the checkout commit to nothing: they're done in the job.
+    t, ctx = tools
+    out = t["browser.open"].handler({"url": site.url + "beans"}, ctx)
+    t["browser.click"].handler({"ref": ref(out, '"ADD TO BASKET"')}, ctx)
+    assert ("POST", "/cart/add", "id=55&quantity=1") in site.requests
+    out = t["browser.open"].handler({"url": site.url + "beans"}, ctx)
+    t["browser.click"].handler({"ref": ref(out, '"CHECKOUT"')}, ctx)
+    assert any(r[:2] == ("POST", "/cart") for r in site.requests)
+    # The press that pays waits for the user.
+    out = t["browser.open"].handler({"url": site.url + "beans"}, ctx)
+    with pytest.raises(ToolInputError, match="approval"):
+        t["browser.click"].handler({"ref": ref(out, '"Pay now"')}, ctx)
+    assert not any(r[1].startswith("/checkouts") for r in site.requests)
+
+
+def test_choices_look_alike_words_and_long_links_need_no_approval(tools, site):
+    # A choice isn't a press; /lookbook isn't /book; a passport isn't a password; a gift message's name
+    # and a delivery note aren't the user's details; a page's own long link is the site's.
+    t, ctx = tools
+    out = t["browser.open"].handler({"url": site.url + "beans"}, ctx)
+    t["browser.click"].handler({"ref": ref(out, '"Subscribe & save"')}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Passport number"'), "text": "AB12CD"}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Name on gift message"'), "text": "Ada"}, ctx)
+    t["browser.type"].handler({"ref": ref(out, '"Delivery notes"'), "text": "Leave it in the porch."}, ctx)
+    t["browser.click"].handler({"ref": ref(out, '"Save choices"')}, ctx)
+    assert any(r[:2] == ("POST", "/lookbook") for r in site.requests)
+    out = t["browser.open"].handler({"url": site.url + "beans"}, ctx)
+    more = t["browser.click"].handler({"ref": ref(out, '"More beans"')}, ctx)
+    assert "Invented beans" in more["text"]
 
 
 def test_fields_inside_web_components_are_seen_typed_into_and_pressed(tools, site):
@@ -531,6 +580,24 @@ def modes(site, tmp_path):
     yield make
     for b in made:
         b.close()
+
+
+def test_on_an_allowed_site_what_the_job_read_privately_can_be_typed(modes, site):
+    # The user trusts an allowed site with what Ombro types there: their address, from their files.
+    from ombro.carry import Carry
+
+    address = "15 Invented Court, 2 Pretend Walk, Lowtown, LT1 2AB, in the invented county"
+    for sites, held in (((), True), (("shop.test",), False)):
+        t, ctx = modes("permissive", sites)
+        ctx.carry = Carry()
+        ctx.carry.saw("folders.read shared/me/address.md", address)
+        out = t["browser.open"].handler({"url": site.url}, ctx)
+        if held:
+            with pytest.raises(ToolInputError, match="private material"):
+                t["browser.type"].handler({"ref": ref(out, '"Search loaves"'), "text": address[:60]}, ctx)
+        else:
+            typed = t["browser.type"].handler({"ref": ref(out, '"Search loaves"'), "text": address[:60]}, ctx)
+            assert typed["value"] == address[:60]
 
 
 def test_permissive_does_the_work_and_leaves_the_final_press_to_the_user(modes, site):
@@ -972,12 +1039,12 @@ def _order_job(job, home, site, monkeypatch, outward):
     )
 
 
-def test_after_reading_a_page_a_submit_waits_even_under_auto(job, home, site, monkeypatch):
+def test_under_auto_a_submit_after_reading_only_public_pages_is_sent(job, home, site, monkeypatch):
+    # Only the user's private material holds an external call under auto (test_material has that case).
     _order_job(job, home, site, monkeypatch, "auto")
-    [a] = outbox.actions(job.job_dir)
-    assert a.status == "pending"
-    assert any(e["action"] == "staged" and e.get("tainted") for e in job.events)
-    assert not [r for r in site.requests if r[0] == "POST"]
+    assert outbox.actions(job.job_dir) == []
+    [post] = [r for r in site.requests if r[0] == "POST"]
+    assert parse_qs(post[2]) == {"name": ["Ada"]}
 
 
 def test_a_spec_that_allows_submit_by_name_sends_it_in_the_job(job, home, site, monkeypatch):
@@ -1027,6 +1094,27 @@ def test_the_lead_reads_with_the_browser_in_chat_and_a_form_asks_first(home, sit
     else:
         assert "declined" in sent and posts == []
     assert "submit the form on shop.test" in session.output
+
+
+def test_in_chat_under_auto_a_form_is_sent_without_asking(home, site, monkeypatch):
+    # The user chose auto: chat follows it as a job does, after reading only public pages.
+    from ombro.settings import set_preference
+
+    set_preference(home, "outward", "auto")
+    session = _chat_with_site(
+        home,
+        site,
+        monkeypatch,
+        [
+            fake.call("browser__open", {"url": site.url}),
+            fake.call("browser__submit", {"button": "e7", "fields": {"e5": "Ada"}, "reason": "You asked for a loaf."}),
+            fake.say("Done."),
+        ],
+        ["Order a loaf for Ada."],
+    )
+    assert not [a for a in session.answers.asked if "Go ahead?" in a]
+    [post] = [r for r in site.requests if r[0] == "POST"]
+    assert parse_qs(post[2]) == {"name": ["Ada"]}
 
 
 def test_a_role_that_reads_the_web_gets_the_browser(job, home, site, monkeypatch):

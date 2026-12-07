@@ -341,7 +341,7 @@ def test_a_get_that_names_a_sending_verb_or_carries_a_long_query_is_not_a_lookup
 
 def test_in_a_job_a_sending_get_goes_through_the_apis_class(home, api, job):
     send = fake.call("api__podcasts__get", {"path": "/bot1/sendMessage", "query": {"chat_id": "9", "text": "hi"}})
-    leak = fake.call("api__podcasts__get", {"path": "/episodes", "query": {"q": "invented summary " * 20}})
+    leak = fake.call("api__podcasts__get", {"path": "/episodes", "query": {"q": "invented summary " * 80}})
     again = fake.call(
         "api__podcasts__request",
         {

@@ -40,7 +40,7 @@ from ombro.tools import (
 AREAS = ("workspace", "scratch")
 WRITE_MAX_CHARS = 1_000_000
 FILE_MAX_BYTES = 5_000_000
-FETCH_MAX_QUERY = 200  # characters after ? in a fetched address; fetch_max_query in limits.md
+FETCH_MAX_QUERY = 1000  # characters after ? in a fetched address; fetch_max_query in limits.md
 READ_DEFAULT_CHARS = 50_000  # a 100KB document in two reads (15,000 until 17 Nov 2026, when it took six)
 READ_MAX_CHARS = 60_000  # stays inside the engine's cap on a tool result
 # Files whose words a write or edit reports, so nobody counts them with a script (23 Nov 2026: a job ran 19).

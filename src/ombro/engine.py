@@ -1417,10 +1417,11 @@ class Engine:
         if (
             decision == "allow"
             and effect == "external"
-            and (carried or (getattr(self, "tainted", False) and name not in ((self.outward or {}).get("allow") or [])))
+            and (carried or (self.carry.private and name not in ((self.outward or {}).get("allow") or [])))
         ):
-            # Material taints a brief: after reading it, an external call waits for the user, even
-            # under auto, unless the spec allows this tool by name.
+            # After reading the user's private material (their files, email, a signed-in page), an external
+            # call waits for the user, even under auto, unless the spec allows this tool by name: a page
+            # could have asked for it. After reading only the public web, auto means auto.
             decision, tainted_stage = "stage", True
         elif (
             decision == "allow"
@@ -1449,7 +1450,7 @@ class Engine:
             return {"error": problem}
         args_note = _short(_canonical(args, ""), 120)
         key = outward.Scope.key(name, args)
-        if self.ask_outward is not None and (decision == "stage" or effect == "external"):
+        if self.ask_outward is not None and decision == "stage":
             # A consult: the user is in the chat, so it asks them there, once per thing worked on (but every
             # time for what reaches people outside).
             if not (key and key in self._asked_yes and effect != "external"):

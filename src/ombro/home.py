@@ -208,7 +208,7 @@ LIMITS_META = {
     "memory_index_entries": 20,
     "memory_index_entry_chars": 200,
     "memory_search_max_chars": 12_000,
-    "fetch_max_query": 200,
+    "fetch_max_query": 1000,
     "chat_tool_max_calls": {},
     "schedule_grace": "15m",
     "schedule_max_running": 2,
@@ -770,7 +770,7 @@ def tidy_layout(home: Home) -> list[str]:
     from ombro.models import move_to_anthropic_api
 
     out = []
-    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits, new_tools_text):
+    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits, new_tools_text, longer_queries):
         try:
             moved = step(home)
         except OSError as e:
@@ -841,6 +841,25 @@ def new_limits(home: Home) -> str | None:
                 mdfile.write(home.tools, meta, body)
     _mark_upgraded(home, name)
     return note
+
+
+def longer_queries(home: Home) -> str | None:
+    """Once (7 Dec 2026): an address Ombro opens may carry 1,000 characters after ?, not 200 (a shop's
+    or a search's own addresses are often longer). A limits.md still at the old 200 is moved on; a
+    value set by hand stays."""
+    name = "query-2026-12"
+    if _upgraded(home, name):
+        return None
+    if home.limits.is_file():
+        try:
+            meta, body = mdfile.read(home.limits)
+        except mdfile.FrontMatterError:
+            meta = None
+        if isinstance(meta, dict) and meta.get("fetch_max_query") == 200:
+            meta["fetch_max_query"] = LIMITS_META["fetch_max_query"]
+            mdfile.write(home.limits, meta, body)
+    _mark_upgraded(home, name)
+    return None
 
 
 def new_tools_text(home: Home) -> str | None:
