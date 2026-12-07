@@ -1,7 +1,7 @@
 // The sidebar: the wordmark, Jobs, Approvals and Scheduled, a rule, New and the chats; the settings
 // cog in the bottom-left corner (in the foot instead, when the page has one).
 
-import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Send, Settings, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Settings, Smartphone, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
 import { useStore } from "../store/store";
 import { Logo } from "./Logo";
@@ -99,7 +99,7 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
                 <JobAvatar title={chat.title} />
               )}
               {chat.pinned && <Pin className="pin-mark" size={13} aria-label="Pinned" />}
-              {chat.via === "telegram" && <Send className="pin-mark" size={13} aria-label="From Telegram" />}
+              {chat.via && <Smartphone className="pin-mark" size={13} aria-label="From your phone" />}
               {chat.title}
             </button>
             {/* Shown on hover only, so the title reads in full until then. No confirmation: the chat

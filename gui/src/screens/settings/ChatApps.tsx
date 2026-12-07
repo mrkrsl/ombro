@@ -211,7 +211,7 @@ export function ChatApps() {
             </span>
           </Field>
           <p className="muted">
-            From the chat you can talk to Ombro, approve or decline, and send /status, /jobs, /approvals, /schedules, /stop
+            From the chat you can talk to Ombro, approve or decline, and send /status, /jobs, /approvals, /scheduled, /stop
             and /new. Settings, keys and crews can only be changed here.
           </p>
           <div className="form-actions">

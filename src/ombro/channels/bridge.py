@@ -46,7 +46,20 @@ TYPING_EVERY = 4.5  # Telegram's typing indicator lasts about five seconds
 SEEN_EVERY = 60  # how often the bridge notes that it is running, for the catch-up after time away
 AWAY = 5  # seconds of slack: a message sent this long before the bridge started was sent while it was away
 BACKOFF = (2, 5, 15, 30, 60)
-OURS = ("/status", "/jobs", "/approvals", "/schedules", "/stop", "/new", "/notify", "/unpair", "/help", "/start")
+OURS = (
+    "/status",
+    "/chats",
+    "/jobs",
+    "/approvals",
+    "/scheduled",
+    "/stop",
+    "/new",
+    "/notify",
+    "/unpair",
+    "/help",
+    "/start",
+)
+CHATS_SHOWN = 8
 
 
 class Bridge:
@@ -73,6 +86,7 @@ class Bridge:
         self.held: list[Path] = []  # files sent with no words yet: they go with the next message
         self.listed_jobs: list[str] = []  # /jobs, in the order shown, for its buttons
         self.listed_schedules: list[str] = []
+        self.listed_chats: list[str] = []
         self.approvals = Approvals(self)
         self.error = ""  # why the bridge stopped, for Settings
         self.running = False
@@ -228,6 +242,8 @@ class Bridge:
             return
         word, _, rest = text.partition(" ")
         word = word.split("@")[0].lower()  # /status@my_bot in a menu
+        if word in ("/schedules", "/schedule") and not rest:  # other names people reach for
+            word = "/scheduled"
         if word in OURS and not (word == "/start" and rest):
             getattr(self, "cmd_" + word[1:])(rest.strip())
             return
@@ -285,6 +301,8 @@ class Bridge:
                 note = self.tap_answer(rest)
             elif kind == "j":
                 self.tap_job(rest)
+            elif kind == "c":
+                note = self.tap_chat(rest)
             elif kind == "s":
                 note = self.tap_schedule(rest)
         finally:
@@ -323,10 +341,9 @@ class Bridge:
         path = self.home.chats_dir / f"{state.ombro_chat}.md" if state.ombro_chat else None
         self.live = live
         if path is not None and path.is_file():
-            live.reopen(path)
+            live.reopen(path)  # keeps the chat's own mark: one from the app stays the app's
             if live.worker is not None:
                 live.worker.join(timeout=60)
-            live.session.ensure_chat().via = self.adapter.name
         return live
 
     # -- what Ombro says -----------------------------------------------------------------
@@ -554,13 +571,13 @@ class Bridge:
     def cmd_approvals(self, rest: str) -> None:
         self.approvals.list()
 
-    def cmd_schedules(self, rest: str) -> None:
+    def cmd_scheduled(self, rest: str) -> None:
         rows = [r for r in views.schedule_list(self.home) if not r.get("ended")]
         if not rows:
             self.say("No scheduled jobs.")
             return
         self.listed_schedules = [r["name"] for r in rows[:10]]
-        lines, buttons = ["<b>Your schedules</b>"], []
+        lines, buttons = ["<b>Scheduled</b>"], []
         for n, r in enumerate(rows[:10]):
             title = r["spec_title"] or r["name"]
             on = "" if r["enabled"] else " (paused)"
@@ -578,7 +595,7 @@ class Bridge:
             name = self.listed_schedules[int(n)]
             sch = schedules.find_schedule(self.home, name)
         except (ValueError, IndexError, SetupError, LookupError):
-            return "That list is out of date. Send /schedules again."
+            return "That list is out of date. Send /scheduled again."
         on = what == "r"
         schedules.set_enabled(sch.path, on)
         if on:
@@ -613,6 +630,40 @@ class Bridge:
         else:
             jobs.reap_dead_jobs(self.home)
             self.say(f"{words.esc(found[0]['name'])} had already stopped.")
+
+    def cmd_chats(self, rest: str) -> None:
+        """Your recent chats, the app's and the phone's: tap one to carry on in it here."""
+        rows = views.chat_list(self.home)[:CHATS_SHOWN]
+        if not rows:
+            self.say("No chats yet. Send a message to start one.")
+            return
+        current = self.store.read().ombro_chat
+        self.listed_chats = [r["name"] for r in rows]
+        buttons = [
+            [Button(("• " if r["name"] == current else "") + f"{r['title']} ({r['when']})"[:60], f"c:{n}")]
+            for n, r in enumerate(rows)
+        ]
+        self.say("Your recent chats. Tap one to carry on in it here.", Rows(buttons))
+
+    def tap_chat(self, n: str) -> str:
+        try:
+            name = self.listed_chats[int(n)]
+            chat = views.chat(self.home, name)
+        except (ValueError, IndexError, LookupError, OSError):
+            return "That list is out of date. Send /chats again."
+        live, self.live = self.live, None
+        self.held = []
+        if live is not None:
+            self.serve.sessions.remove(live.id)
+        self.store.change(ombro_chat=name)
+        lines = [f"Carrying on in <b>{words.esc(chat['title'])}</b>."]
+        last = next((t for t in reversed(chat["turns"]) if t["who"] == "lead" and t["text"].strip()), None)
+        if last:
+            text = last["text"].strip()
+            text = text if len(text) <= 800 else text[:799] + "…"
+            lines += ["", "<i>Where it got to:</i>", words.markdown(text)]
+        self.say("\n".join(lines))
+        return ""
 
     def cmd_new(self, rest: str) -> None:
         live, self.live = self.live, None
