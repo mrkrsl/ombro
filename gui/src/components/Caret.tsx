@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 type Field = HTMLTextAreaElement | HTMLInputElement;
 
 /** The styles that decide where text falls, copied onto the hidden measure. */
-const COPIED = [
+export const COPIED = [
   "boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth",
   "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight",
   "fontStyle", "fontVariant", "fontFeatureSettings", "fontVariationSettings", "letterSpacing", "lineHeight",
@@ -57,6 +57,19 @@ function caretSpot(el: Field): Spot | null {
 }
 
 /** The drawn caret for `field`, which must sit in the same positioned box as this. */
+/** Scrolls the field so the line the insertion point is on is in view, padding and all: for text
+ * put in by the app (the next item of a list), which the field doesn't scroll to by itself. */
+export function caretIntoView(el: Field): void {
+  const spot = caretSpot(el);
+  if (!spot) return;
+  const style = getComputedStyle(el);
+  const line = parseFloat(style.lineHeight) || spot.height;
+  const top = spot.top - (line - spot.height) / 2; // the line's top, in view coordinates
+  const below = top + line + (parseFloat(style.paddingBottom) || 0) - el.clientHeight;
+  if (below > 0) el.scrollTop += below;
+  else if (top < (parseFloat(style.paddingTop) || 0)) el.scrollTop += top - (parseFloat(style.paddingTop) || 0);
+}
+
 export function Caret({ field, text }: { field: RefObject<Field | null>; text: string }) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [typing, setTyping] = useState(false);

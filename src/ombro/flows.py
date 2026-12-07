@@ -375,7 +375,7 @@ class Flows:
         if action == "list":
             rows = views.schedule_list(self.home)
             if not rows:
-                self.say('No schedules yet. Add one with `ombro schedule add <name> --spec <spec> --cron "…"`.')
+                self.say("No schedules yet. Add one with /schedule add, then the saved spec and when it runs.")
                 return
             lines = []
             for s in rows:
@@ -387,6 +387,18 @@ class Flows:
                 )
             self.say("Schedules:", items=lines)
             return
+        if action == "add":  # Ombro sets it up, from words: which saved spec, and when
+            what = rest.strip().partition(" ")[2].strip()
+            chat = self.session.ensure_chat()
+            chat.transcript.note(f"You typed /schedule add {what}".rstrip() + ".")
+            chat.app_turn(
+                "the user typed /schedule add"
+                + (f" {what!r}" if what else "")
+                + ": they want a saved spec put on a schedule. Find the spec they mean and call offer_schedule. "
+                "If you can't tell which spec, or when it should run, ask in one short question. Work that "
+                "isn't saved as a spec yet is briefed first (offer_work with `schedule`)."
+            )
+            return
         if action in ("enable", "disable") and len(words) > 1:
             try:
                 s = schedules.find_schedule(self.home, words[1])
@@ -396,9 +408,7 @@ class Flows:
             schedules.set_enabled(s.path, action == "enable")
             self.say(f"{s.name} is {'on' if action == 'enable' else 'off'}.", level="done")
             return
-        self.usage(
-            "/schedule, /schedule enable <name>, /schedule disable <name>. Adding one is `ombro schedule add` for now."
-        )
+        self.usage("/schedule, /schedule add <spec> <when>, /schedule enable <name>, /schedule disable <name>.")
 
     def cmd_keys(self, words: list[str], rest: str) -> None:
         action = words[0].lower() if words else "list"

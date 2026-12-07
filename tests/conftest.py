@@ -202,13 +202,25 @@ class Runner:
         self.job_dir: Path | None = None
 
     def __call__(
-        self, script, *, limits=None, registry=None, spec=SPEC, crew="default", today=None, spec_meta=None, crews=None
+        self,
+        script,
+        *,
+        limits=None,
+        registry=None,
+        spec=SPEC,
+        crew="default",
+        today=None,
+        spec_meta=None,
+        crews=None,
+        chat=None,
     ) -> str:
         tools = load_tool_settings(self.home)
         lim = load_limits(self.home, limits, tools)
         self.job_dir = jobs.create_job(
             self.home, crews or [crew], spec_meta or {}, spec, lim, source="test", tools=tools.to_dict()
         )
+        if chat:  # started from a chat, as the app records it
+            jobs.update_job(self.job_dir, chat=chat)
         self.client = ScriptedClient(script, clock=self.clock)
         self.engine = Engine(
             self.home,

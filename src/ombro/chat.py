@@ -512,6 +512,8 @@ class Chat:
         self.tainted = False  # set once the chat reads material (a page, an email...): see _act
         self.remembered = []
         self.specs = []
+        self.schedule_wish = ""  # when the user wants the work being briefed to run, if on a schedule
+        self.asks_after_brief = getattr(self, "asks_after_brief", False)  # a session asks now / schedule / later
         self.attached: list[str] = []  # files attached in this chat (under Files/): given to its briefs and jobs
         self.turn_images: list[Path] = []  # images attached to the message being answered: shown to a model that sees
         self.ended = "you ended the chat"
@@ -802,6 +804,16 @@ class Chat:
             self.pending_note += (
                 f"[App note: the job suggested {who} may want to know this, and the user has been offered it "
                 f"with buttons: {s['text']!r}. Don't offer it again yourself.]\n"
+            )
+        try:
+            n = jobs.read_job(jobs.find_job(self.home, job_id))[0].get("next_suggestion")
+        except (jobs.JobNotFound, LookupError, OSError):
+            n = None
+        if isinstance(n, dict) and n.get("task") and not n.get("answered"):
+            self.transcript.notice(f"A next step: {n['task']} (offered with Brief it / Not now)")
+            self.pending_note += (
+                f"[App note: you suggested a next task after the job, and the user has been offered it with "
+                f"buttons: {n['task']!r}. Don't offer it again yourself.]\n"
             )
         if again_text:
             self.transcript.lead(again_text)
@@ -1237,6 +1249,30 @@ class Chat:
         self._save()
         return True
 
+    def app_turn(self, note: str) -> None:
+        """A turn Ombro takes on the app's word, with no message from you (the schedule offer after a
+        brief): it is told `note` and answers in the chat, as it would a message."""
+        self.gate._seen.clear()
+        self.gate.begin_turn()
+        self._take_landed()
+        self.exchanges.append([{"role": "user", "content": f"{self.pending_note}[App note: {note}]"}])
+        self.pending_note = ""
+        try:
+            self._answer_turn(None)
+        except LimitReached as e:
+            self.ended = f"stopped by the chat limit {e.limit}: {e.detail}"
+            self.transcript.note(f"The chat stopped: {e.detail}")
+            self.ui.show(Failure(f"This chat has reached its limit: {e.detail}. Start a new chat to carry on."))
+        except ModelError as e:
+            self.transcript.note(f"The model call failed: {e}")
+            self.ui.show(Failure(f"I couldn't reach the model just now ({e}). Try again in a moment."))
+        except SetAside as e:
+            self.set_aside(e)
+        finally:
+            self.turn_images = []
+        self._usage_line()
+        self._save()
+
     def set_aside(self, e: SetAside) -> None:
         """The user sent a new message instead of answering a question: it goes unanswered, and
         the transcript says so. The interface sends the message on next."""
@@ -1296,6 +1332,8 @@ class Chat:
             self._update_command(rest)
         elif word == "/pass-on":
             self._pass_on(rest)
+        elif word == "/next":
+            self._next(rest)
         elif word == "/remember":
             crew, rest = self._crew_arg(rest)
             if crew:
@@ -1368,14 +1406,16 @@ class Chat:
                 return
         self.transcript.note(f"Signed in to {', '.join(new)} since this chat began: its browser has them now.")
 
-    def _answer_turn(self, text: str) -> tuple[list[str], str] | None:
+    def _answer_turn(self, text: str | None) -> tuple[list[str], str] | None:
+        """Ombro's answer to `text`, or, with None, to what the app told it (app_turn)."""
         self._refresh_sign_ins()
-        self.user_said.append(text)
-        self.transcript.user(text, self.mode)
-        # On record before any reply: a chat whose Lead is still answering, or asking a
-        # question, is in the list of chats, so clicking away or quitting never loses it.
-        if not self.title and self.mode == "Chat":
-            self.set_title(words_title(text), "first words")  # a model title follows after the reply
+        if text is not None:
+            self.user_said.append(text)
+            self.transcript.user(text, self.mode)
+            # On record before any reply: a chat whose Lead is still answering, or asking a
+            # question, is in the list of chats, so clicking away or quitting never loses it.
+            if not self.title and self.mode == "Chat":
+                self.set_title(words_title(text), "first words")  # a model title follows after the reply
         self._save()
         allowed, made = self.limits.chat_calls_per_message, 0
         while True:
@@ -2203,6 +2243,7 @@ class Chat:
 
     def _offer_brief(self, args: dict) -> tuple[dict, tuple | None]:
         summary = _short(args.get("summary") or "", 300)
+        self.schedule_wish = _short(args.get("schedule") or "", 200).strip()
         revise = None
         if args.get("revise"):
             path = self._saved_spec(args.get("revise"))
@@ -2345,6 +2386,7 @@ class Chat:
         chatting is the default, so a slip costs nothing."""
         summary = _short(args.get("summary") or "", 300).rstrip(".")
         task, _ = keys.scrub(self.home, str(args.get("task") or "").strip())
+        self.schedule_wish = _short(args.get("schedule") or "", 200).strip()
         raw = args.get("crews") or args.get("crew") or []
         crews = [
             str(c)
@@ -2925,6 +2967,47 @@ class Chat:
                 f"[App note: the user sent this update to {', '.join(result['to'])}: {result['text']}]\n"
             )
 
+    def _next(self, rest: str) -> None:
+        """/next <job> [no]: the buttons on a job's end, offering the next task Ombro suggested. Answered
+        once: Brief it starts the task interview from the suggestion; Not now is kept, so later
+        suggestions aren't like it."""
+        from ombro import followups
+
+        job_id, _, answer = rest.strip().partition(" ")
+        try:
+            job_dir = jobs.find_job(self.home, job_id)
+            meta = jobs.read_job(job_dir)[0]
+        except (jobs.JobNotFound, LookupError, OSError):
+            self.ui.say(f"There's no job {job_id!r}.")
+            return
+        s = meta.get("next_suggestion")
+        if not isinstance(s, dict) or not s.get("task"):
+            self.ui.say("That job didn't suggest a next task.")
+            return
+        if s.get("answered"):
+            self.ui.say("You've already answered that one. You can still ask me for it any time.")
+            return
+        jobs.update_job(job_dir, next_suggestion={**s, "answered": True})
+        task = str(s["task"])
+        if answer.strip().lower() in ("no", "n", "not now"):
+            followups.declined(self.home, task, self.today_date)
+            self.transcript.note(f"Not now, the next task job {job_id} suggested: {_short(task, 300)}")
+            self.pending_note += f"[App note: the user said not now to the next task job {job_id} suggested: {task}]\n"
+            self.ui.say("Fine, I'll leave it.")
+            return
+        self.transcript.note(f"You chose to brief the next task job {job_id} suggested: {_short(task, 300)}")
+        crews = [c for c in jobs.job_crews(meta) if c in self.home.crews()]
+        why = str(s.get("why") or "").strip()
+        self._brief(
+            crews,
+            self.brief_opening(
+                "",
+                task,
+                f"{task}\n\nIt follows on from job {job_id} ('{jobs.job_name(job_id)}'; its handover is "
+                f"jobs/{job_id}/report.md)." + (f" Why: {why}" if why else ""),
+            ),
+        )
+
     def _pass_on(self, rest: str) -> None:
         """/pass-on <job> [no]: the buttons on a job's end, offering what its Lead thought someone in your
         circle may want to know. Answered once; a yes shows the wording to confirm, as any offer does."""
@@ -3248,7 +3331,10 @@ class Chat:
                 mdfile.write(spec_path, meta, body)
             if spec_path.is_file():  # an untitled chat takes the spec's title; a titled one keeps its own
                 self.set_title(jobs.first_line(mdfile.read(spec_path)[1], 70) or name, "spec")
-            self.ui.say(f"Spec saved as {name!r}. Start it with:  ombro start --spec {name}", spaced=True, level="done")
+            # In the app, the session asks next whether to start it now, schedule it or leave it; on its
+            # own (`ombro chat`), the command that starts it.
+            later = "" if self.asks_after_brief else f" Start it with:  ombro start --spec {name}"
+            self.ui.say(f"Spec saved as {name!r}.{later}", spaced=True, level="done")
             self.transcript.note(f"Brief mode ended: spec {name!r} saved (transcript {outcome.transcript}).")
             self.pending_note += (
                 f"[App note: in Brief mode the user confirmed a spec, saved as {name!r}. It has not been started.]\n"
