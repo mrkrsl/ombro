@@ -21,12 +21,11 @@ from ombro.settings import SetupError, load_limits, load_preferences
 
 
 def version() -> str:
-    try:
-        from importlib.metadata import version as v
+    # The core's own version, not the installed package's: the app's frozen sidecar carries
+    # no package metadata, so asking importlib.metadata there gave "0.0.0".
+    from ombro import __version__
 
-        return v("ombro")
-    except Exception:
-        return "0.0.0"
+    return __version__
 
 
 def _when(ts: float) -> str:
