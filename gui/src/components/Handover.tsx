@@ -11,7 +11,9 @@ import { useStore } from "../store/store";
 import { Markdown, MarkdownFile } from "./Markdown";
 
 /** The Lead's sections, in the order the handover shows them; the rest of the file is Ombro's. */
-const SECTIONS = ["Summary", "What was done", "What was not done and why", "Decisions for you", "Red team"];
+const SECTIONS = [
+  "Summary", "What was done", "The result", "What was not done and why", "Decisions for you", "Red team",
+];
 
 /** Ombro's note under a summary it wrote itself: kept in the file, not shown. */
 const HARNESS_NOTE = /^_This (report|handover) was written by the harness.*$/gm;

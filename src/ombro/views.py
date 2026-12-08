@@ -217,8 +217,8 @@ def deliverables(home: Home, job_dir: Path) -> list[vt.Deliverable]:
                 if rel.split("/", 1)[0] in ("Archive", "For deletion") or not str(root):
                     continue  # Ombro's own keeping, not the job's output
                 p = root / rel
-                if str(p) in named:
-                    continue
+                if str(p) in named or any(report._same_file(str(p), n) for n in named):
+                    continue  # the same file the job already named, placed from its workspace
                 out.append(
                     {
                         "name": f"shared/{name}/{rel}",

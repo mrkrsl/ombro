@@ -277,6 +277,27 @@ def _without_copies(deliverables: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+RESULT_IN_REPORT_CAP = 20000
+
+
+def result_in_report(f: dict[str, Any]) -> str:
+    """When a finished job saved no file anywhere, the last role's full answer, so work
+    asked for "in the report" (a digest, a list) reaches the reader and is not left as
+    a one-line summary. Empty when any file was delivered or written."""
+    if f.get("status") != "completed" or f.get("deliverables") or f.get("other_files"):
+        return ""
+    for ev in (f.get("folder_changes") or {}).values():
+        if ev.get("created") or ev.get("changed"):
+            return ""
+    for b in reversed(f.get("briefs") or []):
+        text = str((b.get("result") or {}).get("summary") or "").strip()
+        if b.get("status") == "ok" and text:
+            if len(text) > RESULT_IN_REPORT_CAP:
+                text = text[:RESULT_IN_REPORT_CAP].rstrip() + "\n\n(cut short here; the rest is in the journal)"
+            return text
+    return ""
+
+
 def _same_file(a: str, b: str) -> bool:
     try:
         pa, pb = Path(a), Path(b)
@@ -588,6 +609,9 @@ def render(facts: dict[str, Any], narrative: str | None, note: str | None = None
     if decisions:  # only when something waits on the user
         out += ["## Decisions for you", "", decisions, ""]
     out += ["## What was done", "", parts.get("What was done") or "None recorded.", ""]
+    result = result_in_report(f)
+    if result:  # nothing was saved as a file: the work itself is the role's answer
+        out += ["## The result", "", result, ""]
     not_done = parts.get("What was not done and why") or ""
     if not_done and not NOTHING.match(not_done.strip("-* ").rstrip(".")):  # no "Nothing." section
         out += ["## What was not done and why", "", not_done, ""]

@@ -62,3 +62,32 @@ def test_nothing_left_undone_means_no_section(job):
     )
     assert "## What was done\n\nThe researcher found them." in job.report
     assert "What was not done" not in job.report
+
+
+def test_a_job_that_saved_no_file_puts_the_result_in_the_report(job):
+    from ombro import fake
+
+    job(
+        [
+            fake.brief("researcher", "List three invented teapot makers in the report."),
+            fake.result("INVENTED TEAPOT DIGEST\n\n1. Lowtown Pots\n2. Kettle & Co\n3. Spout Ltd"),
+            fake.finish("The digest is done."),
+            fake.keep_notes(),
+            fake.say("## Summary\nThe digest is ready.\n\n## What was done\nThe researcher listed them."),
+        ]
+    )
+    assert "## The result\n\nINVENTED TEAPOT DIGEST\n\n1. Lowtown Pots" in job.report
+
+
+def test_no_result_section_when_a_file_was_delivered():
+    facts = {
+        "status": "completed",
+        "deliverables": [{"name": "x", "path": "/x.md"}],
+        "briefs": [{"status": "ok", "result": {"summary": "Long answer."}}],
+    }
+    assert report.result_in_report(facts) == ""
+    facts["deliverables"] = []
+    facts["folder_changes"] = {"briefings": {"created": ["a.md"]}}
+    assert report.result_in_report(facts) == ""
+    facts["folder_changes"] = {}
+    assert report.result_in_report(facts) == "Long answer."
