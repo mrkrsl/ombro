@@ -247,7 +247,9 @@ class LiveSession:
         brief are the chat's, given to the job; the answer names them."""
         q = self.question
         if q is None or q.id != qid:
-            raise LookupError("that question is no longer open")
+            raise LookupError(
+                "Ombro is no longer waiting for that answer. Reopen the chat from the sidebar to carry on."
+            )
         if q.kind == "question" and sets_aside(q.field, value):
             self.session.send_next(value.strip(), attached)
             q.error = SetAside(q.field)
@@ -393,7 +395,9 @@ class Sessions:
     def get(self, sid: str) -> LiveSession:
         live = self.by_id.get(sid)
         if live is None:
-            raise LookupError(f"no session {sid}")
+            raise LookupError(
+                f"This chat isn't open on the server any more (session {sid}). Reopen it from the sidebar to carry on."
+            )
         return live
 
     def remove(self, sid: str) -> None:

@@ -141,6 +141,14 @@ describe("Settings › You", () => {
     expect(screen.getByLabelText("What should Ombro call you?")).toBeInTheDocument(); // the rest of the page still works
   });
 
+  it("says a server's own not-found in its own words, not that the server is behind", async () => {
+    replies["/projects"] = new ApiError(404, "that question is no longer open");
+    useStore.setState({ remote: true, serverVersion: "0.10.0" });
+    render(<Settings />);
+    expect(await screen.findByText("that question is no longer open")).toBeInTheDocument();
+    expect(screen.queryByText(/doesn't have additional features/)).not.toBeInTheDocument();
+  });
+
   it("saves your name and a few words about you together", async () => {
     replies["PUT /preferences"] = { ...prefs, name: "Ada L" };
     render(<Settings />);
