@@ -125,6 +125,11 @@ describe("the handover's parts", () => {
     expect(handoverSections(HANDOVER).map((s) => s.title)).toEqual(["Summary", "What was done"]);
   });
 
+  it("shows the result a job gave when it saved no file", () => {
+    const withIt = HANDOVER.replace("## Deliverables", "## The result\n\nEMAIL DIGEST\n\n## Deliverables");
+    expect(handoverSections(withIt).map((s) => s.title)).toEqual(["Summary", "What was done", "The result"]);
+  });
+
   it("shows the red team as a card: its line, every point, and its note with the way to Settings", () => {
     const text = [
       "The Red team checked the outcome and caught 2 things; fixed before delivery.", "",

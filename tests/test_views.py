@@ -276,3 +276,21 @@ def test_a_job_reaped_after_it_stops_counting_as_active_still_changes_the_counts
     assert jobs.reap_dead_jobs(home) == [job_dir]  # the scheduler's tick does this
     _, changed = watcher.poll(mark_seen=False)
     assert changed and views.summary(home)["counts"]["unseen_jobs"] == 1
+
+
+def test_a_shared_copy_of_a_named_workspace_deliverable_is_listed_once(home, tmp_path, monkeypatch):
+    from ombro import report
+
+    shared, ws = tmp_path / "Briefings", tmp_path / "job" / "workspace"
+    shared.mkdir(), ws.mkdir(parents=True)
+    (shared / "brief.md").write_text("Same text.")
+    (ws / "brief.md").write_text("Same text.")
+    (shared / "new.md").write_text("Something else.")
+    facts = {
+        "deliverables": [{"name": "brief.md", "role": "researcher", "path": str(ws / "brief.md")}],
+        "folder_changes": {"briefings": {"path": str(shared), "created": ["brief.md", "new.md"]}},
+    }
+    monkeypatch.setattr(views.jobs, "read_job", lambda d: ({"status": "completed"}, ""))
+    monkeypatch.setattr(report, "gather_facts", lambda *a: facts)
+    names = [d["name"] for d in views.deliverables(home, tmp_path / "job")]
+    assert names == ["brief.md", "shared/briefings/new.md"]
