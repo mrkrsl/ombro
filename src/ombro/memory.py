@@ -244,7 +244,7 @@ def save_notes(home: Home, crew: str, notes: Notes) -> None:
 
 
 # ---------------------------------------------------------------------------
-# notes.md line by line, for Settings › You › What Ombro remembers
+# notes.md line by line, for Settings › Memory
 
 _DATED = re.compile(r"^\s{0,3}[-*]\s+(\d{4}-\d\d-\d\d):\s*(.*)$", re.S)
 

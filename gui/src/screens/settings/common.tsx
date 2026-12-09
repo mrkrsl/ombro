@@ -1,8 +1,9 @@
 // What the Settings pages share: calling serve with the problem shown on the page (pages have no
-// composer to show it under), deleting in two steps (what stops it, what to know, then yes), and
-// a labelled field.
+// composer to show it under), deleting in two steps (what stops it, what to know, then yes), a
+// labelled field, and the info bubble that keeps a setting's longer help out of the way.
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Info as InfoIcon } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { unreachable, type Client } from "../../api/serve";
 import { problemText, useStore } from "../../store/store";
 import { behind } from "../../where";
@@ -217,4 +218,50 @@ export function Saved({ when }: { when: number }) {
     return () => clearTimeout(t);
   }, [when]);
   return shown ? <span className="saved">Saved</span> : null;
+}
+
+/** An "i" beside a setting: a click opens a bubble with its longer help, and a click anywhere else,
+ * or Escape, closes it. The bubble sits to the right of the "i", or below it where there's no room. */
+export function Info({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [below, setBelow] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const bubble = useRef<HTMLDivElement>(null);
+  const id = useId();
+  // Where it goes is settled before it's drawn, so it just appears there: no jump from right to below.
+  useLayoutEffect(() => {
+    if (!open || below) return;
+    const r = bubble.current?.getBoundingClientRect();
+    if (r && r.right > window.innerWidth - 16) setBelow(true);
+  }, [open, below]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <span className="info" ref={wrap}>
+      <button
+        type="button"
+        className="info-button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={(e) => { e.preventDefault(); setBelow(false); setOpen(!open); }}
+      >
+        <InfoIcon size={20} />
+      </button>
+      {open && (
+        <div id={id} ref={bubble} role="note" className={below ? "info-bubble below" : "info-bubble"}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
 }

@@ -206,6 +206,7 @@ describe("Settings › You", () => {
       { crew: "legal", title: "Legal Crew", lines: [], size: 30, cap: 5000 },
     ] };
     replies["PUT /memory/default"] = replies["/memory"];
+    useStore.setState({ settingsPage: "memory" });
     render(<Settings />);
     expect(await screen.findByRole("heading", { name: "What Ombro remembers" })).toBeInTheDocument();
     expect(screen.getByText("You, 11 Nov")).toBeInTheDocument();
@@ -224,13 +225,20 @@ describe("Settings › You", () => {
     expect(calls.some(([, p]) => p === "/memory/legal")).toBe(false);
   });
 
-  it("lists the pages in three groups, Setup, Chat apps and Browser Use last", async () => {
+  it("leaves what Ombro remembers to the Memory page", async () => {
+    replies["/memory"] = { crews: [{ crew: "default", title: "The Ombro crew", lines: [], size: 0, cap: 5000 }] };
+    render(<Settings />);
+    expect(await screen.findByRole("heading", { name: "What's on your plate?" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What Ombro remembers" })).not.toBeInTheDocument();
+  });
+
+  it("lists the pages in three groups, Memory, Chat apps and Setup last", async () => {
     render(<Settings />);
     const links = within(screen.getByRole("navigation", { name: "Settings" })).getAllByRole("button");
     expect(links.map((l) => l.textContent?.trim())).toEqual([
-      "You", "Your circle", "Crews", "Folders", "Tools", "Skills", "Setup", "Chat apps", "Browser Use",
+      "You", "Your circle", "Crews", "Folders", "Tools", "Browser use", "Skills", "Memory", "Chat apps", "Setup",
     ]);
-    expect(links.filter((l) => l.classList.contains("apart")).map((l) => l.textContent?.trim())).toEqual(["Crews", "Setup"]);
+    expect(links.filter((l) => l.classList.contains("apart")).map((l) => l.textContent?.trim())).toEqual(["Crews", "Memory"]);
     expect(screen.queryByLabelText("Default model")).not.toBeInTheDocument();
   });
 });
@@ -288,7 +296,7 @@ describe("Settings › Setup: thinking", () => {
   });
 });
 
-describe("Settings › Browser Use", () => {
+describe("Settings › Browser use", () => {
   beforeEach(() => useStore.setState({ settingsPage: "browser" }));
 
   it("sets how much Ombro does, and Unrestricted only once it's confirmed", async () => {
@@ -319,11 +327,11 @@ describe("Settings › Browser Use", () => {
 
   it("signs in to a site in the live view, Done keeps it, and another browser's sites need signing in again", async () => {
     render(<Settings />);
-    expect(await screen.findByText(/Added 2026-12-02/)).toBeInTheDocument();
+    expect(await screen.findByText(/Added 2 Dec 2026/)).toBeInTheDocument();
     expect(screen.getByText(/Signed in with Helium: sign in again/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Site to sign in to"), "news.invalid");
     replies["POST /browser/sign-in"] = { site: "news.invalid", live: "ombro-live-abc" };
-    await userEvent.click(screen.getByRole("button", { name: "Sign in…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(sent("POST", "/browser/sign-in")).toEqual({ url: "news.invalid" });
     const live = useStore.getState().live;
     expect(live?.key).toBe("ombro-live-abc");
@@ -336,7 +344,7 @@ describe("Settings › Browser Use", () => {
     expect(await screen.findByText(/Signed in to news.invalid/)).toBeInTheDocument();
     expect(useStore.getState().live).toBeNull();
     replies["DELETE /browser/sites/forum.invalid"] = { ...browser, signed_in_sites: [] };
-    await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
     expect(calls.some(([m]) => m === "DELETE")).toBe(false); // it asks first
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(calls.some(([m, p]) => m === "DELETE" && p === "/browser/sites/forum.invalid")).toBe(true);
@@ -346,7 +354,7 @@ describe("Settings › Browser Use", () => {
     render(<Settings />);
     await userEvent.type(await screen.findByLabelText("Site to sign in to"), "news.invalid");
     replies["POST /browser/sign-in"] = { site: "news.invalid", window: true };
-    await userEvent.click(screen.getByRole("button", { name: "Sign in…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/A window of Google Chrome is open at news.invalid/)).toBeInTheDocument();
     expect(useStore.getState().live).toBeNull(); // no panel: the window is the page
     replies["POST /browser/sign-in/news.invalid/done"] = { ...browser, signed_in: { site: "news.invalid", signed_in: true } };
@@ -359,7 +367,7 @@ describe("Settings › Browser Use", () => {
     render(<Settings />);
     await userEvent.type(await screen.findByLabelText("Site to sign in to"), "news.invalid");
     replies["POST /browser/sign-in"] = { site: "news.invalid", live: "ombro-live-abc" };
-    await userEvent.click(screen.getByRole("button", { name: "Sign in…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     replies["POST /browser/sign-in/news.invalid/done"] = { ...browser, signed_in: { site: "news.invalid", signed_in: false } };
     useStore.getState().live?.cancel?.();
     await waitFor(() => expect(sent("POST", "/browser/sign-in/news.invalid/done")).toEqual({ cancel: true }));
@@ -370,7 +378,7 @@ describe("Settings › Browser Use", () => {
     render(<Settings />);
     const picker = await screen.findByLabelText("Browser");
     expect([...(picker as HTMLSelectElement).options].map((o) => o.text))
-      .toEqual(["Automatic (Google Chrome)", "Google Chrome (recommended)", "Other…", "Don't use a browser"]);
+      .toEqual(["Automatic (Google Chrome)", "Google Chrome (Recommended)", "Other…", "Don't use a browser"]);
     replies["PUT /browser"] = { ...browser, choice: "off", using: null,
       problem: "Turned off: crews and chat can't read web pages (search still works)." };
     await userEvent.selectOptions(picker, "off");

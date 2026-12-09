@@ -1771,7 +1771,7 @@ SIGNIN_JS = r"""
 
 
 def _known_signed_in(browser: Browser, site: str) -> bool:
-    """Whether the user has signed in to this site in Ombro's own browser (Settings › Browser Use)."""
+    """Whether the user has signed in to this site in Ombro's own browser (Settings › Browser use)."""
     if browser.home is None:
         return False
     try:
@@ -1875,7 +1875,7 @@ def _page_result(page: Page, max_chars: int, what: str = "", ctx: ToolContext | 
         what = (what + " " if what else "") + (
             f"This is {site}'s sign-in page: the user's sign-in there has expired, and Ombro never signs in "
             f"itself. Say in did_not_do that the user needs to sign in to {site} again (`ombro sites add "
-            f"{site}`, or Settings › Browser Use)."
+            f"{site}`, or Settings › Browser use)."
         )
     elif (
         site and site not in page.browser.signed_in and _known_signed_in(page.browser, site) and _front_signed_out(page)
@@ -2016,7 +2016,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
             return rules.allowed(site)
         yes = ctx.ask(
             f"type at length and fill in forms on {site}, now and from now on (it joins your allowed sites)",
-            ["Change it in Settings › Browser Use."],
+            ["Change it in Settings › Browser use."],
         )
         if yes:
             rules.allow(site)
@@ -2055,7 +2055,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
             )
         hint = (
             f" {site} isn't one of the user's allowed sites: say in did_not_do that adding it in "
-            "Settings › Browser Use lets Ombro fill in forms there."
+            "Settings › Browser use lets Ombro fill in forms there."
             if other and rules.mode == "permissive"
             else ""
         )
@@ -2117,7 +2117,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
         if len(text) > cap:
             more = (
                 f" {where} isn't one of the user's allowed sites: there, Ombro types at length. Say in "
-                "did_not_do that adding it in Settings › Browser Use lets Ombro do this."
+                "did_not_do that adding it in Settings › Browser use lets Ombro do this."
                 if rules.mode == "permissive"
                 else ""
             )

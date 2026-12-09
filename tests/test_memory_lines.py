@@ -1,4 +1,4 @@
-"""Settings › You › What Ombro remembers: each crew's notes.md, edited line by line."""
+"""Settings › Memory: each crew's notes.md, edited line by line."""
 
 from __future__ import annotations
 

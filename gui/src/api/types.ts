@@ -552,7 +552,7 @@ export interface SignIn {
   status: string;
 }
 /**
- * Settings › You › What Ombro remembers: each crew's notes, line by line.
+ * Settings › Memory: each crew's notes, line by line.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "MemoryView".
