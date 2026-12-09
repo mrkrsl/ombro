@@ -80,8 +80,11 @@
   padding-left: 80px; /* the traffic lights */
 }
 
+/* The wordmark sits dead centre in the column, however wide it's dragged. */
 .sidebar .logo-wrap {
-  padding: 26px 0 30px 54px;
+  display: flex;
+  justify-content: center;
+  padding: 26px 0 30px;
 }
 
 /* Jobs, Approvals and Scheduled first; a rule; then New and the chats. */
@@ -796,14 +799,16 @@ a:visited {
   color: var(--muted);
 }
 
+/* The same as a primary button, size and type alike, in outline: the page behind, a blue stroke,
+   dark words. The 1px border comes off its padding, so the two stand the same height. */
 .secondary {
   border: 1px solid var(--button);
   background: var(--bg);
-  color: var(--button);
+  color: var(--text);
   border-radius: 999px;
-  padding: 6px 16px;
+  padding: 9px 23px;
   cursor: default;
-  font-size: 14px;
+  font-weight: 600;
 }
 
 .secondary:hover {
@@ -2720,7 +2725,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 
-/* Settings › You › What Ombro remembers: each crew's notes, a line at a time. */
+/* Settings › Memory: each crew's notes, a line at a time. */
 .memory-crew {
   margin-bottom: 32px;
 }
@@ -2789,7 +2794,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .secondary.small {
-  font-weight: 600;
+  padding: 5px 15px; /* a small primary's size */
 }
 
 .saved {
@@ -3255,21 +3260,181 @@ input[type="checkbox"]:not([role="switch"]) {
   transition: opacity 140ms ease-out;
 }
 
-/* Settings › Browser Use: the web modes, each with what it means beneath its name. */
-.web-modes label {
+/* Settings › Browser use: smaller section headings, a rule between sections, and Ombro's reach as
+   a table: the mode's name on the left, what it means on the right. */
+.web-page .settings-section h2 {
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.web-page .settings-section + .settings-section {
+  border-top: 1px solid var(--rule);
+  padding-top: 32px;
+}
+
+.web-page .settings-section > .heading-row {
+  margin-top: 8px;
+}
+
+.web-page select[aria-label="Browser"] {
+  min-width: 360px;
+}
+
+.web-page .lede + .lede {
+  margin-top: -10px;
+}
+
+.web-modes {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 6px 0;
+  flex-direction: column;
+  gap: 14px;
+  margin: 6px 0 12px;
+  max-width: 780px;
+}
+
+.web-modes label {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 16px;
+  align-items: start;
   cursor: default;
 }
 
-.web-modes label input {
+.web-mode-name {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.web-mode-name input {
   margin-top: 4px;
 }
 
-.web-modes label .field-hint {
+.web-mode-name strong {
+  color: var(--strong);
+  font-weight: 600;
+}
+
+.web-mode-default {
   display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.web-mode-what {
+  font-size: 14px;
+  line-height: 1.5;
+  padding-top: 1px;
+}
+
+/* Add a site: the address across the page, Sign in beneath, and the other way, bringing a sign-in
+   over, tied to it by a line. */
+.add-site {
+  margin-top: 20px;
+}
+
+.add-site .field {
+  margin-bottom: 14px;
+}
+
+.alternative {
+  display: flex;
+  gap: 10px;
+  margin: 22px 0 0 32px;
+}
+
+.alternative p {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 620px;
+}
+
+.alternative .form-row {
+  margin-top: 16px;
+}
+
+.alternative .form-row select {
+  height: 40px; /* as tall as the button beside it */
+}
+
+.alternative-line {
+  flex: none;
+  width: 12px;
+  height: 30px;
+  margin-top: -16px; /* a few pixels clear of the Sign in button above */
+  border-left: 2px solid var(--strong);
+  border-bottom: 2px solid var(--strong);
+}
+
+/* A heading (or a line of text) with an "i" beside it. */
+.heading-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.settings-section .heading-row h2 {
+  margin-bottom: 0;
+}
+
+.settings-section > .heading-row {
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+/* The "i" and the bubble it opens, with a setting's longer help. */
+.info {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.info-button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--strong);
+  cursor: pointer;
+}
+
+.info-button:hover,
+.info-button[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.info-bubble {
+  position: absolute;
+  z-index: 30;
+  top: -12px;
+  left: calc(100% + 12px);
+  width: 290px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--menu-bg);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.1);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.info-bubble.below {
+  top: calc(100% + 8px);
+  left: auto;
+  right: -8px;
+}
+
+.info-bubble p {
+  margin: 0 0 8px;
+}
+
+.info-bubble p:last-child {
+  margin-bottom: 0;
 }
 
 /* The live view: the page a job on a server waits on, over the window. */

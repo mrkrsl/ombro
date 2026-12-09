@@ -11,7 +11,7 @@ Notion, email, a spreadsheet) every site it types into or opens is someone else'
   material the job has read: a long run of its words, or an encoded copy, is held back, and
   the role is told why.
 
-None of this applies on the user's allowed sites (Settings › Browser Use): they chose to trust those
+None of this applies on the user's allowed sites (Settings › Browser use): they chose to trust those
 with what Ombro types and sends there.
 
 An address Ombro has opened before, in any job or chat, is opened again without these checks:

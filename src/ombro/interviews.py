@@ -676,7 +676,7 @@ class BriefPurpose(Purpose):
             "A job's browser is signed in to no site unless its spec lists it in `signed_in`: list each "
             "signed-in site above the task needs to use as the user (to post on a forum, say), and no "
             "other. If the task needs a site that isn't signed in yet, tell the user to sign in to it first "
-            "with `ombro sites add <site>` (or Settings › Browser Use), then list it. Ombro never signs in "
+            "with `ombro sites add <site>` (or Settings › Browser use), then list it. Ombro never signs in "
             "itself. On such a site the job gets everything ready, and the step that's the user's (the "
             "final press that posts or pays) is theirs to make, unless their web mode lets Ombro do it."
         )

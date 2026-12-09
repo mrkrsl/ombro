@@ -2674,7 +2674,7 @@
       "type": "object"
     },
     "MemoryView": {
-      "description": "Settings \u203a You \u203a What Ombro remembers: each crew's notes, line by line.",
+      "description": "Settings \u203a Memory: each crew's notes, line by line.",
       "properties": {
         "crews": {
           "items": {

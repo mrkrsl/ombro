@@ -1,28 +1,26 @@
-// Settings › Browser Use: Ombro in the browser. Which browser it uses and how much it does there by
-// itself (the web mode), the sites it's signed in to as you (Ombro's own browser profile), and the
-// sites where it types and fills in forms freely (allowed sites).
+// Settings › Browser use: how Ombro uses the web. Which browser it uses and Ombro's reach there (the
+// web mode), the sites it's signed in to as you (Ombro's own browser profile), and the sites where
+// it types and fills in forms freely in Permissive mode (allowed sites). The longer help for each
+// sits behind an "i".
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { BrowserView } from "../../api/types";
 import { useStore } from "../../store/store";
-import { Field, Item, Problem, Saved, useAction, useView } from "./common";
+import { Field, Info, Item, Problem, Saved, useAction, useView } from "./common";
 import { bringOver, bringOverBrowsers, chooseBrowser } from "../../platform";
 import { inTauri } from "../../api/serve";
 
 /** The web modes: value, name, and what it means, in a line. */
 export const WEB_MODES: [string, string, string][] = [
-  ["cautious", "Cautious", "Ombro reads and looks around, and types a little. A form with your details, or anything that commits you, waits for your approval."],
-  ["permissive", "Permissive", "Ombro does the work: on your allowed sites it types at length and fills in forms. The final press, to post, send, pay or book, is yours."],
+  ["cautious", "Cautious", "Ombro reads and looks around and types a little. A form with your details or anything that commits you waits for your approval."],
+  ["permissive", "Permissive", "Ombro does the work. On your allowed sites, it types at length and fills in forms. The final press to submit is yours."],
   ["unrestricted", "Unrestricted", "Ombro does whatever the job needs, posting and paying included, without asking. A page that tricks Ombro could act as you."],
 ];
 
-function Setting({ hint, children }: { hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="field">
-      {children}
-      {hint && <span className="field-hint">{hint}</span>}
-    </div>
-  );
+/** "2026-12-06" → "6 Dec 2026". */
+function day(d: string): string {
+  const t = new Date(`${d}T12:00:00`);
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 export function BrowserUse() {
@@ -120,20 +118,16 @@ export function BrowserUse() {
   };
 
   return (
-    <>
-      <h1 className="page-title">Browser Use</h1>
+    <div className="web-page">
+      <h1 className="page-title">How Ombro uses the web</h1>
       <p className="lede">
-        How Ombro uses the web for you: the browser it works in, which you can watch, how much it does there by
-        itself, and the sites it's signed in to as you.
+        Ombro uses the web for you, with a browser on {remote ? "the server" : "your machine"}, in its own profile
+        that doesn't interfere with your regular browsing. Set up Ombro's browser use here and add sites that
+        require you to sign in below.
       </p>
       <section className="settings-section">
         <h2>Browser</h2>
-        <Setting
-          hint={
-            b.problem ??
-            `Crews and chat use a separate copy of ${name}, in a window of its own that you can watch: a new, empty profile for each job, signed in only to the sites its brief names. Your everyday ${name} is never touched.`
-          }
-        >
+        <div className="field">
           <span className="form-row tight">
             <select
               aria-label="Browser"
@@ -147,21 +141,24 @@ export function BrowserUse() {
               {b.installed.map((x) => (
                 <option key={x.path} value={x.path}>
                   {x.name}
-                  {x.name === "Google Chrome" ? " (recommended)" : ""}
+                  {x.name === "Google Chrome" ? " (Recommended)" : ""}
                 </option>
               ))}
               {chosenOther && <option value={b.choice}>{b.using ?? b.choice}</option>}
               <option value="other">Other…</option>
               <option value="off">Don't use a browser</option>
             </select>
+            <Info label="About the browser">
+              <p>
+                Ombro uses a separate instance of {name}, in a window of its own that you can watch, and a new, empty
+                profile for each job, signed in only to the sites its brief names. Your everyday {name} is never
+                touched.
+              </p>
+            </Info>
             <Saved when={saved.browser ?? 0} />
           </span>
-        </Setting>
-        <p className="field-hint">
-          Ombro is tested with Google Chrome, and Automatic uses it where it's installed. Other browsers built on
-          Chromium work too, but privacy-focused ones such as Helium can be turned away by sites with strict bot
-          checks.
-        </p>
+          {b.problem && <span className="field-hint">{b.problem}</span>}
+        </div>
         {other !== null && (
           <Field
             label={remote ? "Path of the browser on the server" : "Path of the browser"}
@@ -197,32 +194,40 @@ export function BrowserUse() {
             </span>
           </Field>
         )}
-      </section>
 
-      <section className="settings-section">
-        <h2>How much Ombro does</h2>
-        <div className="field web-modes" role="radiogroup" aria-label="How much Ombro does">
+        <div className="heading-row">
+          <h2>Ombro's reach</h2>
+          <Info label="About Ombro's reach">
+            <p>
+              In every mode CAPTCHAs are left for you and Ombro tells you when it needs you. It waits for you for up
+              to 30 minutes. Pages can't reach this computer or your network.
+            </p>
+          </Info>
+        </div>
+        <div className="web-modes" role="radiogroup" aria-label="Ombro's reach">
           {WEB_MODES.map(([v, label, what]) => (
             <label key={v}>
-              <input
-                type="radio"
-                name="web_mode"
-                checked={(confirming ? "unrestricted" : b.web_mode) === v}
-                onChange={() => {
-                  if (v === "unrestricted") { setConfirming(true); return; }
-                  setConfirming(false);
-                  void put({ web_mode: v }, "mode");
-                }}
-              />
-              <span>
-                <strong>{label}</strong>
-                {v === "permissive" && " (default)"}
-                <span className="field-hint">{what}</span>
+              <span className="web-mode-name">
+                <input
+                  type="radio"
+                  name="web_mode"
+                  checked={(confirming ? "unrestricted" : b.web_mode) === v}
+                  onChange={() => {
+                    if (v === "unrestricted") { setConfirming(true); return; }
+                    setConfirming(false);
+                    void put({ web_mode: v }, "mode");
+                  }}
+                />
+                <span>
+                  <strong>{label}</strong>
+                  {v === "permissive" && <span className="web-mode-default">(default)</span>}
+                </span>
               </span>
+              <span className="web-mode-what">{what}</span>
             </label>
           ))}
-          <Saved when={saved.mode ?? 0} />
         </div>
+        <Saved when={saved.mode ?? 0} />
         {confirming && b.web_mode !== "unrestricted" && (
           <div className="remove-ask" role="alert">
             <p>
@@ -238,19 +243,17 @@ export function BrowserUse() {
             </span>
           </div>
         )}
-        <p className="field-hint">
-          In every mode, CAPTCHAs are left to you and Ombro tells you when it needs you; it waits for you for up to
-          30 minutes (browser_wait in limits.md). Pages can't reach this computer or your network.
-        </p>
       </section>
 
       <section className="settings-section">
         <h2>Signed-in sites</h2>
         <p className="lede">
-          Ombro's own browser profile, apart from yours: you sign in by hand in a window of {name}, and Ombro never
-          sees your password. It opens as a separate copy of {name}, with a profile of its own, so your everyday
-          browser, its windows and its sign-ins are never touched or closed. A job is signed in only to the sites
-          its brief names; chat to all of them.
+          Sites that need you to be signed in can be added here. When you add one, we'll pop open a browser. Ombro
+          never sees your credentials.
+        </p>
+        <p className="lede">
+          If you're already signed in in your regular browser, you may be able to bring the credentials directly
+          over.
         </p>
         <div className="rows">
           {here.length === 0 && elsewhere.length === 0 && <p className="muted">No sites yet.</p>}
@@ -258,11 +261,11 @@ export function BrowserUse() {
             <div className="row-block" key={s.site}>
               <Item
                 name={s.site}
-                details={[s.added && `Added ${s.added}`, s.used ? `last used ${s.used}` : "not used yet"]}
+                details={[s.added && `Added ${day(s.added)}`, s.used ? `Last used ${day(s.used)}` : "Not yet used"]}
                 actions={
                   removing === s.site ? (
-                    <span className="confirm" role="group" aria-label={`Remove ${s.site}?`}>
-                      <span>Remove its sign-in?</span>
+                    <span className="confirm" role="group" aria-label={`Delete ${s.site}?`}>
+                      <span>Delete its sign-in?</span>
                       <button
                         className="text-button strong"
                         onClick={async () => {
@@ -280,7 +283,7 @@ export function BrowserUse() {
                       <button className="text-button" disabled={!!signing || !!opening} onClick={() => void signIn(s.site)}>
                         Sign in again
                       </button>
-                      <button className="text-button strong" onClick={() => setRemoving(s.site)}>Remove</button>
+                      <button className="text-button strong" onClick={() => setRemoving(s.site)}>Delete</button>
                     </>
                   )
                 }
@@ -294,7 +297,7 @@ export function BrowserUse() {
                 details={[`Signed in with ${s.browser}: sign in again to use it with ${name}`]}
                 actions={
                   <button className="text-button strong" disabled={!!signing || !!opening} onClick={() => void signIn(s.site)}>
-                    Sign in
+                    Sign in again
                   </button>
                 }
               />
@@ -307,7 +310,7 @@ export function BrowserUse() {
           <div className="remove-ask" role="status">
             <p>
               A window of {name} is open at {signing}, on Ombro's own profile. Sign in there as usual, then press
-              Done. Your password manager works there once you add its extension to that window.
+              Done.
             </p>
             <span className="form-row tight">
               <button className="primary" onClick={() => void finish(signing, false)}>Done</button>
@@ -315,50 +318,52 @@ export function BrowserUse() {
             </span>
           </div>
         ) : (
-          <Field
-            label="Add a site"
-            hint={`Its address, such as example.com. Sign in… opens it ${remote ? "here, in the server's own browser" : `in a window of ${name}`}, for you to sign in.${mine.length ? " Or bring over the sign-in you already have in your own browser." : ""}`}
-          >
-            <span className="form-row">
+          <div className="add-site">
+            <Field label="Add a site">
               <input className="text-input" aria-label="Site to sign in to" value={address} placeholder="example.com" onChange={(e) => setAddress(e.target.value)} />
-              <button className="primary" disabled={!address.trim() || !!opening} onClick={() => void signIn(address.trim())}>
-                {opening ? "Opening…" : "Sign in…"}
-              </button>
-            </span>
+            </Field>
+            <button className="primary" disabled={!address.trim() || !!opening} onClick={() => void signIn(address.trim())}>
+              {opening ? "Opening…" : "Sign in"}
+            </button>
             {mine.length > 0 && (
-              <span className="form-row tight">
-                <button className="secondary" disabled={!address.trim() || bringing || !from} onClick={() => void bring(address.trim())}>
-                  {bringing ? "Bringing over…" : "Bring over from"}
-                </button>
-                <select aria-label="Your browser" value={from} onChange={(e) => setFrom(e.target.value)}>
-                  {mine.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </span>
+              <div className="alternative">
+                <span className="alternative-line" aria-hidden="true" />
+                <div>
+                  <p>
+                    Alternatively, if you're already signed in in your regular browser, you may be able to bring the
+                    credentials directly over.
+                  </p>
+                  <span className="form-row tight">
+                    <button className="secondary" disabled={!address.trim() || bringing || !from} onClick={() => void bring(address.trim())}>
+                      {bringing ? "Bringing over…" : "Bring credentials over"}
+                    </button>
+                    <select aria-label="Your browser" value={from} onChange={(e) => setFrom(e.target.value)}>
+                      {mine.map((m) => (
+                        <option key={m} value={m}>
+                          from {m}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </div>
+              </div>
             )}
-          </Field>
+          </div>
         )}
-        <p className="field-hint">
-          Some sites turn away a browser they haven't seen before. If one does, bring over the sign-in you already
-          have in your own browser instead: only that site's, and macOS asks you first.
-        </p>
         {told && <p className="field-hint">{told}</p>}
       </section>
 
       <section className="settings-section">
-        <h2>Allowed sites</h2>
+        <h2>Permissive mode allowed sites</h2>
         <p className="lede">
-          Sites where Ombro may type at length and fill in forms with your details. The list is used in Permissive
-          mode. In Cautious mode Ombro never does these by itself, and in Unrestricted mode it does them on any
-          site, so there the list makes no difference.
+          In Permissive mode, Ombro will type at length and fill in forms with your details on any of the sites
+          below. When a chat asks if you want to access a site, it gets listed here. Sites you sign-in to above also
+          get added here.
         </p>
-        <Field
-          label="One site a line"
-          hint="When Ombro asks you in chat about a new site and you say yes, it's added here. Delete a line to take it back."
-        >
+        <p className="lede">
+          In Cautious mode, Ombro asks on every site, and in Unrestricted mode it will go ahead and work on any.
+        </p>
+        <Field label="Add one site per line">
           <textarea
             aria-label="Allowed sites"
             className="text-area"
@@ -367,19 +372,19 @@ export function BrowserUse() {
             placeholder={"example.com\nexample.org"}
             onChange={(e) => setSites(e.target.value)}
           />
-          <span className="form-row tight">
-            <button
-              className="primary"
-              disabled={sites === null}
-              onClick={async () => { if (await put({ allowed_sites: sites ?? "" }, "sites")) setSites(null); }}
-            >
-              Save
-            </button>
-            <Saved when={saved.sites ?? 0} />
-          </span>
         </Field>
+        <span className="form-row tight">
+          <button
+            className="primary"
+            disabled={sites === null}
+            onClick={async () => { if (await put({ allowed_sites: sites ?? "" }, "sites")) setSites(null); }}
+          >
+            Save
+          </button>
+          <Saved when={saved.sites ?? 0} />
+        </span>
       </section>
       <Problem text={problem} />
-    </>
+    </div>
   );
 }

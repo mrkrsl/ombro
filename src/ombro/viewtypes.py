@@ -306,7 +306,7 @@ class CrewMemory(TypedDict):
 
 
 class MemoryView(TypedDict):
-    """Settings › You › What Ombro remembers: each crew's notes, line by line."""
+    """Settings › Memory: each crew's notes, line by line."""
 
     crews: list[CrewMemory]
 
