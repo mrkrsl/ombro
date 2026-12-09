@@ -46,7 +46,12 @@ def test_http_needs_the_token():
     assert c.get("/hello").status_code == 403
     assert c.get("/hello", headers={"Authorization": "Bearer wrong"}).status_code == 403
     r = c.get("/hello", headers={"Authorization": f"Bearer {TOKEN}", "Origin": APP})
-    assert r.status_code == 200 and r.json() == {"version": __version__, "protocol": PROTOCOL, "notes": []}
+    assert r.status_code == 200 and r.json() == {
+        "version": __version__,
+        "protocol": PROTOCOL,
+        "notes": [],
+        "heartbeat": True,
+    }
     assert r.headers["access-control-allow-origin"] == APP
 
 
@@ -85,6 +90,19 @@ def test_socket_sends_hello_with_the_token_as_subprotocol():
     ) as ws:
         assert ws.accepted_subprotocol == "ombro"
         assert ws.receive_json() == hello()
+
+
+def test_a_ping_is_answered_with_the_counts_so_a_quiet_socket_can_be_told_from_a_dead_one():
+    """9 Dec 2026: the Mac slept, the socket went quiet without closing, and the Jobs dot stayed off."""
+    c = client()
+    assert c.get("/hello", headers={"Authorization": f"Bearer {TOKEN}", "Origin": APP}).json()["heartbeat"] is True
+    with c.websocket_connect("ws://127.0.0.1/events", subprotocols=["ombro", TOKEN], headers={"Origin": APP}) as ws:
+        assert ws.receive_json() == hello()
+        ws.send_text('{"type": "ping"}')
+        got = ws.receive_json()
+        while got.get("type") != "counts":  # the counts sent on connecting come first, when there are any
+            got = ws.receive_json()
+        assert {"active", "waiting", "unseen", "scheduled"} <= set(got)
 
 
 @pytest.mark.parametrize(

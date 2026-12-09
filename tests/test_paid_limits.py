@@ -132,3 +132,20 @@ def test_the_upgrade_writes_tools_md_guide_again_and_keeps_its_settings(home):
     mdfile.write(home.tools, after, "My own words.\n")  # once only
     new_tools_text(home)
     assert mdfile.read(home.tools)[1] == "My own words.\n"
+
+
+def test_the_report_gets_room_to_think_once_and_a_hand_set_value_stays(home):
+    """9 Dec 2026: 2,000 tokens were all spent thinking and the handover fell back to the harness's."""
+    from ombro.home import room_for_report
+
+    write(home, {"allowance": "generous", "report_max_output_tokens": 2000, "report_timeout": "2m"})
+    forget_upgrade(home)
+    room_for_report(home)
+    lim = load_limits(home)
+    assert lim.report_max_output_tokens == 16_000 and lim.report_timeout == 300
+
+    write(home, {"allowance": "generous", "report_max_output_tokens": 3000, "report_timeout": "90s"})
+    forget_upgrade(home)
+    room_for_report(home)
+    meta = mdfile.read(home.limits)[0]
+    assert meta["report_max_output_tokens"] == 3000 and meta["report_timeout"] == "90s"

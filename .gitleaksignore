@@ -1,0 +1,3 @@
+# Findings checked by hand and not secrets, by fingerprint (commit:file:rule:line).
+# 9 Dec 2026: a keyword argument, max_output=self.limits.report_max_output_tokens, read as an API key.
+240761c92e2e48d23d9c09af77f1d997b32432e4:src/ombro/engine.py:generic-api-key:2033

@@ -152,3 +152,25 @@ def describe(home) -> list[dict[str, str]]:
         lv, raw = for_spec(spec, home)
         out.append({"model": name, "level": lv or raw or pref, "from": "models.md" if own else "your preference"})
     return out
+
+
+class Off:
+    """For one call, a client sends its least thinking (thinking off, or the least a provider takes), then
+    goes back to its own level. Clients keep the level in `thinking`, and a word of their own in
+    `reasoning_effort` or `effort`."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.saved = {a: getattr(client, a) for a in ("thinking", "reasoning_effort", "effort") if hasattr(client, a)}
+
+    def __enter__(self) -> None:
+        has_level = "thinking" in self.saved
+        for a in self.saved:
+            if a == "thinking":
+                setattr(self.client, a, "off")
+            else:  # the ChatGPT plan keeps only an effort word: "none" is its off
+                setattr(self.client, a, None if has_level else "none")
+
+    def __exit__(self, *exc: Any) -> None:
+        for a, v in self.saved.items():
+            setattr(self.client, a, v)

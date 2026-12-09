@@ -196,3 +196,13 @@ def test_a_brief_writes_a_file_whole_once_then_edits_or_appends(job, home):
     assert any("already written workspace/hook.md whole in this brief" in r for r in results)
     assert (job.job_dir / "workspace" / "hook.md").read_text() == "A new brief may.\n"
     assert (job.job_dir / "workspace" / "other.md").is_file()
+
+
+def test_the_report_is_written_without_thinking_whatever_the_level(job, home):
+    """9 Dec 2026: the report call's 2,000 tokens went on thinking, and the harness wrote the handover.
+    Thinking belongs to the work; the report, the next task and the circle are written up without it."""
+    job([fake.finish(), LEAD_REPORT])  # no role briefed: no notes call
+    report = (job.job_dir / "report.md").read_text()
+    assert "LEAD-REPORT-MARKER" in report and "written by the harness" not in report
+    assert job.client.calls[0]["thinking"] is None  # Ombro's own work: the user's level
+    assert job.client.calls[-1]["thinking"] == "off"

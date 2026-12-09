@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
+from ombro.thinking import Off as thinking_off
 from ombro import contract, folders, keys, material, mdfile, memory, outbox, outward, prompts, redteam, report, jobs
 from ombro import skills as skills_mod
 from ombro import journal as journal_mod
@@ -82,26 +83,7 @@ def thought_out(reply: ModelReply) -> bool:
     return bool(out) and (getattr(reply.usage, "reasoning", 0) or 0) >= 0.8 * out
 
 
-class _ThinkingOff:
-    """For one call, a client sends its least thinking (thinking off, or the least a provider takes), then
-    goes back to its own level. Clients keep the level in `thinking`, and a word of their own in
-    `reasoning_effort` or `effort`."""
-
-    def __init__(self, client: Any) -> None:
-        self.client = client
-        self.saved = {a: getattr(client, a) for a in ("thinking", "reasoning_effort", "effort") if hasattr(client, a)}
-
-    def __enter__(self) -> None:
-        has_level = "thinking" in self.saved
-        for a in self.saved:
-            if a == "thinking":
-                setattr(self.client, a, "off")
-            else:  # the ChatGPT plan keeps only an effort word: "none" is its off
-                setattr(self.client, a, None if has_level else "none")
-
-    def __exit__(self, *exc: Any) -> None:
-        for a, v in self.saved.items():
-            setattr(self.client, a, v)
+_ThinkingOff = thinking_off  # moved to ombro.thinking (9 Dec 2026), for the chat's title call too
 
 
 # Tools whose results carry nothing from outside: the harness's own confirmations.
@@ -2044,7 +2026,12 @@ class Engine:
                 {"role": "user", "content": report.narrative_input(facts)},
             ]
             try:
-                reply = self._model_call(self.lead, messages, None, max_output=self.limits.report_max_output_tokens)
+                # Without thinking, whatever the user's level: the report writes up facts already gathered,
+                # and the thinking belongs to the work (9 Dec 2026: 2,000 tokens all spent thinking, so the
+                # harness wrote the report). A model that thinks anyway has report_max_output_tokens' room.
+                reply = self._model_call(
+                    self.lead, messages, None, max_output=self.limits.report_max_output_tokens, thinking_off=True
+                )
                 text = (reply.content or "").strip()
                 if text:
                     narrative = text

@@ -264,6 +264,8 @@ function chatHasJob(s: Pick<State, "chats" | "chatOn" | "jobs">, jobId: string):
 }
 
 let socket: WebSocket | null = null;
+const PING_EVERY = 30_000;
+const PING_WAIT = 10_000;
 /** The store's check that serve is there, for a failed call outside it (problemText). */
 let noAnswerHook: () => void = () => undefined;
 let started = false;
@@ -348,19 +350,68 @@ export const useStore = create<State & Actions>((set, get) => {
   let blipAt = 0;
   let settling = false;
 
+  // The heartbeat (9 Dec 2026). A socket can go quiet without closing: the Mac sleeps, the server
+  // drops its end, and nothing here hears of it, since the app never writes to it (on a server, the
+  // shell's relay keeps the local end open too). The counts then stop, so the Jobs dot and the menu
+  // bar say nothing while the Jobs page, loaded afresh, shows jobs waiting. So: a ping every 30 seconds
+  // and whenever the window comes back, answered with the counts; no word within 10 seconds and the
+  // link is lost (reconnect, and everything loads again). Only with a serve that says it answers.
+  let heartbeat = false;
+  let pingedAt = 0;
+  let pinger: ReturnType<typeof setInterval> | null = null;
+  let listening = false;
+  /** Whether serve answers a ping: its /hello says so (the app's own serve and a server alike). */
+  const answersPings = (hello: { heartbeat?: boolean }) => {
+    heartbeat = !!hello.heartbeat;
+  };
+
+  function ping() {
+    const ws = socket;
+    if (!heartbeat || !ws || ws.readyState !== WebSocket.OPEN || lostAt || pingedAt) return;
+    pingedAt = Date.now();
+    try {
+      ws.send(JSON.stringify({ type: "ping" }));
+    } catch {
+      pingedAt = 0;
+      return lose();
+    }
+    setTimeout(() => {
+      if (socket === ws && pingedAt) {
+        pingedAt = 0;
+        lose();
+      }
+    }, PING_WAIT);
+  }
+
   function connect(hs: { port: number; token: string }) {
     connection = hs;
+    pingedAt = 0;
     const ws = events(
       hs,
-      (m) => get().receive(m),
+      (m) => {
+        if (socket === ws) pingedAt = 0; // any word is an answer
+        get().receive(m);
+      },
       () => {
         if (socket === ws) lose();
       },
     );
     socket = ws;
     ws.onopen = () => {
-      if (socket === ws) void regained();
+      if (socket !== ws) return;
+      void regained();
     };
+    if (pinger) clearInterval(pinger);
+    pinger = setInterval(ping, PING_EVERY);
+    if (!listening) {
+      listening = true;
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") ping();
+        });
+        window.addEventListener("focus", ping);
+      }
+    }
   }
 
   function lose() {
@@ -411,8 +462,9 @@ export const useStore = create<State & Actions>((set, get) => {
     const api = get().api;
     if (wasLost && get().remote && api) {
       try {
-        const hello = await api.get<{ version?: string; protocol?: number }>("/hello");
+        const hello = await api.get<{ version?: string; protocol?: number; heartbeat?: boolean }>("/hello");
         if (hello.protocol !== PROTOCOL) return stop(tooOld(hello.version));
+        answersPings(hello); // it may have been updated while away
         set({ serverVersion: hello.version ?? "" });
       } catch (e) {
         if (e instanceof ApiError && e.status === 403) {
@@ -605,7 +657,7 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         const hs = await handshake();
         const api = client(hs);
-        let hello: { version?: string; protocol?: number; notes?: string[] } = {};
+        let hello: { version?: string; protocol?: number; notes?: string[]; heartbeat?: boolean } = {};
         if (hs.remote) {
           // A server: check it's one this app can work with, and that it still knows this computer.
           try {
@@ -630,6 +682,7 @@ export const useStore = create<State & Actions>((set, get) => {
         } else {
           hello = await api.get<{ version?: string; notes?: string[] }>("/hello").catch(() => ({}));
         }
+        answersPings(hello);
         set({ api, remote: Boolean(hs.remote), serverVersion: hello.version ?? "" });
         // What Ombro did to bring this home up to date as it started (models moved to a provider's own API).
         for (const [i, text] of (hello.notes ?? []).entries()) {
@@ -695,7 +748,13 @@ export const useStore = create<State & Actions>((set, get) => {
           // A job the sidebar doesn't know the chat of: the chat's record names it by now.
           void api.get<ChatRow[]>("/chats").then((chats) => set({ chats }), () => undefined);
         }
-        if (before && (before.waiting !== m.waiting || before.active !== m.active || before.scheduled !== m.scheduled)) {
+        if (
+          before &&
+          (before.waiting !== m.waiting ||
+            before.active !== m.active ||
+            before.scheduled !== m.scheduled ||
+            before.unseen !== m.unseen)
+        ) {
           void get().load();
         }
         if (before && m.waiting > before.waiting && get().prefs?.notifications !== false) {
