@@ -596,12 +596,15 @@ class Chat:
         try:
             spec = self.models.get("cheap") or self.spec
             est = estimate_tokens(messages, None)
-            # Room for a thinking model to think first: with 30 tokens DeepSeek's spent them all
-            # thinking and the title came back empty, so most chats stayed "New chat".
+            # A few words need no thinking (9 Dec 2026), whatever the user's level. TITLE_MAX_OUTPUT still
+            # leaves room for a model that thinks anyway: with 30 tokens DeepSeek's spent them all thinking
+            # and the title came back empty, so most chats stayed "New chat".
+            from ombro.thinking import Off
+
             max_out, timeout = self.gate.check_model_call(spec.name, est, TITLE_MAX_OUTPUT)
-            reply = self._client_factory(spec).complete(
-                messages, tools=None, max_output_tokens=max_out, timeout=min(timeout, 30)
-            )
+            client = self._client_factory(spec)
+            with Off(client):
+                reply = client.complete(messages, tools=None, max_output_tokens=max_out, timeout=min(timeout, 30))
             u = reply.usage
             self.gate.record_model_call(
                 spec.name, u.input_tokens or est, min(u.output_tokens, max_out), estimated=u.estimated

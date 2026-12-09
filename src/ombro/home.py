@@ -201,8 +201,8 @@ LIMITS_META = {
     "loop_threshold": 3,
     "max_steps": {"lead": 100, "specialist": 100, "helper": 60},
     "tool_max_calls": {},
-    "report_max_output_tokens": 2000,
-    "report_timeout": "2m",
+    "report_max_output_tokens": 16000,
+    "report_timeout": "5m",
     "interview_max_turns": 40,
     "memory_notes_max_chars": 20_000,
     "memory_index_entries": 20,
@@ -282,7 +282,9 @@ Always in force:
   (a paid service's are set for you). `default` counts every tool not named
   (none unless you set it); `max_calls` in tools.md sets one tool's cap.
 - report_max_output_tokens, report_timeout: bounds on the final report call
-  (and, separately, on Ombro's rewrite of notes.md just before it).
+  (and, separately, on Ombro's rewrite of notes.md just before it). A model's
+  thinking counts towards the tokens, so they leave room for it: the handover's
+  length is set by what Ombro is asked to write, not by this cap.
 
 Memory, in characters so they can be checked in a text editor:
 
@@ -770,7 +772,15 @@ def tidy_layout(home: Home) -> list[str]:
     from ombro.models import move_to_anthropic_api
 
     out = []
-    for step in (migrate_jobs, migrate_to_files, move_to_anthropic_api, new_limits, new_tools_text, longer_queries):
+    for step in (
+        migrate_jobs,
+        migrate_to_files,
+        move_to_anthropic_api,
+        new_limits,
+        new_tools_text,
+        longer_queries,
+        room_for_report,
+    ):
         try:
             moved = step(home)
         except OSError as e:
@@ -858,6 +868,33 @@ def longer_queries(home: Home) -> str | None:
         if isinstance(meta, dict) and meta.get("fetch_max_query") == 200:
             meta["fetch_max_query"] = LIMITS_META["fetch_max_query"]
             mdfile.write(home.limits, meta, body)
+    _mark_upgraded(home, name)
+    return None
+
+
+def room_for_report(home: Home) -> str | None:
+    """Once (9 Dec 2026): the final report call may use 16,000 tokens and 5 minutes, not 2,000 and 2.
+    A thinking model spent all 2,000 on thinking and wrote nothing, so the handover fell back to the
+    harness's own record (4 of 82 jobs on one home, all with DeepSeek). A limits.md still at the old
+    values is moved on; a value set by hand stays."""
+    name = "report-room-2026-12"
+    if _upgraded(home, name):
+        return None
+    if home.limits.is_file():
+        try:
+            meta, body = mdfile.read(home.limits)
+        except mdfile.FrontMatterError:
+            meta = None
+        if isinstance(meta, dict):
+            changed = False
+            if meta.get("report_max_output_tokens") == 2000:
+                meta["report_max_output_tokens"] = LIMITS_META["report_max_output_tokens"]
+                changed = True
+            if str(meta.get("report_timeout", "")).strip().lower() in ("2m", "120", "120.0", "120s"):
+                meta["report_timeout"] = LIMITS_META["report_timeout"]
+                changed = True
+            if changed:
+                mdfile.write(home.limits, meta, body)
     _mark_upgraded(home, name)
     return None
 

@@ -113,6 +113,14 @@ def test_the_title_call_leaves_room_for_a_thinking_model(home):
     assert s.client.calls[-1]["max_output_tokens"] >= 400
 
 
+def test_the_title_is_asked_for_without_thinking(home):
+    """A few words need no thinking, whatever the user's level (9 Dec 2026)."""
+    s = ChatSession(home, titles=True)
+    s([fake.say("Happy to help."), fake.say("Invented Teapot Makers")], ["Find me teapot makers"])
+    assert s.client.calls[-1]["thinking"] == "off"
+    assert s.client.calls[0]["thinking"] != "off"  # the chat itself: the user's level
+
+
 def test_an_interview_transcript_is_named_for_what_it_made(home):
     s = ChatSession(home)
     s(

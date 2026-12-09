@@ -218,8 +218,8 @@ class Limits:
     allowance: str = DEFAULT_ALLOWANCE
     max_steps: dict[str, int] = field(default_factory=dict)
     tool_max_calls: dict[str, int] = field(default_factory=dict)
-    report_max_output_tokens: int = 2000
-    report_timeout: float = 120.0
+    report_max_output_tokens: int = 16000
+    report_timeout: float = 300.0
     interview_max_tokens: int | None = 100_000
     interview_max_turns: int = 40
     memory_notes_max_chars: int = 20_000
