@@ -904,7 +904,9 @@ NOTES: list[str] = []
 
 
 async def _hello(request: Request) -> JSONResponse:
-    return JSONResponse({"version": __version__, "protocol": PROTOCOL, "notes": NOTES})
+    # heartbeat: a `ping` on /events is answered with the counts, so an app can tell a socket that went
+    # quiet while it slept from one that is only idle.
+    return JSONResponse({"version": __version__, "protocol": PROTOCOL, "notes": NOTES, "heartbeat": True})
 
 
 def _pair_route(devices) -> Route:
@@ -950,7 +952,11 @@ def _socket(s: Serve):
                     if message["type"] == "websocket.disconnect":
                         return
                     if message.get("text"):
-                        _subscribe(s, client, message["text"])
+                        if _is_ping(message["text"]):
+                            # The heartbeat: the counts, to this client only, as proof the line is open.
+                            client.queue.put_nowait(s.last_counts or s.counts())
+                        else:
+                            _subscribe(s, client, message["text"])
             finally:
                 sender.cancel()
         finally:
@@ -963,6 +969,10 @@ async def _send(ws: WebSocket, client: Client) -> None:
     while True:
         message = await client.queue.get()
         await ws.send_json(message)
+
+
+def _is_ping(text: str) -> bool:
+    return text.strip().replace(" ", "") == '{"type":"ping"}'
 
 
 def _subscribe(s: Serve, client: Client, text: str) -> None:

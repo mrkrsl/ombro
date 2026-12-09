@@ -13,6 +13,9 @@ type FakeSocket = {
   send: (s: string) => void;
   /** Close it as serve going away would. */
   drop: () => void;
+  /** What the app wrote to it, and a message from serve. */
+  sent: string[];
+  say: (m: unknown) => void;
 };
 
 const fake = vi.hoisted(() => ({
@@ -29,15 +32,18 @@ vi.mock("../api/serve", async (real) => {
     ...actual,
     handshake: async () => ({ port: 1, token: "t", remote: fake.remote }),
     client: () => ({ get: (p: string) => fake.get(p), post: (p: string, b?: unknown) => fake.post(p, b) }),
-    events: (_hs: unknown, _on: unknown, onClose: (why: string) => void) => {
+    events: (_hs: unknown, on: (m: unknown) => void, onClose: (why: string) => void) => {
+      const sent: string[] = [];
       const ws: FakeSocket = {
         onopen: null,
         onclose: null,
         onmessage: null,
         readyState: 0,
         close: () => undefined,
-        send: () => undefined,
+        send: (t: string) => void sent.push(t),
         drop: () => onClose("closed (1006)"),
+        sent,
+        say: (m: unknown) => on(m),
       };
       fake.sockets.push(ws);
       setTimeout(() => {
@@ -62,7 +68,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   fake.up = true;
   fake.remote = false;
-  fake.get = async (path) => (path === "/setup" ? { needed: null } : path === "/chats" ? [] : path === "/hello" ? {} : null);
+  fake.get = async (path) => (path === "/setup" ? { needed: null } : path === "/chats" ? [] : path === "/hello" ? { heartbeat: true } : null);
   fake.post = async () => ({});
 });
 afterEach(() => vi.useRealTimers());
@@ -170,3 +176,60 @@ describe("a call that gets no answer", () => {
   });
 });
 
+
+describe("the heartbeat", () => {
+  const COUNTS = { type: "counts", active: 0, running: [], scheduled: 0, waiting: 0, unseen: 1, crews_ready: 1 };
+  const last = () => fake.sockets[fake.sockets.length - 1];
+  const pings = (ws: FakeSocket) => ws.sent.filter((t) => JSON.parse(t).type === "ping").length;
+
+  async function connected() {
+    await act(async () => {
+      await useStore.getState().attach();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(useStore.getState().status).toBe("connected");
+    return last();
+  }
+
+  it("finds a socket that went quiet while the Mac slept, and connects again", async () => {
+    const ws = await connected();
+    const before = fake.sockets.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(pings(ws)).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000); // no word back
+    });
+    expect(useStore.getState().status).toBe("lost");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100); // the first retry, and its socket opening
+    });
+    expect(fake.sockets.length).toBeGreaterThan(before);
+    expect(useStore.getState().status).toBe("connected");
+  });
+
+  it("keeps a socket that answers, and takes the counts it answers with", async () => {
+    const ws = await connected();
+    const before = fake.sockets.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+      ws.say(COUNTS);
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(fake.sockets.length).toBe(before);
+    expect(useStore.getState().counts?.unseen).toBe(1);
+    expect(useStore.getState().status).toBe("connected");
+  });
+
+  it("leaves an older server, which doesn't answer pings, to its socket alone", async () => {
+    const said = fake.get;
+    fake.get = async (path) => (path === "/hello" ? {} : said(path)); // says nothing of a heartbeat
+    const ws = await connected();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    expect(pings(ws)).toBe(0);
+    expect(useStore.getState().status).toBe("connected");
+  });
+});
