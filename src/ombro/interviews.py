@@ -451,6 +451,7 @@ SPEC_FIELDS = [
     ("binding_constraint", "Binding constraint"),
     ("waste", "A waste would be"),
     ("non_goals", "Not wanted"),
+    ("left_to_user", "Left to the user"),
 ]
 
 
@@ -477,6 +478,7 @@ class BriefPurpose(Purpose):
         ("constraint", "binding constraint"),
         ("waste", "what would be a waste"),
         ("non_goals", "non-goals"),
+        ("yours", "what you keep"),
     ]
 
     def accept_label_for(self, proposal: Proposal) -> str:
@@ -736,6 +738,10 @@ class BriefPurpose(Purpose):
                 "description": f"{label}. Optional: only when it says something the "
                 "title, details or a skill named there do not.",
             }
+        props["left_to_user"]["description"] = (
+            "The part the user said they will do themselves, in their words, and what the crew should "
+            "prepare for it if they said. Leave out when they hand over all of it."
+        )
         if self.outward_tools():
             props["outward_preset"] = {
                 "type": "string",

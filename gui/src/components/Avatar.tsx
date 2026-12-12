@@ -212,7 +212,15 @@ export function JobAvatar({ title }: { title: string }) {
 }
 
 /** What the home screen's avatar says now and then, in turn. */
-const HOME_WORDS = ["OMBRO", "READY WHEN YOU ARE", "GO!", "PUT A TEAM ON IT", "I'M THE NUMBER TWO YOU"];
+const HOME_WORDS = [
+  "OMBRO",
+  "READY WHEN YOU ARE",
+  "GO!",
+  "PUT A TEAM ON IT",
+  "I'M THE NUMBER TWO YOU",
+  "YOU STEER, WE ROW",
+  "YOUR TIME TO THINK",
+];
 
 /** The home screen's, in the wordmark's place: large, walking through faces of every kind, the
  * effects and its words, from a random point. */
