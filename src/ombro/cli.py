@@ -1562,7 +1562,8 @@ def cmd_tick(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="ombro", description="The shadow you, a crew of AI agents you brief for work and life admin, so you can get back to your own work."
+        prog="ombro",
+        description="The shadow you, a crew of AI agents you brief for work and life admin, so you can get back to your own work.",
     )
     p.add_argument("--version", action="version", version=f"ombro {__version__}")
     sub = p.add_subparsers(dest="command", metavar="command")
