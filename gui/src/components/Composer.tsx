@@ -488,7 +488,7 @@ export function Composer({ conversation }: { conversation: Conversation | null }
         {quick.length > 0 && (
           <div className="quick">
             {quick.map((q) => (
-              <button key={String(q.value)} className="secondary" onClick={() => void answer(q.value, q.label)}>
+              <button key={String(q.value)} className="primary" onClick={() => void answer(q.value, q.label)}>
                 {q.label}
               </button>
             ))}

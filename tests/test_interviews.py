@@ -483,9 +483,10 @@ def test_ask_shows_how_far_through_the_interview_is(talk, home):
         ["Three makers, for a supplier choice.", "Anything outside Lowtown; prices.", "a"],
     )
     assert out.status == "confirmed"
-    assert "○○○○○○  0 of 6 covered" in talk.output
+    assert "○○○○○○○  0 of 7 covered" in talk.output
     assert (
-        "●●●●○○  4 of 6 covered  ·  still to cover: what would be a waste, non-goals  ·  about halfway" in talk.output
+        "●●●●○○○  4 of 7 covered  ·  still to cover: what would be a waste, non-goals, what you keep  ·  about halfway"
+        in talk.output
     )
     # Two questions come as separate paragraphs after "Two questions:".
     assert "Ombro: Two questions:\n\nWhat would be a waste?\n\nWhat is not wanted?" in talk.output
