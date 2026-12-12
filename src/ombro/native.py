@@ -217,6 +217,7 @@ def _write(args: dict, ctx: ToolContext) -> dict[str, Any]:
             written = real.read_text(encoding="utf-8", errors="replace")
             out.update(word_counts(written))
             out.update(dash_report(written))
+            out.update(tells_report(written))
         except OSError:
             pass
     if kept:
@@ -278,6 +279,41 @@ def dash_report(text: str) -> dict[str, Any]:
         "dashes": count,
         "dash_lines": [{"line": n, "text": line.strip()[:160]} for n, line in found[:DASH_LINES_MAX]],
     }
+
+
+# Phrasings that mark text as machine-written, matched whole and case-blind. Kept short and specific: a word
+# that is often right in context (robust, crucial, landscape) stays out, so a hit is worth a second look.
+TELLS = re.compile(
+    r"\b(?:"
+    r"delv(?:e|es|ed|ing)|tapestry|testament to|pivotal|seamless(?:ly)?|vibrant|nestled|game[- ]changer"
+    r"|ever[- ]evolving|in today['’]s (?:fast-paced|digital) world|navigat(?:e|ing) the complexities"
+    r"|it(?:['’]s| is) worth noting|it(?:['’]s| is) important to note|here['’]s the thing|let['’]s dive in"
+    r"|at its core|great question|i hope this helps|as an ai|my knowledge cutoff"
+    r"|not (?:just|only|merely)\b[^.!?\n]{1,80}?\bbut\b|(?:isn['’]t|is not|aren['’]t|wasn['’]t) (?:just|only|merely) about"
+    r")",
+    re.IGNORECASE,
+)
+TELL_LINES_MAX = 10
+
+
+def tells_report(text: str) -> dict[str, Any]:
+    """Common AI phrasings in a text, by line, outside code blocks, so the writing defaults are checked from a
+    write's result like dashes are. Nothing is added when there are none."""
+    found: list[dict[str, Any]] = []
+    count = 0
+    fenced = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        hits = [m.group(0) for m in TELLS.finditer(line)]
+        if hits:
+            count += len(hits)
+            if len(found) < TELL_LINES_MAX:
+                found.append({"line": n, "phrases": [h[:40] for h in hits], "text": line.strip()[:160]})
+    return {"tells": count, "tell_lines": found} if count else {}
 
 
 def _text_of(ctx: ToolContext, target: Path, shown: str) -> str:
@@ -626,7 +662,7 @@ def workspace_tools() -> list[Tool]:
             name="workspace.write",
             description="Write a text file in this job's workspace/ or scratch/ folder. Creates folders as needed. "
             "Deliverables go in workspace/; working notes in scratch/. To change part of a file, use "
-            "workspace.edit. The result gives the file's words, each section's, and any em or en dashes by line.",
+            "workspace.edit. The result gives the file's words, each section's, and any em or en dashes and common AI phrasings by line.",
             parameters={
                 "type": "object",
                 "additionalProperties": False,
@@ -649,7 +685,7 @@ def workspace_tools() -> list[Tool]:
             "(old, as it is in the file, with new). Several changes go in one call as edits, applied in order, "
             "all or none. Use it for every change to a file that exists; write a whole file only when it is "
             "new or nearly all of it changes. The result gives the file's words, each section's, and any em or "
-            "en dashes by line.",
+            "en dashes and common AI phrasings by line.",
             parameters={
                 "type": "object",
                 "additionalProperties": False,

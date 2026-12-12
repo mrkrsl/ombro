@@ -173,6 +173,32 @@ def test_a_write_reports_dashes_by_line(home):
     assert out["dashes"] == 1 and out["dash_lines"] == [{"line": 2, "text": "Not — fine."}]
 
 
+def test_a_write_reports_common_ai_phrasings_by_line(home):
+    from ombro.native import tells_report
+
+    assert tells_report("A plain sentence about the robust, crucial landscape.") == {}
+    got = tells_report("Fine.\nLet’s dive in and delve deeper.\n```\ndelve\n```\nIt is not just a tool, but more.\n")
+    assert got["tells"] == 3 and [t["line"] for t in got["tell_lines"]] == [2, 6]
+    assert got["tell_lines"][0]["phrases"] == ["Let’s dive in", "delve"]
+    ctx, _ = _ctx(home)
+    out = (
+        native_registry(home)
+        .get("workspace.write")
+        .handler({"path": "workspace/a.md", "content": "A pivotal moment.\n"}, ctx)
+    )
+    assert out["tells"] == 1 and out["tell_lines"][0]["line"] == 1
+    plain = native_registry(home).get("workspace.write").handler({"path": "workspace/b.md", "content": "Plain.\n"}, ctx)
+    assert "tells" not in plain
+
+
+def test_every_prompt_carries_the_writing_defaults_and_only_ombro_has_the_voice():
+    from ombro import prompts
+
+    assert prompts.WRITING in prompts.STANDARDS
+    assert "follow that" in prompts.WRITING and "takes their voice" in prompts.WRITING
+    assert "dashes" not in prompts.VOICE  # the dash rule is a default the user may override, not part of the voice
+
+
 def test_a_brief_writes_a_file_whole_once_then_edits_or_appends(job, home):
     write_role(home, "writer", tools=["workspace.write"])
     job(
