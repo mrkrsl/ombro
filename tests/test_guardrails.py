@@ -175,7 +175,7 @@ def test_over_token_limit_stops_and_reserve_pays_for_report(job, short_character
     status = job(
         [
             fake.brief("researcher", "Read a great deal."),
-            fake.result("Read it all.", usage={"input": 10500, "output": 200}),
+            fake.result("Read it all.", usage={"input": 10000, "output": 200}),
             LEAD_REPORT,  # no notes call: it would have left too little for the report
         ],
         limits=limits,
@@ -196,7 +196,7 @@ def test_without_a_reserve_the_report_falls_back_to_the_journal(job, short_chara
     status = job(
         [
             fake.brief("researcher", "Read a great deal."),
-            fake.result("Read it all.", usage={"input": 15500, "output": 200}),
+            fake.result("Read it all.", usage={"input": 15000, "output": 200}),
             LEAD_REPORT,
         ],
         limits=limits,
