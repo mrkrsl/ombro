@@ -1,4 +1,4 @@
-"""Ombro: a small local harness for briefing a crew of AI roles.
+"""Ombro, the shadow you. A crew of AI agents you brief for work and life admin.
 
 Copyright © 2026 Heliotrope Atelier Ltd. Licensed under the GNU Affero General Public License,
 version 3 only (AGPL-3.0-only).

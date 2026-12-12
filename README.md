@@ -1,19 +1,20 @@
 # Ombro
 
-Ombro is the other you: a crew of AI agents with skills that you brief, that
-works in the background, and that never moves without you. It's free, open
-source, works with any model and runs on your desktop or server.
+Ombro is the shadow you. It's a crew of AI agents that follows your lead,
+does your work and life admin in the background, and never moves without you.
+It's free, open source, works with any model and runs on your desktop or
+server. Ombro does the have-tos so you can get back to the want-tos.
 
 ![The Ombro desktop app: a chat with Ombro, its brief for a job, and the job's handover in the side panel](.github/images/screenshot-conversation.webp)
 
 Ombro assumes models will try to do too much, so it puts deterministic limits
-around them. You brief Ombro, which turns what you want into a spec;
-you start a job from it, walk away, and read a report later. Ombro is the
+around them. You brief Ombro, which turns what you want into a spec. You
+start a job from it, get on with your own work, and read the handover later. Ombro is the
 lead, your shadow at work: it plans the job and briefs the crew's roles.
 Every job ends in a report, whether it
 finished, hit a limit or failed.
 
-**Status: 0.5.0.** Ombro is new and still
+Ombro is new and still
 settling: things may change between releases, and some may not yet work as
 you'd expect. If something doesn't, please open an issue.
 

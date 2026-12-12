@@ -60,7 +60,7 @@ def _write_default_model(home: Home, entry: dict) -> None:
 
 # A fresh install: Ombro's first words are this one question, under the home screen.
 WELCOME = (
-    "Welcome. I'm Ombro. You'll brief me about the work you want to get done, and I'll lead the crews "
+    "Welcome. I'm Ombro. You brief me about the work you want me to do, and I'll lead the crews "
     "that do it. Let's get set up. What should I call you?"
 )
 GETTING_STARTED = (

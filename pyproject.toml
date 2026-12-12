@@ -1,7 +1,7 @@
 [project]
 name = "ombro"
 dynamic = ["version"]  # from src/ombro/__init__.py; tests/test_version.py checks the app matches
-description = "A small local harness for briefing a crew of AI roles and getting bounded, reported work back."
+description = "The shadow you, a crew of AI agents you brief for work and life admin, so you can get back to your own work."
 readme = "README.md"
 license = "AGPL-3.0-only"
 authors = [{ name = "Heliotrope Atelier Ltd" }]
