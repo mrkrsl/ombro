@@ -182,6 +182,7 @@ export interface Brief {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   seen_at: string | null;
   source: string;
@@ -520,6 +521,7 @@ export interface JobRow {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   seen_at: string | null;
   source: string;
@@ -552,6 +554,7 @@ export interface JobStatus {
     [k: string]: unknown;
   };
   name: string;
+  nothing_new?: boolean;
   outbox: {
     [k: string]: number;
   };
@@ -742,6 +745,7 @@ export interface Report {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   report: string | null;
   report_path: string;
@@ -796,6 +800,7 @@ export interface ScheduleRow {
   last_job: LastJob | null;
   name: string;
   next: string | null;
+  only_new?: boolean;
   path: string;
   problem: string | null;
   spec: string;
@@ -1012,6 +1017,7 @@ export interface JobEnded {
   offers?: JobOffer[];
   pass_on?: JobOffer[];
   pass_on_text?: string;
+  quiet?: boolean;
   status: string;
   summary?: string;
   text: string;

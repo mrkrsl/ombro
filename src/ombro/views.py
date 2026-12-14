@@ -139,6 +139,7 @@ def job_row(job_dir: Path) -> vt.JobRow:
         "name": jobs.job_name(job_dir.name),
         "chat": meta.get("chat"),
         "cleared_at": meta.get("cleared_at"),
+        "nothing_new": meta.get("nothing_new") is True,
     }
 
 
@@ -361,6 +362,7 @@ def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
                 "until": s.until.isoformat() if s.until else None,
                 "ended": s.ended(now),
                 "catch_up": s.catch_up,
+                "only_new": s.only_new,
                 "spec_title": spec_title,
                 "next": nxt,
                 "last_job": last,

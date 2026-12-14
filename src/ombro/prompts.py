@@ -664,10 +664,22 @@ RED_TEAM_FINISH = {
 }
 
 
-def lead_tools(red_team: bool = False) -> list[dict]:
-    """Ombro's job tools: brief, finish and memory search, with red_team (and finish's red_team) when it is on."""
-    if not red_team:
+NOTHING_NEW_FINISH = {
+    "type": "boolean",
+    "description": "This job reports only what's new: true if this run found nothing new since the previous "
+    "run's handover. The person isn't told about it then.",
+}
+
+
+def lead_tools(red_team: bool = False, only_new: bool = False) -> list[dict]:
+    """Ombro's job tools: brief, finish and memory search, with red_team (and finish's red_team) when it is
+    on, and finish's nothing_new for a scheduled job that tells the person only what's new."""
+    if not red_team and not only_new:
         return list(LEAD_TOOLS)
+    extra = {
+        **({"red_team": RED_TEAM_FINISH} if red_team else {}),
+        **({"nothing_new": NOTHING_NEW_FINISH} if only_new else {}),
+    }
     out = []
     for t in LEAD_TOOLS:
         if t["function"]["name"] == "finish":
@@ -676,11 +688,11 @@ def lead_tools(red_team: bool = False) -> list[dict]:
                 **t,
                 "function": {
                     **t["function"],
-                    "parameters": {**params, "properties": {**params["properties"], "red_team": RED_TEAM_FINISH}},
+                    "parameters": {**params, "properties": {**params["properties"], **extra}},
                 },
             }
         out.append(t)
-    return out + [RED_TEAM_TOOL]
+    return out + ([RED_TEAM_TOOL] if red_team else [])
 
 
 LEAD_NUDGE = "Respond by calling a tool:`brief` to delegate, `memory__search` to look at past work, or `finish`."
@@ -1367,6 +1379,9 @@ returns) can change them.
   last day it runs). Once at 2pm on 5 December: cron '0 14 5 12 *' and until
   that date. Every morning at 10 for the next week: cron '0 10 * * *' and
   until the last of those days. Work out dates from today's date.
+  For a repeated search (new job listings, a price, availability), give
+  only_new true so they hear only when something has changed; say so when
+  you offer it, and leave it out if they want every run's handover.
 - New crew members: when the user wants a new member (role) in a crew, or to
   start a role interview again, call offer_role. The interview runs here and
   starts from what was said, so never ask them to repeat it, and never say
@@ -1745,6 +1760,12 @@ CHAT_TOOLS = [
                 "type": "string",
                 "description": "Optional: the schedule's name (lower-case, digits, - and "
                 "_); the spec's name if left out.",
+            },
+            "only_new": {
+                "type": "boolean",
+                "description": "Optional: true when the user wants to hear only when a run finds something "
+                "new (a repeated search: job listings, prices, availability). Each run compares with the last "
+                "one's handover; a run with nothing new ends quietly.",
             },
         },
         ["spec", "cron", "when"],

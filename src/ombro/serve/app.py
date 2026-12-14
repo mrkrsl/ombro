@@ -647,6 +647,7 @@ def _action_routes(s: Serve) -> list[Route]:
                 bool(data.get("enabled", True)),
                 until=data.get("until"),
                 catch_up=bool(data.get("catch_up", True)),
+                only_new=bool(data.get("only_new", False)),
             )
         except SetupError as e:
             raise HttpError(400, str(e)) from None
@@ -673,10 +674,12 @@ def _action_routes(s: Serve) -> list[Route]:
         try:
             if "until" in data:
                 schedules.set_timing(sch.path, _need(data, "cron"), data.get("until"))
-            elif "cron" in data or "catch_up" not in data:
+            elif "cron" in data or not ({"catch_up", "only_new"} & set(data)):
                 schedules.set_timing(sch.path, _need(data, "cron"))
             if "catch_up" in data:
                 schedules.set_catch_up(sch.path, bool(_need(data, "catch_up", bool)))
+            if "only_new" in data:
+                schedules.set_only_new(sch.path, bool(_need(data, "only_new", bool)))
         except (cronmod.CronError, SetupError) as e:
             raise HttpError(400, str(e)) from None
         return views.schedule_list(home)

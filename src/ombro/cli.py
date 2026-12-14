@@ -1816,6 +1816,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="for add: if the machine was asleep or off when it was due, run it once when it is back",
     )
+    s.add_argument(
+        "--only-new",
+        action="store_true",
+        help="for add: tell you only when a run finds something new since the last one",
+    )
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_schedule)
 

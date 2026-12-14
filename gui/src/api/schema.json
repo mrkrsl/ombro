@@ -479,6 +479,9 @@
         "name": {
           "type": "string"
         },
+        "nothing_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -2093,6 +2096,10 @@
           "default": "",
           "type": "string"
         },
+        "quiet": {
+          "default": false,
+          "type": "boolean"
+        },
         "status": {
           "type": "string"
         },
@@ -2403,6 +2410,9 @@
         "name": {
           "type": "string"
         },
+        "nothing_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -2584,6 +2594,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "nothing_new": {
+          "type": "boolean"
         },
         "outbox": {
           "additionalProperties": {
@@ -3674,6 +3687,9 @@
         "name": {
           "type": "string"
         },
+        "nothing_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -3929,6 +3945,9 @@
               "type": "null"
             }
           ]
+        },
+        "only_new": {
+          "type": "boolean"
         },
         "path": {
           "type": "string"

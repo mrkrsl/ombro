@@ -2736,6 +2736,7 @@ class Chat:
             }
         spec = path.stem
         name = str(args.get("name") or spec).strip().lower()
+        only_new = args.get("only_new") is True
         try:
             cron = cronmod.parse(str(args.get("cron") or ""))
         except cronmod.CronError as e:
@@ -2779,10 +2780,11 @@ class Chat:
         )
         zone = cronmod.local_zone()
         nxt = [] if cronmod.is_once(cron, until) else cronmod.next_in_words(cron, datetime.now(), 3, until=until)
+        news = " I'll tell you only when a run finds something new." if only_new else ""
         self._lead_says(
-            f"I can schedule '{spec}' to run {when}. The next runs would be {', '.join(nxt[:-1])} and {nxt[-1]}."
+            f"I can schedule '{spec}' to run {when}. The next runs would be {', '.join(nxt[:-1])} and {nxt[-1]}.{news}"
             if len(nxt) > 1
-            else f"I can schedule '{spec}' to run {when}."
+            else f"I can schedule '{spec}' to run {when}.{news}"
         )
         answer = self.ui.ask(Field("schedule", "Shall I set it up?", "yesno", default=True, mode="Chat", aside=True))
         if not answer:
@@ -2792,7 +2794,9 @@ class Chat:
                 "it again unless they ask."
             }
         try:
-            schedules.add_schedule(self.home, name, spec, cron.text, True, until=until, catch_up=True)
+            schedules.add_schedule(
+                self.home, name, spec, cron.text, True, until=until, catch_up=True, only_new=only_new
+            )
         except SetupError as e:
             return {"error": str(e)}
         ends = f", until {until.isoformat()}" if until else ""
@@ -2813,6 +2817,7 @@ class Chat:
             "until": until.isoformat() if until else None,
             "zone": zone,
             "next": nxt,
+            **({"only_new": True} if only_new else {}),
         }
         if not state.get("ok"):
             out["scheduler"] = (

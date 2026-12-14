@@ -100,6 +100,7 @@ class JobRow(TypedDict):
     path: str
     chat: str | None  # the id of the chat that started it
     cleared_at: str | None  # cleared from the app's Jobs list (hidden, not deleted)
+    nothing_new: NotRequired[bool]  # a scheduled run that found nothing new, so nobody was told
 
 
 class JobStatus(JobRow):
@@ -223,6 +224,7 @@ class ScheduleRow(TypedDict):
     until: str | None  # the last day it runs (2026-12-12), local time; None runs on
     ended: bool  # has an end date and no slot left before it
     catch_up: bool  # if the machine was asleep or off when due, the latest missed run starts once it is back
+    only_new: NotRequired[bool]  # you're told only when a run finds something new; an older server has none
     spec_title: str
     next: str | None
     last_job: LastJob | None

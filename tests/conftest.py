@@ -228,6 +228,7 @@ class Runner:
         spec_meta=None,
         crews=None,
         chat=None,
+        job_meta=None,
     ) -> str:
         tools = load_tool_settings(self.home)
         lim = load_limits(self.home, limits, tools)
@@ -236,6 +237,8 @@ class Runner:
         )
         if chat:  # started from a chat, as the app records it
             jobs.update_job(self.job_dir, chat=chat)
+        if job_meta:  # what a scheduler or the app records in job.md (only_new, schedule…)
+            jobs.update_job(self.job_dir, **job_meta)
         self.client = ScriptedClient(script, clock=self.clock)
         self.engine = Engine(
             self.home,

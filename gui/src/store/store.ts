@@ -834,7 +834,8 @@ export const useStore = create<State & Actions>((set, get) => {
             if (get().running.includes(m.job_id)) return;
             set((s) => ({ feed: s.feed.filter((f) => f.jobId !== m.job_id || f.key > line.key) }));
           }, FEED_CLEAR_MS);
-          if (get().prefs?.notifications !== false) {
+          // A scheduled run that found nothing new ends quietly: no notification.
+          if (get().prefs?.notifications !== false && !e.quiet) {
             const waiting = e.waiting ? ` ${e.waiting} waiting for your approval.` : "";
             if (e.waiting) approvalsTold = Date.now();
             void notify(e.name, `${e.text}${waiting}`);

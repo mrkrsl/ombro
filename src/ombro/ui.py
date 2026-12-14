@@ -220,6 +220,7 @@ class JobEnded(Event):
     pass_on: list[JobOffer] = field(default_factory=list)  # Tell them / Not now
     next_text: str = ""  # Ombro's suggestion of a next task, for a job started from a chat
     next_offers: list[JobOffer] = field(default_factory=list)  # Brief it / Not now
+    quiet: bool = False  # a scheduled run that found nothing new: listed, but nobody is told
 
 
 @dataclass

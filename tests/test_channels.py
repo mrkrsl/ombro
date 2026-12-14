@@ -227,6 +227,24 @@ def test_inbox_notices_and_the_inbox_command(served):
     served.chat.wait_for(lambda m: "Heads-up: Dentist at 10:00" in m.get("html", ""))
 
 
+def test_a_quiet_run_is_not_sent(served):
+    _pair(served)
+    e = {
+        "type": "job_ended",
+        "job_id": "20261207-0900-invented",
+        "name": "invented",
+        "status": "completed",
+        "text": "It finished.",
+        "files": [],
+        "waiting": 0,
+        "quiet": True,
+    }
+    n = len(served.chat.sent)
+    served.app.state.serve.hub.publish({"type": "job", "job_id": e["job_id"], "event": e})
+    time.sleep(0.5)
+    assert len(served.chat.sent) == n
+
+
 def test_a_file_sent_is_attached_to_the_next_message(served):
     _pair(served)
     served.chat.files["f1"] = b"Invented notes about teapots.\n"

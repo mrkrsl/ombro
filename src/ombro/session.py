@@ -407,6 +407,10 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         again_text, offers = again_offer(job_id, plan)
     pass_on_text, pass_on = pass_on_offer(job_id, job_dir)
     next_text, next_offers = next_offer(job_id, job_dir)
+    try:
+        quiet = jobs.read_job(job_dir)[0].get("nothing_new") is True
+    except (OSError, mdfile.FrontMatterError):
+        quiet = False
     return JobEnded(
         job_id,
         name,
@@ -424,6 +428,7 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         pass_on=pass_on,
         next_text=next_text,
         next_offers=next_offers,
+        quiet=quiet,
     )
 
 

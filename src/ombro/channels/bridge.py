@@ -471,8 +471,8 @@ class Bridge:
                 else:
                     self.say("A job needs you at the computer.")
             return
-        if e.get("type") != "job_ended":
-            return
+        if e.get("type") != "job_ended" or e.get("quiet"):
+            return  # a scheduled run that found nothing new ends quietly
         scheduled = _scheduled(self.home, m.get("job_id", ""))
         if not (mine or state.tells("scheduled" if scheduled else "jobs")):
             return
@@ -510,7 +510,7 @@ class Bridge:
         ended = []
         for r in views.job_list(self.home):
             when = _timestamp(r.get("finished_at"))
-            if r["active"] or when is None or when <= last_seen:
+            if r["active"] or when is None or when <= last_seen or r.get("nothing_new"):
                 continue
             scheduled = str(r.get("source") or "").startswith("schedule ")
             if state.tells("scheduled" if scheduled else "jobs"):
