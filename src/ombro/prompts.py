@@ -1388,6 +1388,11 @@ returns) can change them.
   matters; it needs a calendar: an ICS link they paste (give it as
   calendar_link) or Google Calendar connected in Composio. Repeated searches
   (job listings, prices) are schedules with only_new, not watches.
+- Dated things: when the user mentions something with a date that's still
+  to come (a meeting, a trip, a deadline, a birthday), call note_upcoming with
+  the date (YYYY-MM-DD, and HH:MM if there's a time) and a few words, so you
+  can look ahead for them. Not for things in the past, nor for dates you
+  only discussed. It needs no yes; the app shows a short line.
 - New crew members: when the user wants a new member (role) in a crew, or to
   start a role interview again, call offer_role. The interview runs here and
   starts from what was said, so never ask them to repeat it, and never say
@@ -1737,6 +1742,19 @@ CHAT_TOOLS = [
             },
         },
         [],
+    ),
+    _fn(
+        "note_upcoming",
+        "Note something dated the user mentioned, so Ombro can remind them or help them prepare in good time. "
+        "Kept in lead/upcoming.md, which they can read and change.",
+        {
+            "when": {
+                "type": "string",
+                "description": "YYYY-MM-DD, or YYYY-MM-DD HH:MM when there's a time. Work it out from today's date.",
+            },
+            "what": {"type": "string", "description": "A few words: 'Meeting with Acme in Manchester'."},
+        },
+        ["when", "what"],
     ),
     _fn(
         "offer_watch",

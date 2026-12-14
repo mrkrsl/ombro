@@ -655,7 +655,7 @@ def watch_list(home: Home) -> vt.WatchList:
     """Settings › Watching: every watch, the calendars it can read, and today's tokens."""
     from datetime import datetime, timezone
 
-    from ombro import calendars, watches
+    from ombro import calendars, upcoming, watches
     from ombro.settings import format_duration
 
     now = datetime.now(timezone.utc)
@@ -669,6 +669,8 @@ def watch_list(home: Home) -> vt.WatchList:
                 "source": w.source,
                 "every": format_duration(w.every),
                 "calendars": w.calendars,
+                "folder": w.folder,
+                "rules_note": w.rules_note,
                 "rule": w.rule,
                 "enabled": w.enabled,
                 "catch_up": w.catch_up,
@@ -682,6 +684,17 @@ def watch_list(home: Home) -> vt.WatchList:
         "calendars": [{"name": n, "host": calendars.describe(u)} for n, u in calendars.links(home).items()],
         "tokens_today": watches.used_today(home, now),
         "allowance": watches.ALLOWANCE.get(prefs.proactivity, 0),
+        "upcoming": [
+            {
+                "key": i.key,
+                "day": i.day.isoformat(),
+                "time": i.at.strftime("%H:%M") if i.at else None,
+                "text": i.text,
+                "source": i.source,
+            }
+            for i in upcoming.ahead(home)
+        ],
+        "upcoming_text": "\n".join(i.line() for i in upcoming.items(home)),
     }
 
 

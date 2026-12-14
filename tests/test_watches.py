@@ -347,3 +347,127 @@ def test_views_and_cli(home, feed, capsys):
     assert main(["watch"]) == 0
     out = capsys.readouterr().out
     assert "calendar" in out and "personal (calendar.example)" in out and "private-abc" not in out
+
+
+# -- upcoming.md ----------------------------------------------------------------------------
+
+
+def test_upcoming_lines_are_added_once_read_and_tidied(home):
+    from datetime import date
+
+    from ombro import upcoming
+
+    today = date(2026, 12, 14)
+    item, new = upcoming.add(home, "2026-12-18 10:00", "Meeting in Manchester", "from chat, 14 Dec", today)
+    assert new and item.line() == "- 2026-12-18 10:00 · Meeting in Manchester (from chat, 14 Dec)"
+    assert not upcoming.add(home, "2026-12-18 10:00", "Meeting  in Manchester", "", today)[1]
+    upcoming.add(home, "2026-12-15", "Proposal due to Acme", "", today)
+    assert [i.text for i in upcoming.items(home)] == ["Proposal due to Acme", "Meeting in Manchester"]
+    with pytest.raises(upcoming.UpcomingError, match="passed"):
+        upcoming.add(home, "2026-12-01", "Old", "", today)
+    with pytest.raises(upcoming.UpcomingError):
+        upcoming.add(home, "next Thursday", "Vague", "", today)
+    assert upcoming.tidy(home, date(2026, 12, 24)) == 1  # the 15th is over a week past
+    assert [i.text for i in upcoming.ahead(home, date(2026, 12, 16))] == ["Meeting in Manchester"]
+    with pytest.raises(upcoming.UpcomingError, match="can't be read"):
+        upcoming.set_text(home, "- tomorrow · Lunch")
+    assert [i.text for i in upcoming.set_text(home, "- 2026-12-20 · Lunch with Sam\n")] == ["Lunch with Sam"]
+
+
+def test_the_builtin_upcoming_watch_looks_ahead_with_no_calendar(home):
+    from datetime import date
+
+    from ombro import upcoming
+
+    upcoming.add(home, "2026-12-15 08:00", "Meeting in Manchester", "from chat, 14 Dec", date(2026, 12, 14))
+    judge = Judge()
+    lines = watches.run_due(home, NOW, client_factory=judge)
+    assert lines == ["watch upcoming: 1 new finding; raised 1; 1,500 tokens"]
+    assert "Coming up: Meeting in Manchester (from chat, 14 Dec), Tue 15 Dec" in judge.calls[0][-1]["content"]
+    [item] = inbox.items(home, now=NOW)
+    assert item.meta["source"] == "watch:upcoming"
+
+
+# -- folder watches -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def notes(home, tmp_path, monkeypatch):
+    from ombro import folders
+
+    me = tmp_path / "user"
+    me.mkdir()
+    monkeypatch.setenv("HOME", str(me))
+    root = me / "Vault"
+    (root / "Clients").mkdir(parents=True)
+    (root / ".obsidian").mkdir()
+    (root / "Clients" / "Acme.md").write_text(
+        "# Acme\n\n- [ ] Send the proposal 📅 2026-12-15\n- [x] Call Sam 📅 2026-12-14\n"
+        "- [ ] Chase the invoice [due:: 2026-12-10]\n- [ ] Someday, no date\n"
+    )
+    (root / "Tax return.md").write_text("---\ndue: 2026-12-16\n---\nGather the receipts.\n")
+    (root / ".obsidian" / "tasks.md").write_text("- [ ] Hidden 📅 2026-12-15\n")
+    (root / "Ombro rules.md").write_text("Anything for Acme is urgent.\n")
+    folders.add(home, root, "vault", "read")
+    return root
+
+
+def test_a_folder_watch_finds_tasks_and_due_dates(home, notes):
+    watches.write(home, "notes", source="folder", folder="vault", rules_note="Ombro rules.md")
+    w = watches.find(home, "notes")
+    judge = Judge()
+    c = watches.check(home, w, NOW, client_factory=judge)
+    prompt = judge.calls[0][-1]["content"]
+    assert "Coming up: Send the proposal (Clients/Acme.md), Tue 15 Dec" in prompt
+    assert "Coming up: Tax return (Tax return.md, due), Wed 16 Dec" in prompt
+    assert "Not ticked off, was due Thu 10 Dec: Chase the invoice (Clients/Acme.md)" in prompt
+    assert "Call Sam" not in prompt and "Hidden" not in prompt and "Someday" not in prompt
+    assert "Their rules note in the folder says:\nAnything for Acme is urgent." in prompt
+    assert c.findings == 3 and len(c.raised) == 3
+
+
+def test_a_folder_watch_rereads_only_changed_files(home, notes, monkeypatch):
+    watches.write(home, "notes", source="folder", folder="vault")
+    w = watches.find(home, "notes")
+    watches.check(home, w, NOW, client_factory=Judge())
+    read = []
+    real = watches._dates_in
+    monkeypatch.setattr(watches, "_dates_in", lambda rel, text: read.append(rel) or real(rel, text))
+    (notes / "Clients" / "Acme.md").write_text("- [ ] Book the venue 📅 2026-12-15\n")
+    judge = Judge()
+    watches.check(home, w, NOW + timedelta(minutes=30), client_factory=judge)
+    assert read == ["Clients/Acme.md"]
+    assert "Book the venue" in judge.calls[0][-1]["content"]
+
+
+def test_a_folder_watch_needs_a_shared_folder(home):
+    path = watches.watches_dir(home) / "x.md"
+    mdfile.write(path, {"source": "folder"}, "Rule.\n")
+    assert "names a shared folder" in watches.load(path).error
+    watches.write(home, "gone", source="folder", folder="nowhere")
+    c = watches.check(home, watches.find(home, "gone"), NOW, client_factory=Judge())
+    assert c.problems == ["nowhere: there's no shared folder of that name"]
+
+
+def test_note_upcoming_from_a_chat(home):
+    from ombro import fake, upcoming
+    from test_chat import ChatSession
+
+    s = ChatSession(home)
+    s(
+        [fake.call("note_upcoming", {"when": "2099-12-18 10:00", "what": "Meeting in Manchester"}), fake.say("Noted.")],
+        ["I'm in Manchester on the 18th at ten"],
+    )
+    assert "Noted for later: Meeting in Manchester, Fri 18 Dec at 10:00." in s.output
+    [item] = upcoming.items(home)
+    assert item.source.startswith("from chat, ")
+
+
+def test_the_cli_notes_upcoming_and_adds_a_folder_watch(home, notes, capsys):
+    from ombro.cli import main
+
+    assert main(["watch", "upcoming", "2099-01-05", "Dentist"]) == 0
+    assert "Noted: 2099-01-05 · Dentist" in capsys.readouterr().out
+    assert main(["watch", "add", "notes", "--folder", "vault", "--rules-note", "Ombro rules.md"]) == 0
+    w = watches.find(home, "notes")
+    assert (w.source, w.folder, w.rules_note) == ("folder", "vault", "Ombro rules.md")

@@ -709,6 +709,8 @@ def _action_routes(s: Serve) -> list[Route]:
                 rule=str(data.get("rule") or ""),
                 every=data.get("every") or None,
                 calendars=[str(c) for c in data.get("calendars") or []],
+                folder=str(data.get("folder") or ""),
+                rules_note=str(data.get("rules_note") or ""),
                 title=str(data.get("title") or ""),
             )
         except watches.WatchError as e:
@@ -758,6 +760,16 @@ def _action_routes(s: Serve) -> list[Route]:
         except calendars.CalendarError as e:
             raise HttpError(400, str(e)) from None
         return {"name": name, "events": n, **views.watch_list(home)}
+
+    def set_upcoming(r: Request, data: dict[str, Any]) -> Any:
+        """upcoming.md as changed by hand in Settings › Watching."""
+        from ombro import upcoming
+
+        try:
+            upcoming.set_text(home, str(data.get("text") or ""))
+        except upcoming.UpcomingError as e:
+            raise HttpError(400, str(e)) from None
+        return views.watch_list(home)
 
     def remove_calendar(r: Request) -> Any:
         from ombro import calendars
@@ -1024,6 +1036,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/watches/{name}", _handler(remove_watch), methods=["DELETE"]),
         Route("/calendars", _handler(add_calendar, status=201, with_body=True), methods=["POST"]),
         Route("/calendars/{name}", _handler(remove_calendar), methods=["DELETE"]),
+        Route("/upcoming", _handler(set_upcoming, with_body=True), methods=["PUT"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),
         Route("/jobs/clear", _handler(clear_all, after=after), methods=["POST"]),

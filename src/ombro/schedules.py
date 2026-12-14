@@ -482,8 +482,14 @@ def tick(
 
 
 def _tidy_inbox(home: Home, now: float, res: TickResult) -> None:
-    """Expired alerts leave the Inbox; closed ones are deleted after a week."""
-    from ombro import inbox
+    """Expired alerts leave the Inbox; closed ones are deleted after a week. Past lines leave
+    upcoming.md after a week."""
+    from ombro import inbox, upcoming
+
+    try:
+        upcoming.tidy(home)
+    except OSError:
+        pass
 
     try:
         gone = inbox.tidy(home, now=datetime.fromtimestamp(now, timezone.utc))

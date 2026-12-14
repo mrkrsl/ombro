@@ -1276,6 +1276,19 @@ def cmd_watch(args) -> int:
             print(f"\nCalendars: {cals}")
             print(f"Tokens today: {view['tokens_today']:,} of {view['allowance']:,}")
             return 0
+        if action == "upcoming":
+            from ombro import upcoming
+
+            if args.name:
+                item, new = upcoming.add(home, args.name, " ".join(args.words), "from the command line")
+                print(("Noted: " if new else "Already noted: ") + item.line()[2:])
+                return 0
+            ahead = upcoming.ahead(home)
+            for i in ahead:
+                print(i.line()[2:])
+            if not ahead:
+                print("Nothing upcoming noted. Add one: ombro watch upcoming 2026-12-18 Meeting in Manchester")
+            return 0
         if action == "calendar":
             if not args.name:
                 raise watches.WatchError("Give the calendar's ICS link: ombro watch calendar <link> [--as name].")
@@ -1294,6 +1307,9 @@ def cmd_watch(args) -> int:
             watches.write(
                 home,
                 args.name,
+                source=args.source or ("folder" if args.folder else "calendar"),
+                folder=args.folder or "",
+                rules_note=args.rules_note or "",
                 rule=args.rule or "",
                 every=args.every,
                 look_ahead=args.look_ahead,
@@ -1310,7 +1326,7 @@ def cmd_watch(args) -> int:
             print(f"{c.findings} new finding(s), raised {len(c.raised)}, {c.tokens:,} tokens.")
             for p in c.problems:
                 print(f"  {p}")
-    except (watches.WatchError, calendars.CalendarError) as e:
+    except (watches.WatchError, calendars.CalendarError, ValueError) as e:
         print(str(e), file=sys.stderr)
         return 1
     return 0
@@ -1890,10 +1906,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "action",
         nargs="?",
-        choices=["list", "add", "run", "enable", "disable", "remove", "calendar"],
+        choices=["list", "add", "run", "enable", "disable", "remove", "calendar", "upcoming"],
         help="default: list",
     )
-    s.add_argument("name", nargs="?", help="the watch's name; for calendar, an ICS link to keep or a name to forget")
+    s.add_argument(
+        "name",
+        nargs="?",
+        help="the watch's name; for calendar, an ICS link to keep or a name to forget; for upcoming, a date",
+    )
+    s.add_argument("words", nargs="*", help="for upcoming: what it is")
+    s.add_argument("--source", choices=["calendar", "folder"], help="for add: what it looks at")
+    s.add_argument("--folder", help="for add: a shared folder's name (a folder watch)")
+    s.add_argument("--rules-note", help="for add: a note in that folder whose words are added to the rule")
     s.add_argument("--rule", help="for add: what to tell you about, in your words")
     s.add_argument("--every", help="for add: how often it looks, e.g. 15m")
     s.add_argument("--look-ahead", help="for add: how far ahead, e.g. 2d (default from Proactivity)")

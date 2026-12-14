@@ -42,12 +42,21 @@ from typing import Any, Callable
 from ombro import inbox, mdfile
 from ombro.home import Home
 
-SOURCES = ("calendar",)
-FIELDS = ("source", "every", "look_ahead", "lead", "calendars", "catch_up", "enabled", "title")
-DEFAULT_EVERY = {"calendar": 15 * 60}
+SOURCES = ("calendar", "folder", "upcoming")
+FIELDS = ("source", "every", "look_ahead", "lead", "calendars", "folder", "rules_note", "catch_up", "enabled", "title")
+DEFAULT_EVERY = {"calendar": 15 * 60, "folder": 30 * 60, "upcoming": 15 * 60}
 MIN_EVERY = 5 * 60
 LOOK_AHEAD = {"normal": 2 * 86400, "keen": 7 * 86400}
-DEFAULT_LEAD = {"meeting": 86400, "travel": 2 * 86400, "all_day": 86400}
+DEFAULT_LEAD = {"meeting": 86400, "travel": 2 * 86400, "all_day": 86400, "deadline": 3 * 86400}
+FOLDER_SUFFIXES = (".md", ".markdown", ".txt")
+FOLDER_MAX_FILES = 5_000
+FOLDER_MAX_BYTES = 1_000_000  # bigger files aren't read for dates
+RULES_NOTE_CHARS = 3_000
+OVERDUE_DAYS = 7  # an unticked task this far past its date is still worth a word, once
+UPCOMING_RULE = (
+    "These are things the person mentioned to Ombro. Tell them in good time about anything they may need to "
+    "prepare for, travel to or not forget."
+)
 ALLOWANCE = {"off": 0, "normal": 60_000, "keen": 200_000}  # watch tokens a day
 SLEPT = 3  # a gap of this many intervals since the last look means the machine was asleep or off
 JUDGE_MAX_OUTPUT = 2_000
@@ -71,9 +80,12 @@ class Watch:
     look_ahead: float | None = None
     lead: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_LEAD))
     calendars: list[str] = field(default_factory=list)
+    folder: str = ""  # source folder: a shared folder's name
+    rules_note: str = ""  # source folder: a note in that folder whose words are added to the rule
     catch_up: bool = True
     enabled: bool = True
     rule: str = ""
+    notes: str = ""  # a folder watch's rules note, read when there's something to judge
     error: str | None = None
 
 
@@ -140,6 +152,12 @@ def load(path: Path) -> Watch:
         problems.append("calendars is a list of calendar names")
     else:
         w.calendars = list(cals)
+    w.folder = str(meta.get("folder") or "")
+    w.rules_note = str(meta.get("rules_note") or "")
+    if w.source == "folder" and not w.folder:
+        problems.append("a folder watch names a shared folder (folder: notes)")
+    if w.rules_note and (w.rules_note.startswith("/") or ".." in Path(w.rules_note).parts):
+        problems.append("rules_note is a note inside the folder, like Ombro rules.md")
     for k in ("catch_up", "enabled"):
         v = meta.get(k, True)
         if not isinstance(v, bool):
@@ -152,11 +170,25 @@ def load(path: Path) -> Watch:
     return w
 
 
-def all_watches(home: Home) -> list[Watch]:
+def all_watches(home: Home, builtin: bool = False) -> list[Watch]:
+    """Every watch file; with builtin, also the `upcoming` watch Ombro keeps without one."""
     folder = watches_dir(home)
-    if not folder.is_dir():
-        return []
-    return [load(p) for p in sorted(folder.glob("*.md"))]
+    found = [load(p) for p in sorted(folder.glob("*.md"))] if folder.is_dir() else []
+    if builtin and not any(w.name == "upcoming" for w in found):
+        found.append(upcoming_watch(home))
+    return found
+
+
+def upcoming_watch(home: Home) -> Watch:
+    """Ombro's own: it looks ahead at lead/upcoming.md. A watches/upcoming.md file replaces it."""
+    return Watch(
+        name="upcoming",
+        path=watches_dir(home) / "upcoming.md",
+        source="upcoming",
+        title="What you've mentioned",
+        every=DEFAULT_EVERY["upcoming"],
+        rule=UPCOMING_RULE,
+    )
 
 
 def find(home: Home, name: str) -> Watch:
@@ -177,6 +209,8 @@ def write(
     every: str | None = None,
     look_ahead: str | None = None,
     calendars: list[str] | None = None,
+    folder: str = "",
+    rules_note: str = "",
     title: str = "",
     enabled: bool = True,
     catch_up: bool = True,
@@ -200,6 +234,10 @@ def write(
         meta["look_ahead"] = look_ahead
     if calendars:
         meta["calendars"] = list(calendars)
+    if folder:
+        meta["folder"] = folder
+    if rules_note:
+        meta["rules_note"] = rules_note
     if not catch_up:
         meta["catch_up"] = False
     meta["enabled"] = enabled
@@ -378,6 +416,161 @@ def look_calendar(
     return findings, problems, new_state
 
 
+def look(home: Home, w: Watch, now: datetime, look_ahead: float, state: dict[str, Any], **kw: Any):
+    if w.source == "folder":
+        return look_folder(home, w, now, look_ahead, state)
+    if w.source == "upcoming":
+        return look_upcoming(home, w, now, look_ahead, state)
+    return look_calendar(home, w, now, look_ahead, state, **kw)
+
+
+def _due_findings(
+    w: Watch, items: list[tuple[str, str, datetime, bool]], now: datetime, look_ahead: float, overdue: bool
+) -> list[Finding]:
+    """Dated things (key, text, when, timed): coming up within their warning time; with overdue, an
+    unticked task whose day has passed (once, for a week)."""
+    out = []
+    for key, text, when, timed in items:
+        lead = w.lead.get("meeting" if timed else "deadline", DEFAULT_LEAD["deadline"])
+        day_end = when if timed else when + timedelta(days=1)
+        if when - timedelta(seconds=min(lead, look_ahead)) <= now < day_end:
+            when_words = _when(when) if timed else when.astimezone().strftime("%a %d %b")
+            out.append(Finding(f"soon:{key}", "coming_up", f"Coming up: {text}, {when_words}", day_end, when))
+        elif overdue and day_end <= now < day_end + timedelta(days=OVERDUE_DAYS):
+            out.append(
+                Finding(
+                    f"overdue:{key}",
+                    "overdue",
+                    f"Not ticked off, was due {when.astimezone().strftime('%a %d %b')}: {text}",
+                    day_end + timedelta(days=OVERDUE_DAYS),
+                    when,
+                )
+            )
+    return out
+
+
+def look_upcoming(
+    home: Home, w: Watch, now: datetime, look_ahead: float, state: dict[str, Any]
+) -> tuple[list[Finding], list[str], dict[str, Any]]:
+    """lead/upcoming.md: each dated thing as it comes within its warning time."""
+    from ombro import upcoming
+
+    found = [
+        (f"upcoming:{i.key}", i.text + (f" ({i.source})" if i.source else ""), i.start, i.at is not None)
+        for i in upcoming.items(home)
+    ]
+    return _due_findings(w, found, now, look_ahead, overdue=False), [], {**state, "looked": now.isoformat()}
+
+
+# Dates in notes: Obsidian Tasks (📅 2026-12-20), Dataview (due:: 2026-12-20, [due:: …]), and
+# plain (due 2026-12-20), @due(2026-12-20).
+TASK = re.compile(r"^\s*[-*+] \[ \]\s+(.+)$")
+TASK_DATE = re.compile(
+    r"(?:📅|\[?due::|@due\(|\(due)\s*(\d{4}-\d{2}-\d{2})\]?\)?",
+    re.IGNORECASE,
+)
+FRONT_DATES = ("due", "deadline")
+
+
+def _dates_in(rel: str, text: str) -> list[tuple[str, str, str]]:
+    """(key, what, YYYY-MM-DD) for each unticked task with a date, and the file's own due date."""
+    out = []
+    for ln in text.splitlines():
+        m = TASK.match(ln)
+        if not m:
+            continue
+        d = TASK_DATE.search(m.group(1))
+        if not d:
+            continue
+        what = " ".join(TASK_DATE.sub("", m.group(1)).replace("[]", "").split()).strip(" -")
+        out.append(
+            (f"{rel}:{re.sub(r'[^a-z0-9]+', '-', what.lower())[:40]}:{d.group(1)}", f"{what} ({rel})", d.group(1))
+        )
+    try:
+        meta, _ = mdfile.parse(text)
+    except mdfile.FrontMatterError:
+        meta = {}
+    for k in FRONT_DATES:
+        v = meta.get(k) if isinstance(meta, dict) else None
+        if v:
+            day = str(v)[:10]
+            title = str(meta.get("title") or Path(rel).stem)
+            out.append((f"{rel}:{k}:{day}", f"{title} ({rel}, {k})", day))
+    return out
+
+
+def look_folder(
+    home: Home, w: Watch, now: datetime, look_ahead: float, state: dict[str, Any]
+) -> tuple[list[Finding], list[str], dict[str, Any]]:
+    """A shared folder of notes: unticked tasks and notes with a due date, as they come due. Only
+    files changed since the last look are read again; nothing is ever written there."""
+    from ombro import folders
+
+    grants, _ = folders.load(home)
+    g = grants.get(w.folder)
+    if g is None:
+        return [], [f"{w.folder}: there's no shared folder of that name"], state
+    root = folders.expand(g.path)
+    if not root.is_dir():
+        return [], [f"{w.folder}: the folder isn't there ({folders.display_path(root)})"], state
+    seen: dict[str, Any] = state.get("files") or {}
+    files: dict[str, Any] = {}
+    count = 0
+    for p in sorted(root.rglob("*")):
+        rel_parts = p.relative_to(root).parts
+        if any(part.startswith(".") for part in rel_parts) or p.suffix.lower() not in FOLDER_SUFFIXES:
+            continue
+        count += 1
+        if count > FOLDER_MAX_FILES:
+            break
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        rel = "/".join(rel_parts)
+        old = seen.get(rel)
+        if old and old.get("mtime") == st.st_mtime and old.get("size") == st.st_size:
+            files[rel] = old
+            continue
+        dates: list[tuple[str, str, str]] = []
+        if st.st_size <= FOLDER_MAX_BYTES:
+            try:
+                dates = _dates_in(rel, p.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                pass
+        files[rel] = {"mtime": st.st_mtime, "size": st.st_size, "dates": dates}
+    items = []
+    for f in files.values():
+        for key, what, day in f.get("dates") or []:
+            try:
+                when = datetime.combine(datetime.fromisoformat(day).date(), datetime.min.time()).astimezone()
+            except ValueError:
+                continue
+            items.append((f"{w.folder}:{key}", what, when, False))
+    findings = _due_findings(w, items, now, look_ahead, overdue=True)
+    return findings, [], {**state, "files": files, "looked": now.isoformat()}
+
+
+def rules_note_text(home: Home, w: Watch) -> str:
+    """The words of the folder's rules note, if it has one."""
+    if not (w.source == "folder" and w.rules_note):
+        return ""
+    from ombro import folders
+
+    grants, _ = folders.load(home)
+    g = grants.get(w.folder)
+    if g is None:
+        return ""
+    root = folders.expand(g.path)
+    p = (root / w.rules_note).resolve()
+    if not str(p).startswith(str(root.resolve())) or not p.is_file():
+        return ""
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")[:RULES_NOTE_CHARS].strip()
+    except OSError:
+        return ""
+
+
 def _line(e: Any) -> str:
     when = e.start.astimezone().strftime("%a %d %b") if e.all_day else _when(e.start)
     return f"{e.title}, {when}" + (f", at {e.where}" if e.where else "")
@@ -431,6 +624,7 @@ def judge_prompt(w: Watch, findings: list[Finding], name: str, not_interested: s
     user = (
         f"Now: {_when(now)} ({now.astimezone().tzname()}).\n\n"
         f"Their rule for the watch {w.title or w.name}:\n{w.rule or WATCH_BODY}\n\n"
+        + (f"Their rules note in the folder says:\n{w.notes}\n\n" if w.notes else "")
         + (f"Things they've said they're not interested in:\n{not_interested}\n\n" if not_interested else "")
         + f"Findings:\n{rows}"
     )
@@ -496,7 +690,7 @@ def check(
     slept = last is not None and (now - last).total_seconds() > SLEPT * w.every
     look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["normal"])
     kw = {"composio_read": composio_read} if composio_read else {}
-    findings, problems, new_state = look_calendar(home, w, now, look_ahead, state, **kw)
+    findings, problems, new_state = look(home, w, now, look_ahead, state, **kw)
     out.problems = problems
     judged: dict[str, str] = {
         k: v for k, v in (state.get("judged") or {}).items() if (inbox.parse_time(v) or now) > now
@@ -505,6 +699,8 @@ def check(
         findings = []  # back from sleep and not catching up: start afresh from here
     fresh = [f for f in findings if f.key not in judged and f.expires > now]
     out.findings = len(fresh)
+    if fresh and w.source == "folder":
+        w.notes = rules_note_text(home, w)
     if fresh:
         allowance = ALLOWANCE.get(prefs.proactivity, ALLOWANCE["normal"])
         if used_today(home, now) >= allowance:
@@ -573,7 +769,7 @@ def run_due(
     if load_preferences(home).proactivity == "off":
         return []
     lines = []
-    for w in all_watches(home):
+    for w in all_watches(home, builtin=True):
         if not w.enabled or w.error:
             continue
         if not due(w, read_state(home, w.name), now):

@@ -4607,6 +4607,41 @@
       "title": "UnseenJob",
       "type": "object"
     },
+    "UpcomingRow": {
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "day",
+        "time",
+        "text",
+        "source"
+      ],
+      "title": "UpcomingRow",
+      "type": "object"
+    },
     "Usage": {
       "description": "Tokens used so far against the cap, for a chat or an interview.",
       "properties": {
@@ -4669,6 +4704,15 @@
         "tokens_today": {
           "type": "integer"
         },
+        "upcoming": {
+          "items": {
+            "$ref": "#/$defs/UpcomingRow"
+          },
+          "type": "array"
+        },
+        "upcoming_text": {
+          "type": "string"
+        },
         "watches": {
           "items": {
             "$ref": "#/$defs/WatchRow"
@@ -4680,7 +4724,9 @@
         "watches",
         "calendars",
         "tokens_today",
-        "allowance"
+        "allowance",
+        "upcoming",
+        "upcoming_text"
       ],
       "title": "WatchList",
       "type": "object"
@@ -4701,6 +4747,9 @@
           "type": "boolean"
         },
         "every": {
+          "type": "string"
+        },
+        "folder": {
           "type": "string"
         },
         "looked": {
@@ -4727,6 +4776,9 @@
           ]
         },
         "rule": {
+          "type": "string"
+        },
+        "rules_note": {
           "type": "string"
         },
         "source": {

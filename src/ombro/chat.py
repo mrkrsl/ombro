@@ -175,6 +175,7 @@ OFFERS = (
     "offer_role",
     "offer_schedule",
     "offer_watch",
+    "note_upcoming",
     "offer_project",
     "ask_crew",
     "offer_update",
@@ -1639,6 +1640,8 @@ class Chat:
             return self._offer_schedule(args), None
         if name == "offer_watch":
             return self._offer_watch(args), None
+        if name == "note_upcoming":
+            return self._note_upcoming(args), None
         if name == "offer_project":
             return self._offer_project(args), None
         if name == "offer_update":
@@ -2718,6 +2721,27 @@ class Chat:
         if not every:
             lines.append("No schedules yet.")
         return "\n".join(lines)
+
+    def _note_upcoming(self, args: dict) -> dict[str, Any]:
+        """Something dated the user mentioned, noted in lead/upcoming.md so Ombro can look ahead."""
+        from datetime import date
+
+        from ombro import upcoming
+
+        try:
+            item, new = upcoming.add(
+                self.home,
+                str(args.get("when") or ""),
+                str(args.get("what") or ""),
+                f"from chat, {date.today().strftime('%d %b').lstrip('0')}",
+            )
+        except upcoming.UpcomingError as e:
+            return {"error": str(e)}
+        if new:
+            when = item.start.strftime("%a %d %b") + (item.start.strftime(" at %H:%M") if item.at else "")
+            self.ui.say(f"Noted for later: {item.text}, {when.replace(' 0', ' ')}.", level="done")
+            self.transcript.note(f"Noted in upcoming.md: {item.line()}")
+        return {"status": "noted" if new else "already noted"}
 
     def _offer_watch(self, args: dict) -> dict[str, Any]:
         """Ombro offers to keep an eye on the calendar: says what the watch will tell them about, and

@@ -1516,7 +1516,20 @@ export interface WatchList {
     [k: string]: string;
   }[];
   tokens_today: number;
+  upcoming: UpcomingRow[];
+  upcoming_text: string;
   watches: WatchRow[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "UpcomingRow".
+ */
+export interface UpcomingRow {
+  day: string;
+  key: string;
+  source: string;
+  text: string;
+  time: string | null;
 }
 /**
  * A watch: what it looks at, how often, its rule in the person's words, and how it's doing.
@@ -1529,10 +1542,12 @@ export interface WatchRow {
   catch_up: boolean;
   enabled: boolean;
   every: string;
+  folder?: string;
   looked: string | null;
   name: string;
   problem: string | null;
   rule: string;
+  rules_note?: string;
   source: string;
   title: string;
 }
