@@ -145,6 +145,7 @@ def _job(home, name, finished):
 
 
 def test_a_tick_with_nothing_running_shows_banners_itself(started, banners_shown):
+    set_quiet_hours(started, "")  # the real clock may be in quiet hours
     now = datetime.now(timezone.utc)
     alert(started, "Leave now for the dentist", now=now)
     _job(started, "flights-20261214-1200", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
