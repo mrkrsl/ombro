@@ -1,7 +1,7 @@
-// The sidebar: the wordmark, Jobs, Approvals and Scheduled, a rule, New and the chats; the settings
+// The sidebar: the wordmark, Jobs, Inbox and Scheduled, a rule, New and the chats; the settings
 // cog in the bottom-left corner (in the foot instead, when the page has one).
 
-import { BriefcaseBusiness, CalendarClock, Check, PanelLeft, Pin, PinOff, Plus, Settings, Smartphone, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Inbox, PanelLeft, Pin, PinOff, Plus, Settings, Smartphone, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
 import { useStore } from "../store/store";
 import { Logo } from "./Logo";
@@ -41,6 +41,7 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
         waiting: summary.counts.waiting,
         scheduled: summary.counts.scheduled_jobs,
         unseen: summary.counts.unseen_jobs,
+        alerts: summary.counts.alerts ?? 0,
       }
     : null);
   // Jobs counts the running ones and the finished ones whose handover hasn't been opened; a check
@@ -69,7 +70,7 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
           {c && c.unseen > 0 && <span className="alert-dot jobs-new" aria-label="Newly completed" role="img" title="Newly completed" />}
         </button>
         <button className="nav" onClick={() => show("approvals")} aria-current={screen === "approvals" ? "page" : undefined}>
-          <Check size={22} /> Approvals{c ? ` (${c.waiting})` : ""}
+          <Inbox size={22} /> Inbox{c ? ` (${c.waiting + (c.alerts ?? 0)})` : ""}
         </button>
         <button className="nav" onClick={() => show("scheduled")} aria-current={screen === "scheduled" ? "page" : undefined}>
           <CalendarClock size={22} /> Scheduled{c ? ` (${c.scheduled})` : ""}

@@ -83,6 +83,7 @@ export interface Api {
   command: CommandView;
   crews: Crews;
   folders: FolderList;
+  inbox: InboxView;
   input_reply: InputReply;
   job: JobRow;
   job_status: JobStatus;
@@ -444,6 +445,44 @@ export interface FolderRow {
   name: string;
   path: string;
   problem: string | null;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxView".
+ */
+export interface InboxView {
+  counts: InboxCounts;
+  items: InboxRow[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxCounts".
+ */
+export interface InboxCounts {
+  done: number;
+  heads_up: number;
+  idea: number;
+  needs_you: number;
+  new: number;
+  total: number;
+}
+/**
+ * One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxRow".
+ */
+export interface InboxRow {
+  approval: string;
+  body: string;
+  job_id: string;
+  kind: string;
+  ref: string;
+  source: string;
+  status: string;
+  title: string;
+  urgency: string;
+  when: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1225,6 +1264,7 @@ export interface JobNow {
  */
 export interface CountsMessage {
   active: number;
+  alerts?: number;
   crews_ready: number;
   running: string[];
   scheduled: number;
@@ -1335,6 +1375,7 @@ export interface Summary {
  */
 export interface Counts {
   active_jobs: number;
+  alerts?: number;
   crews: number;
   crews_ready: number;
   scheduled_jobs: number;

@@ -152,6 +152,11 @@ class Home:
         return self.root / "lead"
 
     @property
+    def inbox_dir(self) -> Path:
+        """Alerts and ideas waiting for you, one file each (ombro.inbox)."""
+        return self.root / "inbox"
+
+    @property
     def specs_dir(self) -> Path:
         return self.root / "specs"
 

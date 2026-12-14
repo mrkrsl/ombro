@@ -462,11 +462,24 @@ def tick(
             res.lines.append("another tick is running; this one did nothing")
         else:
             _tick(home, now, tz, starter or jobs.start_detached, False, res)
+            _tidy_inbox(home, now, res)
     try:
         write_log(home, res.lines, now)
     except OSError:
         pass
     return res
+
+
+def _tidy_inbox(home: Home, now: float, res: TickResult) -> None:
+    """Expired alerts leave the Inbox; closed ones are deleted after a week."""
+    from ombro import inbox
+
+    try:
+        gone = inbox.tidy(home, now=datetime.fromtimestamp(now, timezone.utc))
+    except OSError:
+        return
+    if gone:
+        res.lines.append(f"inbox: tidied {gone} closed item{'s' if gone != 1 else ''}")
 
 
 def _model_problem(home: Home) -> str | None:

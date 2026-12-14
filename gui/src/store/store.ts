@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { ApiError, client, events, handshake, inTauri, unreachable, type Attachment, type Client, type ServerMessage } from "../api/serve";
 import type {
   ApprovalRow,
+  InboxRow,
+  InboxView,
   Brief,
   ChatRow,
   CircleView,
@@ -164,6 +166,7 @@ type State = {
   feed: FeedLine[]; // every job's progress since the window opened, newest last
   jobs: JobRow[];
   approvals: ApprovalRow[];
+  alerts: InboxRow[]; // the Inbox's alerts and ideas (heads-up, idea), newest first
   schedules: ScheduleRow[];
   scheduler: SchedulerState | null; // whether the scheduler service is there to run them
   specs: SpecRow[];
@@ -226,6 +229,8 @@ type Actions = {
   clearJobs: (jobId?: string) => Promise<void>;
   restoreJob: (jobId: string) => Promise<void>;
   decide: (approve: boolean, refs: string[]) => Promise<string[]>;
+  /** One of an Inbox item's actions: done, dismiss, not_this_kind, snooze (until "1h", "tomorrow"…) or seen. */
+  inboxAct: (ref: string, action: string, until?: string) => Promise<void>;
   stopJob: (jobId: string) => Promise<void>;
   call: <T>(fn: (api: Client) => Promise<T>) => Promise<T | undefined>;
   openPath: (path: string, how: "open" | "reveal") => Promise<void>;
@@ -606,6 +611,7 @@ export const useStore = create<State & Actions>((set, get) => {
     feed: [],
     jobs: [],
     approvals: [],
+    alerts: [],
     schedules: [],
     scheduler: null,
     specs: [],
@@ -756,7 +762,8 @@ export const useStore = create<State & Actions>((set, get) => {
           (before.waiting !== m.waiting ||
             before.active !== m.active ||
             before.scheduled !== m.scheduled ||
-            before.unseen !== m.unseen)
+            before.unseen !== m.unseen ||
+            (before.alerts ?? 0) !== (m.alerts ?? 0))
         ) {
           void get().load();
         }
@@ -769,7 +776,7 @@ export const useStore = create<State & Actions>((set, get) => {
             const all = get().counts?.waiting ?? m.waiting;
             if (all === 0) return; // dealt with already
             const head = more === 1 ? "An approval is requested" : `${more} approvals are requested`;
-            void notify("Ombro", all > more ? `${head}: ${all} wait for you in Approvals.` : `${head} in Approvals.`);
+            void notify("Ombro", all > more ? `${head}: ${all} wait for you in your Inbox.` : `${head} in your Inbox.`);
           }, APPROVALS_NOTIFY_MS);
         }
         return;
@@ -915,7 +922,13 @@ export const useStore = create<State & Actions>((set, get) => {
           // handover is opened (View here, or the chat's right panel).
           set({ jobs: rows.slice().reverse() });
         }
-        if (screen === "approvals") set({ approvals: await api.get<ApprovalRow[]>("/approvals") });
+        if (screen === "approvals") {
+          const [approvals, inbox] = await Promise.all([
+            api.get<ApprovalRow[]>("/approvals"),
+            api.get<InboxView>("/inbox?kind=heads-up,idea"),
+          ]);
+          set({ approvals, alerts: inbox.items });
+        }
         if (screen === "scheduled") {
           const [schedules, specs, scheduler] = await Promise.all([
             api.get<ScheduleRow[]>("/schedules"),
@@ -1035,6 +1048,11 @@ export const useStore = create<State & Actions>((set, get) => {
         }
         return [e instanceof Error ? e.message : String(e)];
       }
+    },
+
+    async inboxAct(ref, action, until) {
+      await get().call((api) => api.post(`/inbox/${encodeURIComponent(ref)}/${action}`, until ? { until } : {}));
+      await get().load("approvals");
     },
 
     async stopJob(jobId) {

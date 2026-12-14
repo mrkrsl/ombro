@@ -294,6 +294,7 @@ class Serve:
             "scheduled": c["scheduled_jobs"],
             "waiting": c["waiting"],
             "unseen": c["unseen_jobs"],
+            "alerts": c.get("alerts", 0),
             "crews_ready": c["crews_ready"],
         }
 
@@ -397,6 +398,7 @@ def _views(s: Serve) -> list[Route]:
         "/jobs/{job_id}": lambda r: views.status(job_dir(r)),
         "/jobs/{job_id}/report": lambda r: views.report(home, job_dir(r)),
         "/jobs/{job_id}/brief": lambda r: views.brief(job_dir(r)),
+        "/inbox": lambda r: views.inbox_view(home, r.query_params.get("kind")),
         "/approvals": lambda r: views.approval_list(home),
         "/approvals/{ref}": lambda r: (
             find_approval(home, r.path_params["ref"]),
@@ -659,6 +661,16 @@ def _action_routes(s: Serve) -> list[Route]:
         """The Jobs page has been looked at: every finished job counts as seen."""
         return {"seen": sum(jobs.mark_seen(d) for d in jobs.unseen_jobs(home))}
 
+    def inbox_act(r: Request, data: dict[str, Any]) -> Any:
+        """Done, dismiss, not this kind, snooze or seen, for one Inbox item."""
+        from ombro import inbox
+
+        try:
+            inbox.act(home, r.path_params["ref"], r.path_params["action"], until=str(data.get("until") or ""))
+        except inbox.InboxError as e:
+            raise HttpError(400, str(e)) from None
+        return views.inbox_view(home)
+
     def clear(r: Request) -> Any:
         """Hide a finished job from the Jobs page; its folder stays."""
         try:
@@ -899,6 +911,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/schedules/{name}", _handler(edit_schedule, with_body=True), methods=["PUT"]),
         Route("/scheduler/install", _handler(install_scheduler), methods=["POST"]),
         Route("/schedules/{name}", _handler(delete_schedule, after=after), methods=["DELETE"]),
+        Route("/inbox/{ref}/{action}", _handler(inbox_act, with_body=True, after=after), methods=["POST"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),
         Route("/jobs/clear", _handler(clear_all, after=after), methods=["POST"]),

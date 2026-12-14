@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from typing_extensions import TypedDict  # as in viewtypes.py: pydantic refuses typing's before 3.12
+from typing_extensions import NotRequired, TypedDict  # as in viewtypes.py: pydantic refuses typing's before 3.12
 
 from ombro import ui
 from ombro import viewtypes as vt
@@ -138,6 +138,7 @@ class CountsMessage(TypedDict):
     scheduled: int
     waiting: int
     unseen: int
+    alerts: NotRequired[int]  # alerts and ideas in the Inbox not yet seen; an older server sends none
     crews_ready: int
 
 
@@ -239,6 +240,7 @@ class Api(TypedDict):
     chat_detail: vt.ChatDetail
     approval: vt.ApprovalRow
     approval_detail: vt.ApprovalDetail
+    inbox: vt.InboxView
     keys: vt.KeyList
     schedule: vt.ScheduleRow
     scheduler: vt.SchedulerState

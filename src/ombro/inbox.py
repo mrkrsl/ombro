@@ -1,0 +1,458 @@
+"""The Inbox: everything that wants your attention, in one place.
+
+Four kinds of item:
+- needs-you: approvals, read from each job's outbox (ombro.outbox). Decided there, as ever.
+- done: finished jobs whose report you haven't opened yet (jobs' `seen_at`).
+- heads-up: alerts, from watches and from schedules that report only what's new.
+- idea: things Ombro suggests you might want done.
+
+Approvals and finished jobs are not copied: the Inbox reads them where they live. Alerts and
+ideas are files of their own in <home>/inbox/, one Markdown file each:
+
+    ---
+    kind: heads-up            # heads-up | idea
+    title: Thursday's 10:00 now clashes with the dentist
+    source: watch:calendar    # who raised it
+    urgency: now              # now | today | whenever
+    key: calendar:evt123:clash   # one item per key, ever
+    raised: 2026-12-14T09:30:00Z
+    expires: 2026-12-18T10:00:00Z   # optional: gone from view after this
+    status: new               # new | seen | done | snoozed | dismissed | expired
+    snoozed_until: ...        # with status snoozed
+    job_id: ...               # optional: a job it is about, or the look-up that answered it
+    ---
+    The body, in Ombro's words.
+
+A key is raised once. Raising it again while the item is still open updates it (a meeting that
+moved again); once it is closed (done, dismissed, expired) it stays closed, so a watch never
+raises the same thing twice. Closed files are tidied away after TIDY_DAYS.
+"""
+
+from __future__ import annotations
+
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from ombro import mdfile
+from ombro.home import Home
+
+KINDS = ("needs-you", "done", "heads-up", "idea")
+FILE_KINDS = ("heads-up", "idea")
+URGENCIES = ("now", "today", "whenever")
+OPEN = ("new", "seen", "snoozed")
+CLOSED = ("done", "dismissed", "expired")
+STATUSES = OPEN + CLOSED
+TIDY_DAYS = 7
+TITLE_CHARS = 160
+BODY_CHARS = 4000
+
+
+class InboxError(ValueError):
+    """Shown to the user as it is."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _stamp(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_time(value: Any) -> datetime | None:
+    """An ISO time as written in an item; naive times are taken as UTC. None if empty or bad."""
+    if isinstance(value, datetime):
+        t = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            t = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+@dataclass
+class Item:
+    """An alert or an idea: one file in the inbox folder."""
+
+    path: Path
+    meta: dict[str, Any]
+    body: str
+
+    @property
+    def ref(self) -> str:
+        return self.path.stem
+
+    @property
+    def kind(self) -> str:
+        k = str(self.meta.get("kind") or "heads-up")
+        return k if k in FILE_KINDS else "heads-up"
+
+    @property
+    def status(self) -> str:
+        s = str(self.meta.get("status") or "new")
+        return s if s in STATUSES else "new"
+
+    @property
+    def key(self) -> str:
+        return str(self.meta.get("key") or "")
+
+    @property
+    def title(self) -> str:
+        return str(self.meta.get("title") or "")
+
+    @property
+    def urgency(self) -> str:
+        u = str(self.meta.get("urgency") or "today")
+        return u if u in URGENCIES else "today"
+
+    def is_open(self, now: datetime | None = None) -> bool:
+        """Showing in the Inbox: not closed, not expired, and not snoozed for longer."""
+        now = now or _now()
+        if self.status in CLOSED:
+            return False
+        expires = parse_time(self.meta.get("expires"))
+        if expires is not None and expires <= now:
+            return False
+        if self.status == "snoozed":
+            until = parse_time(self.meta.get("snoozed_until"))
+            return until is not None and until <= now
+        return True
+
+
+# -- the folder ---------------------------------------------------------------------
+
+
+@contextmanager
+def _lock(home: Home) -> Iterator[None]:
+    """Watches, jobs, ticks and the app may all raise or change items at once."""
+    folder = home.inbox_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - not POSIX
+        yield
+        return
+    with open(folder / ".lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _load(path: Path) -> Item | None:
+    try:
+        meta, body = mdfile.read(path)
+    except (OSError, mdfile.FrontMatterError):
+        return None
+    return Item(path, meta, body.strip())
+
+
+def _all(home: Home) -> list[Item]:
+    folder = home.inbox_dir
+    if not folder.is_dir():
+        return []
+    out = [it for p in sorted(folder.glob("*.md")) if (it := _load(p)) is not None]
+    return out
+
+
+def _save(item: Item) -> None:
+    mdfile.write(item.path, item.meta, item.body + "\n" if item.body else "")
+
+
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s[:40].rstrip("-") or "item"
+
+
+def _new_path(home: Home, title: str, now: datetime) -> Path:
+    base = f"{now.astimezone(timezone.utc).strftime('%Y-%m-%d-%H%M')}-{_slug(title)}"
+    path = home.inbox_dir / f"{base}.md"
+    n = 2
+    while path.exists():
+        path = home.inbox_dir / f"{base}-{n}.md"
+        n += 1
+    return path
+
+
+def _short(text: Any, n: int) -> str:
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def items(home: Home, *, now: datetime | None = None, include_closed: bool = False) -> list[Item]:
+    """Alerts and ideas, newest first; only the open ones unless asked."""
+    now = now or _now()
+    found = [it for it in _all(home) if include_closed or it.is_open(now)]
+    return sorted(found, key=lambda it: str(it.meta.get("raised") or ""), reverse=True)
+
+
+def find(home: Home, ref: str) -> Item:
+    ref = str(ref or "").strip()
+    if ref.startswith("i:"):
+        ref = ref[2:]
+    if not ref or "/" in ref or "\\" in ref or ref.startswith("."):
+        raise InboxError(f"No item {ref!r} in the Inbox.")
+    item = _load(home.inbox_dir / f"{ref}.md")
+    if item is None:
+        raise InboxError(f"No item {ref!r} in the Inbox.")
+    return item
+
+
+def raise_item(
+    home: Home,
+    *,
+    title: str,
+    body: str = "",
+    kind: str = "heads-up",
+    source: str = "",
+    urgency: str = "today",
+    key: str = "",
+    expires: datetime | str | None = None,
+    job_id: str = "",
+    now: datetime | None = None,
+) -> tuple[Item, bool]:
+    """Put an alert or idea in the Inbox. Returns the item and whether it is new.
+
+    With a key already used: an open item is brought up to date (and is new to you again if its
+    title changed); a closed one is left closed and nothing is raised."""
+    if kind not in FILE_KINDS:
+        raise InboxError(f"An item raised in the Inbox is one of: {', '.join(FILE_KINDS)}.")
+    if urgency not in URGENCIES:
+        raise InboxError(f"Urgency is one of: {', '.join(URGENCIES)}.")
+    title = _short(title, TITLE_CHARS)
+    if not title:
+        raise InboxError("An item needs a title.")
+    body = str(body or "").strip()[:BODY_CHARS]
+    now = now or _now()
+    exp = parse_time(expires) if expires is not None else None
+    with _lock(home):
+        if key:
+            for it in _all(home):
+                if it.key != key:
+                    continue
+                if it.status in CLOSED:
+                    return it, False
+                changed = it.title != title
+                it.meta.update({"title": title, "urgency": urgency, "updated": _stamp(now)})
+                if exp is not None:
+                    it.meta["expires"] = _stamp(exp)
+                if job_id:
+                    it.meta["job_id"] = job_id
+                if changed and it.status == "seen":
+                    it.meta["status"] = "new"
+                it.body = body or it.body
+                _save(it)
+                return it, changed
+        meta: dict[str, Any] = {
+            "kind": kind,
+            "title": title,
+            "source": source,
+            "urgency": urgency,
+            "key": key,
+            "raised": _stamp(now),
+            "status": "new",
+        }
+        if exp is not None:
+            meta["expires"] = _stamp(exp)
+        if job_id:
+            meta["job_id"] = job_id
+        item = Item(_new_path(home, title, now), {k: v for k, v in meta.items() if v != ""}, body)
+        _save(item)
+        return item, True
+
+
+def set_status(home: Home, ref: str, status: str, *, now: datetime | None = None) -> Item:
+    """seen, done, dismissed (or new again)."""
+    if status not in ("new", "seen", "done", "dismissed"):
+        raise InboxError("Status is one of: new, seen, done, dismissed.")
+    now = now or _now()
+    with _lock(home):
+        item = find(home, ref)
+        if status == "seen" and item.status != "new":
+            return item  # seen only moves new on; it never reopens or closes anything
+        item.meta["status"] = status
+        item.meta.pop("snoozed_until", None)
+        item.meta[f"{status}_at"] = _stamp(now)
+        _save(item)
+        return item
+
+
+def snooze(home: Home, ref: str, until: datetime, *, now: datetime | None = None) -> Item:
+    now = now or _now()
+    if until <= now:
+        raise InboxError("Snooze until a time that's still to come.")
+    with _lock(home):
+        item = find(home, ref)
+        if item.status in CLOSED:
+            raise InboxError("That item is already closed.")
+        item.meta["status"] = "snoozed"
+        item.meta["snoozed_until"] = _stamp(until)
+        _save(item)
+        return item
+
+
+def snooze_until(choice: str, now: datetime | None = None) -> datetime:
+    """A snooze choice as a time: "1h", "3h", "tomorrow" (09:00 local), or an ISO time."""
+    now = now or _now()
+    c = str(choice or "").strip().lower()
+    m = re.fullmatch(r"(\d+)\s*([mhd])", c)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)
+        return now + {"m": timedelta(minutes=n), "h": timedelta(hours=n), "d": timedelta(days=n)}[unit]
+    if c == "tomorrow":
+        local = now.astimezone()
+        return (local + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    t = parse_time(choice)
+    if t is None:
+        raise InboxError('Snooze for "1h", "3h", "tomorrow", or until a time.')
+    return t
+
+
+def not_this_kind(home: Home, ref: str, *, now: datetime | None = None) -> Item:
+    """Dismiss it, and keep it in lead/not-interested.md so Ombro raises fewer like it."""
+    from ombro import followups
+
+    item = set_status(home, ref, "dismissed", now=now)
+    label = "Idea" if item.kind == "idea" else "Alert"
+    followups.not_interested(home, item.title, (now or _now()).astimezone().date(), label=label)
+    return item
+
+
+def tidy(home: Home, *, now: datetime | None = None) -> int:
+    """Mark expired items so, and delete closed ones older than TIDY_DAYS. Returns how many went."""
+    now = now or _now()
+    gone = 0
+    with _lock(home):
+        for it in _all(home):
+            expires = parse_time(it.meta.get("expires"))
+            if it.status in OPEN and expires is not None and expires <= now:
+                it.meta["status"] = "expired"
+                it.meta["expired_at"] = _stamp(expires)
+                _save(it)
+            if it.status in CLOSED:
+                closed = parse_time(it.meta.get(f"{it.status}_at") or it.meta.get("updated") or it.meta.get("raised"))
+                if closed is not None and now - closed > timedelta(days=TIDY_DAYS):
+                    try:
+                        it.path.unlink()
+                        gone += 1
+                    except OSError:
+                        pass
+    return gone
+
+
+# -- the whole Inbox --------------------------------------------------------------------
+
+
+def feed(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Every open item of every kind, as rows: needs-you first, then the rest newest first.
+
+    Each row has a `ref` saying where it lives: `a:<approval>`, `j:<job id>` or `i:<file>`."""
+    from ombro import jobs, outbox
+
+    now = now or _now()
+    rows: list[dict[str, Any]] = []
+    for a in outbox.waiting(home):
+        rows.append(
+            {
+                "ref": f"a:{a.long_ref}",
+                "kind": "needs-you",
+                "title": a.summary(TITLE_CHARS),
+                "body": str(a.meta.get("reason") or ""),
+                "when": str(a.meta.get("staged_at") or ""),
+                "urgency": "today",
+                "status": "new",
+                "source": f"job:{a.job_id}",
+                "job_id": a.job_id,
+                "approval": a.long_ref,
+            }
+        )
+    for d in jobs.unseen_jobs(home):
+        try:
+            meta, _ = jobs.read_job(d)
+        except (OSError, mdfile.FrontMatterError):
+            continue
+        rows.append(
+            {
+                "ref": f"j:{d.name}",
+                "kind": "done",
+                "title": _short(meta.get("brief") or jobs.job_name(d.name), TITLE_CHARS),
+                "body": "",
+                "when": str(meta.get("finished_at") or ""),
+                "urgency": "whenever",
+                "status": "new" if meta.get("status") == "completed" else str(meta.get("status") or "new"),
+                "source": f"schedule:{meta['schedule']}" if meta.get("schedule") else "job",
+                "job_id": d.name,
+                "approval": "",
+            }
+        )
+    for it in items(home, now=now):
+        rows.append(
+            {
+                "ref": f"i:{it.ref}",
+                "kind": it.kind,
+                "title": it.title,
+                "body": it.body,
+                "when": str(it.meta.get("updated") or it.meta.get("raised") or ""),
+                "urgency": it.urgency,
+                "status": "new" if it.status == "snoozed" else it.status,
+                "source": str(it.meta.get("source") or ""),
+                "job_id": str(it.meta.get("job_id") or ""),
+                "approval": "",
+            }
+        )
+    needs = [r for r in rows if r["kind"] == "needs-you"]
+    rest = sorted((r for r in rows if r["kind"] != "needs-you"), key=lambda r: r["when"], reverse=True)
+    return needs + rest
+
+
+def counts(home: Home, *, now: datetime | None = None) -> dict[str, int]:
+    """Open items by kind, and `new`: what you haven't seen yet (approvals and unread jobs count)."""
+    now = now or _now()
+    from ombro import jobs, outbox
+
+    c = {k: 0 for k in KINDS}
+    c["needs-you"] = len(outbox.waiting(home))
+    c["done"] = len(jobs.unseen_jobs(home))
+    fresh = 0
+    for it in items(home, now=now):
+        c[it.kind] += 1
+        if it.status in ("new", "snoozed"):
+            fresh += 1
+    return {**c, "total": sum(c[k] for k in KINDS), "new": c["needs-you"] + c["done"] + fresh}
+
+
+def act(home: Home, ref: str, action: str, *, until: str = "", now: datetime | None = None) -> dict[str, Any]:
+    """Do one of an item's actions: seen, done, dismiss, not_this_kind, snooze.
+
+    Approvals are decided on the approvals routes, not here. For a finished job, seen, done and
+    dismiss all mark its report seen."""
+    from ombro import jobs
+
+    now = now or _now()
+    ref = str(ref or "").strip()
+    if ref.startswith("a:"):
+        raise InboxError("Approve or decline it: approvals are decided on their own.")
+    if ref.startswith("j:"):
+        if action not in ("seen", "done", "dismiss"):
+            raise InboxError("A finished job can be marked seen.")
+        job_dir = jobs.find_job(home, ref[2:])
+        return {"ref": ref, "seen": jobs.mark_seen(job_dir)}
+    if action == "snooze":
+        item = snooze(home, ref, snooze_until(until or "1h", now), now=now)
+    elif action == "not_this_kind":
+        item = not_this_kind(home, ref, now=now)
+    elif action in ("seen", "done"):
+        item = set_status(home, ref, action, now=now)
+    elif action == "dismiss":
+        item = set_status(home, ref, "dismissed", now=now)
+    else:
+        raise InboxError("The actions are: seen, done, dismiss, not_this_kind, snooze.")
+    return {"ref": f"i:{item.ref}", "status": item.status}

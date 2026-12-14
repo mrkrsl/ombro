@@ -141,7 +141,7 @@ export default function App() {
   const showInspector = inspector && (screen === "chat" || (screen === "home" && s.homePanel));
   const inChat = screen === "chat" && conversation;
   const PAGE_TITLES: Record<string, string> = {
-    jobs: "Jobs", approvals: "Approvals", scheduled: "Scheduled work", settings: "Settings", report: "Handover", brief: "Job details",
+    jobs: "Jobs", approvals: "Inbox", scheduled: "Scheduled work", settings: "Settings", report: "Handover", brief: "Job details",
   };
   const title =
     screen === "chat"

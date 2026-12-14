@@ -162,6 +162,31 @@ describe("approvals", () => {
   });
 });
 
+describe("the Inbox's alerts", () => {
+  const alert = { ref: "i:2026-12-14-0930-clash", kind: "heads-up", title: "Thursday's 10:00 clashes with the dentist",
+    body: "Move one of them?", when: "2026-12-14T09:30:00Z", urgency: "now", status: "new", source: "watch:calendar",
+    job_id: "", approval: "" };
+
+  it("lists alerts under the approvals, each with its actions", async () => {
+    const done: [string, string, string | undefined][] = [];
+    useStore.setState({ approvals: [], alerts: [alert],
+      inboxAct: async (ref: string, action: string, until?: string) => { done.push([ref, action, until]); } });
+    render(<Approvals />);
+    expect(screen.getByRole("heading", { name: "Inbox" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing is waiting for your approval.")).toBeInTheDocument();
+    expect(screen.getByText(/clashes with the dentist/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Snooze till tomorrow" }));
+    await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
+    expect(done).toEqual([[alert.ref, "snooze", "tomorrow"], [alert.ref, "not_this_kind", undefined]]);
+  });
+
+  it("shows no alerts section when there are none", () => {
+    useStore.setState({ approvals: [], alerts: [] });
+    render(<Approvals />);
+    expect(screen.queryByRole("heading", { name: "Heads-up and ideas" })).not.toBeInTheDocument();
+  });
+});
+
 describe("the Jobs page", () => {
   const job: JobRow = { job_id: "invented-20261117-0900", name: "Invented", crews: ["default"], status: "completed",
     active: false, brief: "An invented brief", source: "chat", created_at: null, started_at: null,
