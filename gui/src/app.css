@@ -716,9 +716,10 @@ a:visited {
 }
 
 /* Under the last message: the thinking line, where the next reply will be, then room for that
-   reply to come in: a quarter of the window at least, so the newest message never sits on the foot. */
+   reply to come in. With the page's 32px, the last line sits 124px above the foot, just clear of
+   the halftone (120px), so words never sit on the dots. */
 .thinking-slot {
-  padding-bottom: max(70px, 25vh);
+  padding-bottom: 92px;
 }
 
 .thinking-slot .thinking {

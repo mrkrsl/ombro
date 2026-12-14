@@ -41,10 +41,11 @@ export function withDraft(c: C): Line[] {
 
 export function Conversation({ conversation }: { conversation: C }) {
   const page = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const count = conversation.lines.length + (conversation.now?.text ? 1 : 0);
+  // All the way to the end, the page's own bottom padding included, so there's nothing left to scroll.
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "end" });
+    const el = page.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [count, conversation.id]);
   useStayAtEnd(page);
   return (
@@ -54,7 +55,6 @@ export function Conversation({ conversation }: { conversation: C }) {
         {/* Under the last message: the thinking line goes here (the input draws it), then room for
             the next message to come in. */}
         <div id="thinking-slot" className="thinking-slot" />
-        <div ref={end} />
       </div>
     </div>
   );
