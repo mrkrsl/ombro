@@ -75,7 +75,21 @@ UPCOMING_RULE = (
     "These are things the person mentioned to Ombro. Tell them in good time about anything they may need to "
     "prepare for, travel to or not forget."
 )
-ALLOWANCE = {"off": 0, "normal": 60_000, "keen": 200_000}  # watch tokens a day
+ALLOWANCE = {"off": 0, "normal": 60_000, "keen": 200_000}  # watch tokens a day, look-ups included
+LOOKUP_CAP = {"normal": 30_000, "keen": 100_000}  # tokens for one look-up job
+LOOKUPS_PER_DAY = {"normal": 3, "keen": 10}
+LOOKUP_SPEC = """\
+A quick look-up Ombro started by itself, for the watch "{watch}". Nobody asked for this job: keep
+it small.
+
+What to find out: {question}
+
+Why: {why}
+
+Find it out with search and reading only. Change nothing and send nothing. Finish with the answer
+in two or three plain sentences with the facts that matter (times, prices, places, links), written
+to the person.
+"""
 SLEPT = 3  # a gap of this many intervals since the last look means the machine was asleep or off
 JUDGE_MAX_OUTPUT = 2_000
 JUDGE_TIMEOUT = 90
@@ -337,7 +351,7 @@ def used_today(home: Home, now: datetime) -> int:
     return int(data.get(now.astimezone().date().isoformat(), 0))
 
 
-def _add_usage(home: Home, now: datetime, tokens: int) -> None:
+def _add_usage(home: Home, now: datetime, tokens: int, lookups: int = 0) -> None:
     try:
         data = json.loads(_usage_path(home).read_text())
     except (OSError, ValueError):
@@ -345,6 +359,8 @@ def _add_usage(home: Home, now: datetime, tokens: int) -> None:
     day = now.astimezone().date().isoformat()
     data = {k: v for k, v in data.items() if k >= (now.astimezone().date() - timedelta(days=30)).isoformat()}
     data[day] = int(data.get(day, 0)) + int(tokens)
+    if lookups:
+        data[f"{day}:lookups"] = int(data.get(f"{day}:lookups", 0)) + lookups
     _usage_path(home).parent.mkdir(parents=True, exist_ok=True)
     mdfile.write_atomic(_usage_path(home), json.dumps(data))
 
@@ -753,7 +769,14 @@ JUDGE_TOOL = {
                         "type": "object",
                         "properties": {
                             "key": {"type": "string", "description": "The finding's key, as given."},
-                            "action": {"type": "string", "enum": ["ignore", "alert"]},
+                            "action": {
+                                "type": "string",
+                                "enum": ["ignore", "alert", "lookup"],
+                                "description": "lookup: tell them, after finding something out first (give "
+                                "`question`), when the answer makes the alert useful: the trains for a meeting "
+                                "elsewhere, opening hours, a price. Sparingly.",
+                            },
+                            "question": {"type": "string", "description": "For lookup: what to find out."},
                             "urgency": {
                                 "type": "string",
                                 "enum": ["now", "today", "whenever"],
@@ -779,7 +802,9 @@ def judge_prompt(w: Watch, findings: list[Finding], name: str, not_interested: s
         f"You are Ombro, keeping an eye on things for {name or 'the person you work for'}. A watch has noticed "
         "the findings below. Decide, for each, whether it's worth telling them: alert only when it's useful, "
         "something they'd want to know or act on; ignore the routine. Their rule for this watch is what "
-        "matters most. Write titles and bodies plainly, as a note from you, in British English, with no "
+        "matters most. When finding something out first would make the note useful (how to get to a meeting "
+        "somewhere else, opening hours, a price), use lookup with the question: you'll look it up before "
+        "telling them. Write titles and bodies plainly, as a note from you, in British English, with no "
         "greeting. Call `decide` once."
     )
     user = (
@@ -822,6 +847,7 @@ class Checked:
     findings: int = 0
     judged: int = 0
     raised: list[str] = field(default_factory=list)
+    lookups: list[str] = field(default_factory=list)  # look-up jobs started
     tokens: int = 0
     problems: list[str] = field(default_factory=list)
     skipped: str = ""
@@ -840,6 +866,7 @@ def check(
     client_factory: Callable | None = None,
     composio_read: Callable | None = None,
     read_page: Callable | None = None,
+    starter: Callable | None = None,
 ) -> Checked:
     """One look, judge and act for one watch."""
     from ombro.settings import load_preferences
@@ -884,24 +911,113 @@ def check(
                     d = by_key.get(f.key)
                     judged[f.key] = f.expires.astimezone(timezone.utc).isoformat()
                     out.judged += 1
-                    if not d or d.get("action") != "alert":
+                    if not d or d.get("action") not in ("alert", "lookup"):
                         continue
-                    item, new = inbox.raise_item(
-                        home,
-                        title=str(d.get("title") or f.text)[:160],
-                        body=str(d.get("body") or ""),
-                        kind="heads-up",
-                        source=f"watch:{w.name}",
-                        urgency=str(d.get("urgency") or "today") if d.get("urgency") in inbox.URGENCIES else "today",
-                        key=f"watch:{w.name}:{f.key}",
-                        expires=f.expires,
-                        now=now,
-                    )
+                    alert = {
+                        "title": str(d.get("title") or f.text)[:160],
+                        "body": str(d.get("body") or ""),
+                        "source": f"watch:{w.name}",
+                        "urgency": str(d.get("urgency")) if d.get("urgency") in inbox.URGENCIES else "today",
+                        "key": f"watch:{w.name}:{f.key}",
+                        "expires": f.expires.astimezone(timezone.utc).isoformat(),
+                    }
+                    if d.get("action") == "lookup" and str(d.get("question") or "").strip():
+                        job = start_lookup(home, w, str(d["question"]), f.text, alert, now, starter=starter)
+                        if job:
+                            out.lookups.append(job)
+                            continue  # the alert is raised with its answer when the look-up ends
+                    item, new = inbox.raise_item(home, kind="heads-up", now=now, **alert)
                     if new:
                         out.raised.append(item.ref)
     new_state["judged"] = judged
     write_state(home, w.name, new_state)
     return out
+
+
+def lookups_today(home: Home, now: datetime) -> int:
+    try:
+        data = json.loads(_usage_path(home).read_text())
+    except (OSError, ValueError):
+        return 0
+    return int(data.get(f"{now.astimezone().date().isoformat()}:lookups", 0))
+
+
+def start_lookup(
+    home: Home,
+    w: Watch,
+    question: str,
+    why: str,
+    alert: dict[str, Any],
+    now: datetime,
+    *,
+    starter: Callable | None = None,
+) -> str | None:
+    """Start a small read-only job to find something out; its answer becomes the alert's body when it
+    ends (Engine._lookup_step). None when Proactivity, today's look-ups or tokens don't allow one."""
+    from ombro import jobs
+    from ombro.settings import SetupError, load_limits, load_preferences, load_tool_settings
+
+    level = load_preferences(home).proactivity
+    cap = LOOKUP_CAP.get(level)
+    if not cap or lookups_today(home, now) >= LOOKUPS_PER_DAY.get(level, 0):
+        return None
+    if used_today(home, now) + cap > ALLOWANCE.get(level, 0):
+        return None
+    try:
+        tools = load_tool_settings(home)
+        limits = load_limits(home, {"max_tokens": cap}, tools)
+        crews = jobs.spec_crews(home, {})
+        job_dir = jobs.create_job(
+            home,
+            crews,
+            {"title": f"Look-up: {question[:60]}"},
+            LOOKUP_SPEC.format(watch=w.title or w.name, question=question.strip(), why=why.strip()),
+            limits,
+            source=f"look-up for the watch {w.name}",
+            tools=tools.to_dict(),
+            # Read-only whatever the approval mode: anything that would change or send waits.
+            outward={"preset": "manual", "source": "look-up", "allow": [], "stage": []},
+            extra={"lookup": alert},
+        )
+    except (SetupError, OSError, mdfile.FrontMatterError):
+        return None
+    _add_usage(home, now, 0, lookups=1)
+    try:
+        (starter or jobs.start_detached)(home, job_dir)
+    except Exception:  # noqa: BLE001 - it couldn't start: the alert goes out without an answer
+        inbox.raise_item(home, kind="heads-up", now=now, **alert)
+        return None
+    return job_dir.name
+
+
+def finish_lookup(home: Home, job_dir: Path, status: str, summary: str, tokens: int) -> None:
+    """A look-up has ended: its alert goes to the Inbox with the answer, and the job counts as seen
+    (the alert is how the person hears of it). Its tokens count against the watches' allowance."""
+    from ombro import jobs
+    from ombro.journal import utc_now
+
+    meta, _ = jobs.read_job(job_dir)
+    alert = meta.get("lookup")
+    if not isinstance(alert, dict):
+        return
+    now = datetime.now(timezone.utc)
+    body = str(alert.get("body") or "")
+    if status == "completed" and summary.strip():
+        body = (body + "\n\n" if body else "") + summary.strip()
+    inbox.raise_item(
+        home,
+        title=str(alert.get("title") or "Something from a watch"),
+        body=body,
+        kind="heads-up",
+        source=str(alert.get("source") or "watches"),
+        urgency=str(alert.get("urgency") or "today"),
+        key=str(alert.get("key") or ""),
+        expires=alert.get("expires"),
+        job_id=job_dir.name,
+        now=now,
+    )
+    _add_usage(home, now, tokens)
+    jobs.update_job(job_dir, seen_at=utc_now())
 
 
 def _say_used_up(home: Home, now: datetime) -> None:
@@ -925,6 +1041,7 @@ def run_due(
     *,
     client_factory: Callable | None = None,
     composio_read: Callable | None = None,
+    starter: Callable | None = None,
 ) -> list[str]:
     """Every enabled watch that's due: one check each. Lines for the tick's log."""
     from ombro.settings import load_preferences
@@ -939,17 +1056,26 @@ def run_due(
         if not due(w, read_state(home, w.name), now):
             continue
         try:
-            c = check(home, w, now, client_factory=client_factory, composio_read=composio_read)
+            c = check(home, w, now, client_factory=client_factory, composio_read=composio_read, starter=starter)
         except Exception as e:  # noqa: BLE001 - one watch never stops the others
             lines.append(f"watch {w.name}: failed: {type(e).__name__}: {str(e)[:200]}")
             continue
         bits = [f"{c.findings} new finding{'s' if c.findings != 1 else ''}"]
         if c.raised:
             bits.append(f"raised {len(c.raised)}")
+        if c.lookups:
+            bits.append(f"started {len(c.lookups)} look-up{'s' if len(c.lookups) != 1 else ''}")
         if c.tokens:
             bits.append(f"{c.tokens:,} tokens")
         if c.skipped:
             bits.append(c.skipped)
         bits += c.problems
         lines.append(f"watch {w.name}: " + "; ".join(bits))
+    from ombro import digest
+
+    try:
+        if digest.raise_if_due(home, now):
+            lines.append("digest: raised")
+    except OSError as e:
+        lines.append(f"digest: {e}")
     return lines

@@ -29,6 +29,14 @@ def vevent(uid, start, end, summary, location="", extra=""):
     )
 
 
+@pytest.fixture(autouse=True)
+def no_digest(home):
+    """The morning digest has tests of its own (test_proactivity_levels)."""
+    from ombro.settings import set_digest_at
+
+    set_digest_at(home, "")
+
+
 class Feed:
     """The calendar's server: what it serves now, and the requests it saw."""
 

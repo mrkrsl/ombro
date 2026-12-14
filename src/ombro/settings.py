@@ -813,6 +813,7 @@ class Preferences:
     notifications: bool = True  # system notifications (banners): a job ended, an approval, an alert
     proactivity: str = "normal"  # how much Ombro looks ahead and tells you by itself (PROACTIVITY)
     quiet_hours: str = "22:00-07:30"  # alerts wait until it ends; "" for none (DEFAULT_QUIET_HOURS)
+    digest_at: str = "07:30"  # the morning digest's time (ombro.digest); "" for none
     open_handover: bool = True  # the desktop app opens its side panel on a job's handover when it's delivered
     thinking: str = ""  # how much models think (ombro.thinking.LEVELS); empty: ombro.thinking.DEFAULT
 
@@ -848,6 +849,18 @@ def set_proactivity(home: Home, level: str) -> str:
         raise SetupError(f"Choose one of: {', '.join(PROACTIVITY)}.")
     set_preference(home, "proactivity", level)
     return level
+
+
+def set_digest_at(home: Home, text: str) -> str:
+    """The morning digest's time, like 07:30, or empty for none."""
+    import re
+
+    t = str(text or "").strip()
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", t)
+    if t and (not m or int(m.group(1)) > 23 or int(m.group(2)) > 59):
+        raise SetupError('The digest\'s time is like "07:30", or empty for none.')
+    set_preference(home, "digest_at", t)
+    return t
 
 
 def set_quiet_hours(home: Home, text: str) -> str:
@@ -921,6 +934,8 @@ def load_preferences(home: Home) -> Preferences:
         prefs.proactivity = level if level in PROACTIVITY else "normal"
         quiet = str(meta.get("quiet_hours", DEFAULT_QUIET_HOURS) or "")
         prefs.quiet_hours = quiet if parse_quiet_hours(quiet) is not False else DEFAULT_QUIET_HOURS
+        at = str(meta.get("digest_at", "07:30") or "").strip()
+        prefs.digest_at = at if (not at or re.fullmatch(r"\d{1,2}:\d{2}", at)) else "07:30"
         prefs.open_handover = meta.get("open_handover") is not False
         mode = str(meta.get("web_mode") or DEFAULT_WEB_MODE).strip().lower()
         prefs.web_mode = mode if mode in WEB_MODES else DEFAULT_WEB_MODE
