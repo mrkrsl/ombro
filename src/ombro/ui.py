@@ -65,6 +65,23 @@ class Progress(Event):
 
 
 @dataclass
+class Live(Event):
+    """What Ombro is doing right now, while it works on a turn (ombro.livecall says what each field
+    holds). Shown live and never kept: a later one replaces it, and None clears it."""
+
+    kind: ClassVar[str] = "live"
+    phase: str  # waiting, thinking, writing or tool
+    started: float  # when the turn began, epoch seconds
+    tokens: int = 0  # the turn's output tokens so far
+    estimated: bool = False  # tokens include a running estimate
+    text: str = ""  # the reply so far
+    thinking: str = ""  # the latest of the model's thinking
+    tool: str = ""  # the tool running, or being asked for
+    tool_args: str = ""  # the start of its arguments
+    line: str = ""  # what the thinking line says: "Searching the web for “rye bread”"
+
+
+@dataclass
 class Note(Event):
     """Something Ombro says. `items` is a list shown beneath it. `spaced` starts
     a new paragraph. `level` is info, warning or done."""
@@ -367,6 +384,10 @@ class UI:
     def edit(self, paths: list[Path]) -> None:
         """Let the user edit these files by hand, and return once they have."""
         raise NotImplementedError
+
+    def now(self, event: Live | None) -> None:
+        """What Ombro is doing right now (None: nothing any more). Called often, from any thread;
+        an interface that has nowhere to show it does nothing."""
 
     # Shorthands for the core
     def say(self, text: str, **kw: Any) -> None:

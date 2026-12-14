@@ -125,7 +125,10 @@ def test_anthropic():
     off = anthropic_body("claude-haiku-5-5", "off")
     assert off["thinking"] == {"type": "disabled"} and off["output_config"] == {"effort": "low"}
     always = anthropic_body("claude-opus-5-5", "off")  # its thinking can't be turned off
-    assert "thinking" not in always and always["output_config"] == {"effort": "low"}
+    # It thinks either way: asked for its thinking as a summary, for the thinking line.
+    assert always["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert always["output_config"] == {"effort": "low"}
+    assert anthropic_body("claude-opus-5-5", "medium")["thinking"]["display"] == "summarized"
     assert anthropic_body("claude-sonnet-5-5", "off")["thinking"] == {"type": "between_tools"}
     budget = anthropic_body("claude-haiku-4-5", "medium")
     assert budget["thinking"] == {"type": "enabled", "budget_tokens": 8000} and "output_config" not in budget

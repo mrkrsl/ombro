@@ -11,6 +11,7 @@ import type {
   CommandView,
   CountsMessage,
   InputReply,
+  JobNow,
   JobRow,
   ModelList,
   Preferences,
@@ -175,6 +176,7 @@ type State = {
   opener: string | null; // after New from a chat you'd used: Ombro's line that it was saved, in place of the home screen
   welcome: boolean; // a fresh install: set-up's first question waits under the home screen
   running: string[]; // the jobs running now, by id: a chat that started one shows the ring in the sidebar
+  jobNow: Record<string, JobNow>; // what each running job's step is doing right now, by job id
   remote: boolean; // serve is on another machine: its files come here as copies ("Save to this computer")
   copies: Record<string, string>; // a server file: where its copy is kept, under ~/Downloads/Ombro
 };
@@ -616,6 +618,7 @@ export const useStore = create<State & Actions>((set, get) => {
     opener: null,
     welcome: false,
     running: [],
+    jobNow: {},
     remote: false,
     copies: {},
 
@@ -769,6 +772,15 @@ export const useStore = create<State & Actions>((set, get) => {
             void notify("Ombro", all > more ? `${head}: ${all} wait for you in Approvals.` : `${head} in Approvals.`);
           }, APPROVALS_NOTIFY_MS);
         }
+        return;
+      }
+      if (m.type === "job_live") {
+        set((s) => {
+          const jobNow = { ...s.jobNow };
+          if (m.live) jobNow[m.job_id] = m.live;
+          else delete jobNow[m.job_id];
+          return { jobNow };
+        });
         return;
       }
       if (m.type === "job") {

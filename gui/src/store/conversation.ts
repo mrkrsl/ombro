@@ -6,13 +6,15 @@ import type {
   EditFilesMessage,
   FileView,
   JobOffer,
+  Live,
   QuestionMessage,
   ServerMessage,
 } from "../api/types";
 
 export type Line =
   // past: from a reopened chat's record, so its avatar shows still, never animating.
-  | { key: string; kind: "lead"; text: string; items?: string[]; past?: boolean }
+  // streamed: it came in live as Ombro wrote it, so it doesn't type itself out again.
+  | { key: string; kind: "lead"; text: string; items?: string[]; past?: boolean; streamed?: boolean }
   | { key: string; kind: "you"; text: string }
   | { key: string; kind: "note"; text: string; items: string[]; level: string }
   | { key: string; kind: "progress"; text: string }
@@ -43,10 +45,11 @@ export type Conversation = {
   mode: Mode;
   usage: { total: number; max: number | null } | null;
   local: number; // lines added here, not by serve
+  now: Live | null; // what Ombro is doing right now, while it works (the reply so far, thinking, a tool)
 };
 
 export function newConversation(id: string, kind = "chat", lines: Line[] = []): Conversation {
-  return { id, kind, lines, seq: 0, state: "idle", question: null, editing: null, mode: "Chat", usage: null, local: lines.length };
+  return { id, kind, lines, seq: 0, state: "idle", question: null, editing: null, mode: "Chat", usage: null, local: lines.length, now: null };
 }
 
 /** A line the window adds itself: what you typed, or the greeting carried over from the home screen. */
@@ -152,6 +155,8 @@ function eventLines(e: CoreEvent, key: string): Line[] {
  * (a replay after reconnecting) are ignored by their sequence number. */
 export function apply(c: Conversation, m: ServerMessage): Conversation {
   if (!("session" in m) || m.session !== c.id) return c;
+  // The live view isn't numbered: the latest replaces what was there.
+  if (m.type === "live") return { ...c, now: m.live ?? null };
   if (m.seq <= c.seq) return c;
   const next: Conversation = { ...c, seq: m.seq };
   const key = `s${m.seq}`;
@@ -170,6 +175,10 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
       if (e.type === "job_progress" && (e.action === "user_done" || e.action === "user_away")) {
         const lines = c.lines.map((l) => (l.kind === "needs" && l.jobId === e.job_id ? { ...l, done: true } : l));
         return { ...next, lines: [...lines, ...eventLines(e, key)] };
+      }
+      if (e.type === "lead" && c.now?.text) {
+        // The reply that was streaming in is whole now: it takes the draft's place, as it is.
+        return { ...next, now: { ...c.now, text: "" }, lines: [...c.lines, { key, kind: "lead", text: e.text, streamed: true }] };
       }
       if (e.type === "consult_ended") {
         // The working line says what came of it; the answer joins the conversation where it is now.
@@ -196,7 +205,7 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
         editing: c.editing && c.editing.id === m.id ? null : c.editing,
       };
     case "session":
-      return { ...next, state: m.state, kind: m.kind || c.kind };
+      return { ...next, state: m.state, kind: m.kind || c.kind, now: m.state === "working" ? c.now : null };
     default:
       return next;
   }

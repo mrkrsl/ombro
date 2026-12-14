@@ -13,6 +13,7 @@ export type CoreEvent =
   | JobProgress
   | JobStarted
   | LeadSaid
+  | Live
   | ModeChanged
   | NeedsYou
   | Note
@@ -31,8 +32,10 @@ export type ServerMessage =
   | QuestionClosedMessage
   | EditFilesMessage
   | SessionMessage
+  | LiveMessage
   | ChatSavedMessage
   | JobMessage
+  | JobLiveMessage
   | CountsMessage
   | CircleChangedMessage;
 
@@ -47,6 +50,7 @@ export interface OmbroApi {
     | JobProgress
     | JobStarted
     | LeadSaid
+    | Live
     | ModeChanged
     | NeedsYou
     | Note
@@ -97,8 +101,10 @@ export interface Api {
     | QuestionClosedMessage
     | EditFilesMessage
     | SessionMessage
+    | LiveMessage
     | ChatSavedMessage
     | JobMessage
+    | JobLiveMessage
     | CountsMessage
     | CircleChangedMessage;
   session: SessionView;
@@ -1134,6 +1140,34 @@ export interface SessionMessage {
   type: "session";
 }
 /**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "LiveMessage".
+ */
+export interface LiveMessage {
+  live: Live | null;
+  session: string;
+  type: "live";
+}
+/**
+ * What Ombro is doing right now, while it works on a turn (ombro.livecall says what each field
+ * holds). Shown live and never kept: a later one replaces it, and None clears it.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "Live".
+ */
+export interface Live {
+  estimated?: boolean;
+  line?: string;
+  phase: string;
+  started: number;
+  text?: string;
+  thinking?: string;
+  tokens?: number;
+  tool?: string;
+  tool_args?: string;
+  type: "live";
+}
+/**
  * A session's chat was written for the first time, or renamed with its title: list it now.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1156,6 +1190,33 @@ export interface JobMessage {
   name: string;
   status: string;
   type: "job";
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "JobLiveMessage".
+ */
+export interface JobLiveMessage {
+  job_id: string;
+  live: JobNow | null;
+  type: "job_live";
+}
+/**
+ * A job's now.json: ui.Live's fields, and the crew member whose step it is.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "JobNow".
+ */
+export interface JobNow {
+  estimated: boolean;
+  line: string;
+  phase: string;
+  role: string;
+  started: number;
+  text: string;
+  thinking: string;
+  tokens: number;
+  tool: string;
+  tool_args: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1192,6 +1253,7 @@ export interface SessionView {
   jobs: string[];
   kind: string;
   mode: string | null;
+  now: Live | null;
   question: OpenQuestion | null;
   seq: number;
   state: string;

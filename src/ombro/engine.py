@@ -662,19 +662,29 @@ class Engine:
             max_output = min(max_output or spec.max_output_tokens, spec.max_output_tokens)
         max_out, timeout = self.gate.check_model_call(spec.name, est, max_output)
         began = self.gate.clock()
+        from ombro.livecall import Watch, job_now_writer, provider_name
+
+        watch = Watch(job_now_writer(self.job_dir, role.name), provider=provider_name(spec))
+        watch.call_started()  # now.json: what this step is doing right now
         try:
             client = self._client(spec)
             if thinking_off:
                 with _ThinkingOff(client):
-                    reply = client.complete(messages, tools=tools, max_output_tokens=max_out, timeout=timeout)
+                    reply = client.complete(
+                        messages, tools=tools, max_output_tokens=max_out, timeout=timeout, on_delta=watch.delta
+                    )
             else:
-                reply = client.complete(messages, tools=tools, max_output_tokens=max_out, timeout=timeout)
+                reply = client.complete(
+                    messages, tools=tools, max_output_tokens=max_out, timeout=timeout, on_delta=watch.delta
+                )
         except ModelError as e:
+            watch.end()
             self._count_lost(role, spec.name, e.lost_attempts, est, max_out)
             self.journal.write(role.name, "model_error", str(e))
             if self.gate.timed_out():
                 raise LimitReached("job_timeout", "the job reached its time limit during a model call") from None
             raise
+        watch.end()
         self._count_lost(role, spec.name, reply.lost_attempts, est, max_out)
         usage = reply.usage
         in_tokens = usage.input_tokens if usage.input_tokens or not usage.estimated else est

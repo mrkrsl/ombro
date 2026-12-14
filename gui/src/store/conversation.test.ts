@@ -191,3 +191,26 @@ describe("Ombro needs you in the browser", () => {
     expect(c.lines.find((l) => l.kind === "needs")).toMatchObject({ done: true, pid: 42 });
   });
 });
+
+describe("the live view", () => {
+  const live = (text: string, phase = "writing") =>
+    ({ type: "live", session: S, live: { type: "live", phase, started: 1000, tokens: 12, estimated: true, text, thinking: "", tool: "", tool_args: "" } }) as ServerMessage;
+  const working = { type: "session", session: S, seq: 1, state: "working", kind: "chat" } as ServerMessage;
+
+  it("isn't numbered: the latest replaces what was there, even after a replay", () => {
+    const c = run([working, live("Fresh"), live("Fresh bread")]);
+    expect(c.now?.text).toBe("Fresh bread");
+    expect(c.seq).toBe(1);
+  });
+
+  it("gives the streamed reply's place to the whole reply, which doesn't type itself out again", () => {
+    const c = run([working, live("Fresh bread is"), ev(2, { type: "lead", text: "Fresh bread is at the corner.", asks: false })]);
+    expect(c.lines).toEqual([{ key: "s2", kind: "lead", text: "Fresh bread is at the corner.", streamed: true }]);
+    expect(c.now?.text).toBe("");
+  });
+
+  it("is gone once the session stops working", () => {
+    const c = run([working, live("Hi"), { type: "session", session: S, seq: 2, state: "idle", kind: "chat" } as ServerMessage]);
+    expect(c.now).toBeNull();
+  });
+});

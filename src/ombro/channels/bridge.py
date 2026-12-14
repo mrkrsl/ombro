@@ -349,7 +349,10 @@ class Bridge:
     # -- what Ombro says -----------------------------------------------------------------
 
     def offer(self, message: dict[str, Any]) -> None:
-        """From the hub, on any thread: kept for the sender."""
+        """From the hub, on any thread: kept for the sender. The live view (what Ombro is doing right
+        now) is the app's; a chat app gets the typing indicator instead."""
+        if message.get("type") in ("live", "job_live"):
+            return
         self.inbox.put(message)
 
     def _send_loop(self) -> None:

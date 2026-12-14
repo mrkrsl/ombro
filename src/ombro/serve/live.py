@@ -29,7 +29,7 @@ from ombro import commands as core_commands
 from ombro.flows import Flows
 from ombro.home import Home
 from ombro.session import Session, for_window
-from ombro.ui import UI, Event, Failure, Field, Note, SetAside, parse_answer, sets_aside
+from ombro.ui import UI, Event, Failure, Field, Live, Note, SetAside, parse_answer, sets_aside
 
 LOG_KEEP = 2000  # messages a session keeps for windows that reconnect
 
@@ -90,6 +90,9 @@ class Client:
             return
         if not self.all_sessions and sid not in self.seen:
             return
+        if message.get("type") == "live":  # never logged or numbered: the latest is all that counts
+            self.queue.put_nowait(message)
+            return
         if message.get("seq", 0) <= self.seen.get(sid, 0):
             return  # already sent in a replay
         self.seen[sid] = message["seq"]
@@ -137,6 +140,10 @@ class ServeUI(UI):
     def edit(self, paths: list[Path]) -> None:
         self._wait("edit_files", {"paths": [str(p) for p in paths]})
 
+    def now(self, event: Live | None) -> None:
+        if not self.live.closed:
+            self.live.set_now(event)
+
 
 def field_prompt(f: Field) -> str:
     from ombro.ui import field_prompt as prompt
@@ -176,6 +183,7 @@ class LiveSession:
         self.state = "idle"
         self.closed = False
         self.question: Question | None = None
+        self.now: dict[str, Any] | None = None  # what Ombro is doing right now (ui.Live), or None
         self.worker: threading.Thread | None = None
         self.ui = ServeUI(self)
         self.session = Session(
@@ -206,10 +214,18 @@ class LiveSession:
         with self.lock:
             return [m for m in self.log if m["seq"] > seq]
 
+    def set_now(self, event: Live | None) -> None:
+        """What Ombro is doing right now: sent to the windows as it changes, never logged. A window that
+        subscribes later finds the latest in describe()."""
+        self.now = event.to_dict() if event is not None else None
+        self.hub.publish({"type": "live", "session": self.id, "live": self.now})
+
     def set_state(self, state: str) -> None:
         if state != self.state:
             self.state = state
             self.emit({"type": "session", "state": state, "kind": self.kind})
+            if state in ("idle", "ended") and self.now is not None:
+                self.set_now(None)  # nothing under way any more
 
     def describe(self) -> dict[str, Any]:
         chat = self.session.chat
@@ -225,6 +241,7 @@ class LiveSession:
             "mode": chat.mode if chat is not None else None,
             "jobs": list(self.session.started),
             "question": {"id": q.id, "kind": q.kind, **q.payload} if q else None,
+            "now": self.now,
         }
 
     # -- questions -------------------------------------------------------------------

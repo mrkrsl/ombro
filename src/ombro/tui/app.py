@@ -149,6 +149,9 @@ class TuiUI(UI):
             raise Interrupted()
         self.app.call_from_thread(self.app.edit_files, paths)
 
+    def now(self, event) -> None:
+        self.app.now = event  # read by the thinking line's next tick
+
 
 # ---------------------------------------------------------------------------
 # Widgets
@@ -410,6 +413,7 @@ class OmbroApp(App):
         self.pace = pace
         self.titles = titles  # chats are named after their first exchange
         self.thinking_frame = 0
+        self.now = None  # ombro.ui.Live: what the core is doing right now, for the thinking line
         self.colours = look.palette(dark)  # before Textual reads the CSS variables
         super().__init__()
         self.home = home
@@ -607,7 +611,14 @@ class OmbroApp(App):
         if on:
             self.thinking_frame = (self.thinking_frame + 1) % len(THINKING_FRAMES)
             p = self.colours
-            box.update(Text(THINKING_FRAMES[self.thinking_frame], style=p.strong) + Text("  Thinking", style=p.dim))
+            from ombro.livecall import facts
+
+            more = facts(self.now)
+            words = (getattr(self.now, "line", "") or "Thinking") if self.now is not None else "Thinking"
+            box.update(
+                Text(THINKING_FRAMES[self.thinking_frame], style=p.strong)
+                + Text(f"  {words}" + (f" · {more}" if more else ""), style=p.dim)
+            )
         if box.display != on:
             box.display = on
             self.call_after_refresh(self.fit_spacer)

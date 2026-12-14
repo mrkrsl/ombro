@@ -24,4 +24,5 @@ def test_every_core_event_is_in_the_protocol():
     from ombro.serve import protocol
 
     events = {c for c in vars(ui).values() if isinstance(c, type) and issubclass(c, ui.Event) and c is not ui.Event}
-    assert events == set(protocol.CoreEvent.__args__)
+    # Live goes in its own message (protocol.LiveMessage), never numbered or logged.
+    assert events == set(protocol.CoreEvent.__args__) | {ui.Live}

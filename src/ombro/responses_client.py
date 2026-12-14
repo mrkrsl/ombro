@@ -24,7 +24,7 @@ from typing import Any, Callable
 import httpx
 
 from ombro.chatgpt import RESOURCE, USAGE_URL, Session
-from ombro.client import ModelError, ModelReply, ToolCall, Usage
+from ombro.client import Live, ModelError, ModelReply, ToolCall, Usage
 from ombro.oauth import SignInNeeded
 
 URL = RESOURCE + "/responses"
@@ -99,7 +99,7 @@ class ChatGPTClient:
         except SignInNeeded as e:
             raise ModelError(str(e)) from None
 
-    def complete(self, messages, *, tools=None, max_output_tokens, timeout) -> ModelReply:
+    def complete(self, messages, *, tools=None, max_output_tokens, timeout, on_delta=None) -> ModelReply:
         token = self._token()
         instructions, items = to_responses(messages)
         body: dict[str, Any] = {"model": self.model, "input": items, "store": False, "stream": True}
@@ -115,6 +115,8 @@ class ChatGPTClient:
         attempt = 0
         lost = 0
         renewed = False
+        live = Live(on_delta)
+        started = False  # a stream began: a retry tells the watcher to start over
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -137,7 +139,10 @@ class ChatGPTClient:
                         },
                     ) as resp:
                         if resp.status_code == 200:
-                            reply = read_stream(resp.iter_lines())
+                            if started:
+                                live.restart()
+                            started = True
+                            reply = read_stream(resp.iter_lines(), live)
                             reply.lost_attempts = lost
                             return reply
                         resp.read()
@@ -190,12 +195,15 @@ class ChatGPTClient:
 # -- the stream ----------------------------------------------------------------------
 
 
-def read_stream(lines) -> ModelReply:
+def read_stream(lines, live: Live | None = None) -> ModelReply:
     """Read a Responses event stream to its end. Only response.completed (or .incomplete) is a
-    reply; response.failed, an error event, or a stream that just stops is an error."""
+    reply; response.failed, an error event, or a stream that just stops is an error. `live` sees
+    the text, reasoning summaries and tool calls as they arrive."""
     data_lines: list[str] = []
     final: dict[str, Any] | None = None
     kind = None
+    live = live or Live(None)
+    names: dict[str, str] = {}  # a function call's item id: its name
 
     def event(text: str) -> None:
         nonlocal final, kind
@@ -204,7 +212,18 @@ def read_stream(lines) -> ModelReply:
         except ValueError:
             return
         t = ev.get("type")
-        if t in ("response.completed", "response.incomplete"):
+        if t == "response.output_text.delta":
+            live.send("text", str(ev.get("delta") or ""))
+        elif t in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
+            live.send("thinking", str(ev.get("delta") or ""))
+        elif t == "response.output_item.added":
+            item = ev.get("item") or {}
+            if isinstance(item, dict) and item.get("type") == "function_call":
+                names[str(item.get("id") or "")] = str(item.get("name") or "")
+                live.send("tool", name=str(item.get("name") or ""))
+        elif t == "response.function_call_arguments.delta":
+            live.send("tool", str(ev.get("delta") or ""), names.get(str(ev.get("item_id") or ""), ""))
+        elif t in ("response.completed", "response.incomplete"):
             final, kind = ev.get("response") or {}, t
         elif t == "response.failed":
             code, msg = _error_of(ev.get("response") or {})

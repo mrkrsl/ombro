@@ -12,7 +12,9 @@ put to each provider in the form it takes.
     xhigh     effort xhigh (DeepSeek: max; OpenAI-compatible endpoints that lack it refuse it, and the
               call goes without).
 
-Older Claude models that take a thinking budget get one instead (off: none at all). A model that
+Older Claude models that take a thinking budget get one instead (off: none at all). Claude models
+that think adaptively are asked for their thinking as a summary (`display: summarized`), for the
+thinking line; it changes nothing about how much they think. A model that
 doesn't think is called without any of it: an endpoint that refuses the field is called again
 without it, and Ombro remembers.
 
@@ -109,6 +111,11 @@ def openai_fields(level: str | None, endpoint: str | None, model: str) -> dict[s
     if any(m.startswith(p) for p in _NO_THINKING):
         return {}
     return {"reasoning_effort": "none" if level == "off" else level}
+
+
+def budget_model(model: str) -> bool:
+    """An older Claude model that takes a thinking budget, not adaptive thinking."""
+    return any((model or "").lower().startswith(p) for p in _BUDGET_CLAUDE)
 
 
 def anthropic_fields(level: str | None, model: str, max_tokens: int) -> dict[str, Any]:

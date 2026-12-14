@@ -408,6 +408,9 @@ class BriefModeUI(UI):
     def post(self, event) -> None:
         self.inner.post(event)
 
+    def now(self, event) -> None:
+        self.inner.now(event)
+
     def ask(self, f: Field):
         from dataclasses import replace
 
@@ -487,6 +490,7 @@ class Chat:
         # Consults (ombro.consults): crew members the Lead asked, working while the chat carries on. Their
         # answers land from their own threads; the lock keeps the chat's record and its notes whole.
         self.consults: dict[str, Any] = {}
+        self._watch = None  # ombro.livecall.Watch: the turn under way, for the interface's live view
         self._landed: list[Any] = []  # consults that ended, not yet given to the Lead
         self._asks: list[dict[str, Any]] = []  # consults' questions for the user, waiting to be asked
         self._lock = threading.RLock()
@@ -937,8 +941,17 @@ class Chat:
         from ombro import attachments
 
         sent = attachments.with_images(messages, self.turn_images) if self.turn_images else messages
+        watch = self._watch
+        if watch is not None:
+            watch.call_started()
         try:
-            reply = self._client.complete(sent, tools=tools, max_output_tokens=max_out, timeout=min(timeout, 300))
+            reply = self._client.complete(
+                sent,
+                tools=tools,
+                max_output_tokens=max_out,
+                timeout=min(timeout, 300),
+                on_delta=watch.delta if watch is not None else None,
+            )
         except ModelError as e:
             self.gate.record_lost_calls(self.spec.name, e.lost_attempts, est, max_out)
             if rebuild is not None and self._learn_context(str(e), est):
@@ -966,6 +979,8 @@ class Chat:
             cached=u.cached_input,
             reasoning=getattr(u, "reasoning", 0),
         )
+        if watch is not None:
+            watch.call_ended(out_tokens, reply.tool_calls[0].name if reply.tool_calls else "")
         return reply
 
     # -- how much of the chat the model can see ------------------------------
@@ -1275,6 +1290,7 @@ class Chat:
             self.set_aside(e)
         finally:
             self.turn_images = []
+            self._end_watch()
         self._usage_line()
         self._save()
 
@@ -1384,6 +1400,7 @@ class Chat:
             return self._answer_turn(text)
         finally:
             self.turn_images = []  # shown with the message they came with; Ombro's answer carries them on
+            self._end_watch()
 
     def _refresh_sign_ins(self) -> None:
         """Sites signed in to since this chat began: its browser gets them now, and Ombro is told. (A
@@ -1411,8 +1428,19 @@ class Chat:
                 return
         self.transcript.note(f"Signed in to {', '.join(new)} since this chat began: its browser has them now.")
 
+    def _end_watch(self) -> None:
+        if self._watch is not None:
+            self._watch.end()
+            self._watch = None
+
     def _answer_turn(self, text: str | None) -> tuple[list[str], str] | None:
         """Ombro's answer to `text`, or, with None, to what the app told it (app_turn)."""
+        from ombro.livecall import Watch, provider_name
+
+        self._end_watch()
+        self._watch = Watch(
+            self.ui.now, provider=provider_name(self.spec)
+        )  # what the interface shows while Ombro works on this
         self._refresh_sign_ins()
         if text is not None:
             self.user_said.append(text)
@@ -1456,6 +1484,8 @@ class Chat:
                 elif request:
                     result = {"error": "ignored: the brief is starting"}
                 else:
+                    if self._watch is not None:
+                        self._watch.tool_running(tc.name, tc.raw_arguments)
                     try:
                         result, request = self._tool(tc)
                     except SetAside as e:
