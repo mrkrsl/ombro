@@ -164,6 +164,9 @@
         },
         "tools": {
           "$ref": "#/$defs/ToolList"
+        },
+        "watches": {
+          "$ref": "#/$defs/WatchList"
         }
       },
       "required": [
@@ -185,6 +188,7 @@
         "approval",
         "approval_detail",
         "inbox",
+        "watches",
         "keys",
         "schedule",
         "scheduler",
@@ -4646,6 +4650,105 @@
         "max_tokens"
       ],
       "title": "Usage",
+      "type": "object"
+    },
+    "WatchList": {
+      "properties": {
+        "allowance": {
+          "type": "integer"
+        },
+        "calendars": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "tokens_today": {
+          "type": "integer"
+        },
+        "watches": {
+          "items": {
+            "$ref": "#/$defs/WatchRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "watches",
+        "calendars",
+        "tokens_today",
+        "allowance"
+      ],
+      "title": "WatchList",
+      "type": "object"
+    },
+    "WatchRow": {
+      "description": "A watch: what it looks at, how often, its rule in the person's words, and how it's doing.",
+      "properties": {
+        "calendars": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "catch_up": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "every": {
+          "type": "string"
+        },
+        "looked": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rule": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "source",
+        "every",
+        "calendars",
+        "rule",
+        "enabled",
+        "catch_up",
+        "problem",
+        "looked"
+      ],
+      "title": "WatchRow",
       "type": "object"
     }
   },

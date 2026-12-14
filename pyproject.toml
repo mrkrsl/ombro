@@ -21,6 +21,8 @@ dependencies = [
     "pypdf>=7.1.1",  # 6.x before 6.4 had denial-of-service fixes for crafted PDFs
     "typing-extensions>=4.16.0",  # TypedDicts that pydantic accepts on 3.11
     "pynacl>=1.6.2",  # Ed25519 signing for updates to Your circle (libsodium)
+    "icalendar>=6",
+    "recurring-ical-events>=3",
 ]
 
 [project.scripts]

@@ -116,6 +116,7 @@ export interface Api {
   subscribe: SubscribeMessage;
   summary: Summary;
   tools: ToolList;
+  watches: WatchList;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1504,6 +1505,36 @@ export interface ServerRow {
   sign_in: string | null;
   signing_in: boolean;
   url: string | null;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "WatchList".
+ */
+export interface WatchList {
+  allowance: number;
+  calendars: {
+    [k: string]: string;
+  }[];
+  tokens_today: number;
+  watches: WatchRow[];
+}
+/**
+ * A watch: what it looks at, how often, its rule in the person's words, and how it's doing.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "WatchRow".
+ */
+export interface WatchRow {
+  calendars: string[];
+  catch_up: boolean;
+  enabled: boolean;
+  every: string;
+  looked: string | null;
+  name: string;
+  problem: string | null;
+  rule: string;
+  source: string;
+  title: string;
 }
 /**
  * Several fields asked together: one at a time in a terminal, on one page in a

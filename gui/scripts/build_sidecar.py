@@ -87,6 +87,12 @@ def main() -> int:
         "textual",
         "--collect-data",
         "textual",
+        # Watches read calendars (ICS): icalendar finds its time-zone providers by name, and
+        # tzdata is the zone database where the system's can't be read.
+        "--collect-submodules",
+        "icalendar",
+        "--collect-data",
+        "tzdata",
         # PyNaCl (Your circle's signing) loads cffi's compiled backend by name, which analysis misses.
         "--hidden-import",
         "_cffi_backend",

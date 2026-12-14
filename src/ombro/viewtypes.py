@@ -525,6 +525,28 @@ class InboxCounts(TypedDict):
     new: int  # not yet seen: approvals, unread jobs, new alerts and ideas
 
 
+class WatchRow(TypedDict):
+    """A watch: what it looks at, how often, its rule in the person's words, and how it's doing."""
+
+    name: str
+    title: str
+    source: str  # calendar
+    every: str  # "15m"
+    calendars: list[str]
+    rule: str
+    enabled: bool
+    catch_up: bool
+    problem: str | None
+    looked: str | None  # when it last looked (ISO)
+
+
+class WatchList(TypedDict):
+    watches: list[WatchRow]
+    calendars: list[dict[str, str]]  # ICS links by name: {"name", "host"} (the rest of a link is secret)
+    tokens_today: int  # what watches have used judging today
+    allowance: int  # what they may use a day, by Proactivity
+
+
 class InboxView(TypedDict):
     items: list[InboxRow]
     counts: InboxCounts

@@ -174,6 +174,7 @@ OFFERS = (
     "offer_skill",
     "offer_role",
     "offer_schedule",
+    "offer_watch",
     "offer_project",
     "ask_crew",
     "offer_update",
@@ -1466,7 +1467,7 @@ class Chat:
             self.exchanges[-1].append(reply.as_message())
             said = (reply.content or "").strip()
             offering = any(
-                tc.name in ("offer_start", "offer_brief", "offer_work", "offer_schedule")
+                tc.name in ("offer_start", "offer_brief", "offer_work", "offer_schedule", "offer_watch")
                 for tc in reply.tool_calls or []
             )
             if said and offering:
@@ -1636,6 +1637,8 @@ class Chat:
             return self._offer_skill(args), None
         if name == "offer_schedule":
             return self._offer_schedule(args), None
+        if name == "offer_watch":
+            return self._offer_watch(args), None
         if name == "offer_project":
             return self._offer_project(args), None
         if name == "offer_update":
@@ -2715,6 +2718,54 @@ class Chat:
         if not every:
             lines.append("No schedules yet.")
         return "\n".join(lines)
+
+    def _offer_watch(self, args: dict) -> dict[str, Any]:
+        """Ombro offers to keep an eye on the calendar: says what the watch will tell them about, and
+        makes it on a yes. A pasted ICS link is read once first, then kept in secrets/."""
+        from ombro import calendars, watches
+
+        name = str(args.get("name") or "calendar").strip().lower().replace(" ", "-")
+        rule = " ".join(str(args.get("rule") or "").split())
+        link = str(args.get("calendar_link") or "").strip()
+        use_composio = args.get("composio") is True
+        have = calendars.links(self.home)
+        if (watches.watches_dir(self.home) / f"{name}.md").exists():
+            return {"error": f"there is already a watch called {name}. Give another name, or tell the user."}
+        found = ""
+        if link:
+            try:
+                n = calendars.try_link(link, watches.state_dir(self.home))
+            except calendars.CalendarError as e:
+                return {"error": f"the calendar link didn't work: {e} Tell the user, in a sentence."}
+            found = f" I can read your calendar: {n} event{'s' if n != 1 else ''} in the next two weeks."
+        elif not have and not use_composio:
+            return {
+                "error": "no calendar is connected. Ask the user for their calendar's secret ICS link (Google "
+                "Calendar: Settings, the calendar, 'Secret address in iCal format'; Outlook: Publish a calendar; "
+                "iCloud: share as a public calendar), or to connect Google Calendar in Composio (Settings › Tools)."
+            }
+        self._lead_says(
+            f"I can keep an eye on your calendar and tell you about {rule or 'anything that needs you'}. I'll look "
+            f"every quarter of an hour and only say something when it matters.{found}"
+        )
+        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        if not answer:
+            self.transcript.note("You said no: no watch was made.")
+            return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
+        try:
+            names: list[str] = []
+            if link:
+                names = [calendars.add_link(self.home, link)]
+            elif use_composio:
+                names = [calendars.COMPOSIO_PREFIX + "googlecalendar"]
+            watches.write(self.home, name, rule=rule, calendars=names)
+        except (watches.WatchError, calendars.CalendarError) as e:
+            return {"error": str(e)}
+        self.transcript.note(f"Watch made: {name}, on {', '.join(names) or 'every calendar link'}.")
+        self.ui.say(
+            "Watching your calendar. It's in Settings › Watching, where you can change or pause it.", level="done"
+        )
+        return {"status": "made", "watch": name, "calendars": names}
 
     def _offer_schedule(self, args: dict) -> dict[str, Any]:
         """Ombro offers to put a saved spec on a schedule: Ombro says when it would run, in the zone

@@ -1382,6 +1382,12 @@ returns) can change them.
   For a repeated search (new job listings, a price, availability), give
   only_new true so they hear only when something has changed; say so when
   you offer it, and leave it out if they want every run's handover.
+- Watches: when the user wants you to keep an eye on their calendar (clashes,
+  what's coming up, prep, travel), call offer_watch with a short name and
+  their rule in their words. A watch looks often and tells them only what
+  matters; it needs a calendar: an ICS link they paste (give it as
+  calendar_link) or Google Calendar connected in Composio. Repeated searches
+  (job listings, prices) are schedules with only_new, not watches.
 - New crew members: when the user wants a new member (role) in a crew, or to
   start a role interview again, call offer_role. The interview runs here and
   starts from what was said, so never ask them to repeat it, and never say
@@ -1731,6 +1737,30 @@ CHAT_TOOLS = [
             },
         },
         [],
+    ),
+    _fn(
+        "offer_watch",
+        "Offer to keep an eye on the user's calendar: a watch that looks every quarter of an hour and tells them "
+        "only what their rule says matters. The app shows them the watch and asks; it is made only if they say "
+        "yes. Write nothing else in the reply that calls it.",
+        {
+            "name": {"type": "string", "description": "A short name, lower-case with -, e.g. 'calendar'."},
+            "rule": {
+                "type": "string",
+                "description": "What to tell them about, in their words, e.g. 'clashes, prep I haven't done, "
+                "travel to book; ignore my standing 1:1s'.",
+            },
+            "calendar_link": {
+                "type": "string",
+                "description": "Optional: a calendar's secret ICS link (https:// or webcal://) the user gave "
+                "in this chat. It's kept in their secrets, never shown again.",
+            },
+            "composio": {
+                "type": "boolean",
+                "description": "Optional: read Google Calendar through their Composio account instead.",
+            },
+        },
+        ["name", "rule"],
     ),
     _fn(
         "offer_schedule",

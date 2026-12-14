@@ -472,6 +472,7 @@ def tick(
         else:
             _tick(home, now, tz, starter or jobs.start_detached, False, res)
             _tidy_inbox(home, now, res)
+            _watch(home, now, res)
             _reach(home, now, res)
     try:
         write_log(home, res.lines, now)
@@ -490,6 +491,16 @@ def _tidy_inbox(home: Home, now: float, res: TickResult) -> None:
         return
     if gone:
         res.lines.append(f"inbox: tidied {gone} closed item{'s' if gone != 1 else ''}")
+
+
+def _watch(home: Home, now: float, res: TickResult) -> None:
+    """Every watch that's due has its look (ombro.watches), before the Inbox's notices go out."""
+    from ombro import watches
+
+    try:
+        res.lines.extend(watches.run_due(home, datetime.fromtimestamp(now, timezone.utc)))
+    except OSError as e:
+        res.lines.append(f"watches: {e}")
 
 
 def _reach(home: Home, now: float, res: TickResult) -> None:
