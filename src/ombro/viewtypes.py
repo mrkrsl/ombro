@@ -274,6 +274,9 @@ class Preferences(TypedDict):
     background_feed: bool
     notifications: bool
     open_handover: bool  # the app opens its side panel on a job's handover when it is delivered
+    proactivity: NotRequired[str]  # off, normal or keen (Settings › Watching); an older server has none
+    quiet_hours: NotRequired[str]  # "22:00-07:30", or "" for none
+    digest_at: NotRequired[str]  # the morning digest's time, or "" for none
     thinking: str  # off, low, medium, high or xhigh: what models use unless models.md gives their own
     thinking_set: bool  # false while it is the built-in default
     files: dict[str, str]
@@ -560,6 +563,9 @@ class WatchList(TypedDict):
     allowance: int  # what they may use a day, by Proactivity
     upcoming: list[UpcomingRow]  # lead/upcoming.md, what hasn't passed
     upcoming_text: str  # the same as written, to change by hand
+    not_interested: list[str]  # what Ombro shouldn't suggest ("2026-12-14: Alert: …"), newest last
+    composio: bool  # Composio is connected, so its Google Calendar can be watched
+    folders: list[str]  # the shared folders' names, for a notes-folder watch
 
 
 class InboxView(TypedDict):

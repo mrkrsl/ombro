@@ -3348,6 +3348,9 @@
         "default_crew_title": {
           "type": "string"
         },
+        "digest_at": {
+          "type": "string"
+        },
         "editor": {
           "type": "string"
         },
@@ -3373,6 +3376,12 @@
           "type": "boolean"
         },
         "outward": {
+          "type": "string"
+        },
+        "proactivity": {
+          "type": "string"
+        },
+        "quiet_hours": {
           "type": "string"
         },
         "theme": {
@@ -4707,6 +4716,21 @@
           },
           "type": "array"
         },
+        "composio": {
+          "type": "boolean"
+        },
+        "folders": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "not_interested": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "tokens_today": {
           "type": "integer"
         },
@@ -4732,7 +4756,10 @@
         "tokens_today",
         "allowance",
         "upcoming",
-        "upcoming_text"
+        "upcoming_text",
+        "not_interested",
+        "composio",
+        "folders"
       ],
       "title": "WatchList",
       "type": "object"
