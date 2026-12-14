@@ -711,6 +711,7 @@ def _action_routes(s: Serve) -> list[Route]:
                 calendars=[str(c) for c in data.get("calendars") or []],
                 folder=str(data.get("folder") or ""),
                 rules_note=str(data.get("rules_note") or ""),
+                sites=[str(x) for x in data.get("sites") or []],
                 title=str(data.get("title") or ""),
             )
         except watches.WatchError as e:

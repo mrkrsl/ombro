@@ -471,3 +471,131 @@ def test_the_cli_notes_upcoming_and_adds_a_folder_watch(home, notes, capsys):
     assert main(["watch", "add", "notes", "--folder", "vault", "--rules-note", "Ombro rules.md"]) == 0
     w = watches.find(home, "notes")
     assert (w.source, w.folder, w.rules_note) == ("folder", "vault", "Ombro rules.md")
+
+
+# -- web watches ----------------------------------------------------------------------------
+
+
+class Pages:
+    """The web: what each page says now, and how often each was read."""
+
+    def __init__(self, **pages):
+        self.pages = {f"https://{k.replace('_', '.')}/": v for k, v in pages.items()}
+        self.reads: list[str] = []
+
+    def __call__(self, home, url):
+        self.reads.append(url)
+        text = self.pages[url]
+        if isinstance(text, Exception):
+            raise text
+        return text
+
+
+def web_watch(home, sites=("https://shop.example/",), **kw):
+    watches.write(home, "dress", source="web", sites=list(sites), rule="The green dress under £120", **kw)
+    return watches.find(home, "dress")
+
+
+def test_a_web_watch_tells_the_first_look_then_only_changes(home):
+    pages = Pages(shop_example="# Dresses\nGreen dress £150\nBlue dress £90\n")
+    w = web_watch(home)
+    judge = Judge(ignore=("page",))
+    watches.check(home, w, NOW, client_factory=judge, read_page=pages)
+    assert "First look at https://shop.example/:\n# Dresses\nGreen dress £150" in judge.calls[0][-1]["content"]
+    c = watches.check(home, w, NOW + timedelta(hours=6), client_factory=judge, read_page=pages)
+    assert c.findings == 0 and c.tokens == 0 and len(judge.calls) == 1  # unchanged: free
+    pages.pages["https://shop.example/"] = "# Dresses\nGreen dress £110\nBlue dress £90\n"
+    judge2 = Judge()
+    c = watches.check(home, w, NOW + timedelta(hours=12), client_factory=judge2, read_page=pages)
+    prompt = judge2.calls[0][-1]["content"]
+    assert "https://shop.example/ has changed. New on the page:\nGreen dress £110" in prompt
+    assert "No longer there:\nGreen dress £150" in prompt
+    assert len(c.raised) == 1
+
+
+def test_a_login_wall_asks_once_for_a_sign_in(home):
+    pages = Pages(shop_example="Sign in to continue\nEmail\nPassword\nLog in")
+    w = web_watch(home)
+    judge = Judge()
+    c = watches.check(home, w, NOW, client_factory=judge, read_page=pages)
+    assert judge.calls == [] and c.problems == ["shop.example: asked to sign in"]
+    watches.check(home, w, NOW + timedelta(hours=6), client_factory=judge, read_page=pages)
+    [ask] = inbox.items(home, now=NOW)
+    assert ask.title == "shop.example wants you to sign in"
+    assert (ask.meta["action"], ask.meta["site"]) == ("sign_in", "shop.example")
+    row = next(r for r in inbox.feed(home, now=NOW) if r["kind"] == "heads-up")
+    assert row["action"] == "sign_in" and row["site"] == "shop.example"
+
+
+def test_a_page_that_cant_be_read_is_tried_again(home):
+    pages = Pages(shop_example=RuntimeError("timed out"))
+    w = web_watch(home)
+    c = watches.check(home, w, NOW, client_factory=Judge(), read_page=pages)
+    assert c.problems == ["shop.example: couldn't be read: timed out"]
+    pages.pages["https://shop.example/"] = "Green dress £110"
+    c = watches.check(home, w, NOW + timedelta(hours=6), client_factory=Judge(), read_page=pages)
+    assert c.findings == 1
+
+
+def test_web_watches_are_checked(home):
+    path = watches.watches_dir(home) / "w.md"
+    mdfile.write(path, {"source": "web", "every": "10m", "sites": ["ftp://x"]}, "Rule.\n")
+    err = watches.load(path).error
+    assert "at most hourly" in err and "list of web addresses" in err
+    mdfile.write(path, {"source": "web"}, "Rule.\n")
+    assert "names the pages it reads" in watches.load(path).error
+    w = web_watch(home)
+    assert w.every == 6 * 3600
+
+
+def test_reading_a_page_uses_the_chosen_reader_with_the_sites_sign_in(home, monkeypatch):
+    from ombro import browser as browser_mod
+    from ombro import native, signedin
+
+    made = {}
+
+    class Reader:
+        def fetch(self, url, max_chars, timeout):
+            return {"content": f"page {url}"}
+
+    class FakeBrowser:
+        def __init__(self, settings, **kw):
+            made.update(kw)
+
+        def close(self):
+            made["closed"] = True
+
+    monkeypatch.setattr(browser_mod, "Browser", FakeBrowser)
+    monkeypatch.setattr(browser_mod, "available", lambda s=None: {"path": "/x"})
+    monkeypatch.setattr(native, "make_provider", lambda name, home, settings, browser=None: Reader())
+    monkeypatch.setattr(signedin, "sites", lambda h: [{"site": "shop.example"}, {"site": "bank.example"}])
+    assert watches.read_page(home, "https://www.shop.example/dresses") == "page https://www.shop.example/dresses"
+    assert made["signed_in"] == ["shop.example"] and made["closed"]
+
+
+def test_offer_a_web_watch_in_chat(home):
+    from ombro import fake
+    from test_chat import ChatSession
+
+    s = ChatSession(home)
+    s(
+        [
+            fake.call(
+                "offer_watch",
+                {"name": "dress", "rule": "the green dress under £120", "sites": ["https://shop.example/dresses"]},
+            ),
+            fake.say("Done."),
+        ],
+        ["Keep an eye on that dress for me", "y"],
+    )
+    assert "I can keep an eye on shop.example and tell you about the green dress under £120." in s.output
+    w = watches.find(home, "dress")
+    assert (w.source, w.sites) == ("web", ["https://shop.example/dresses"])
+
+
+def test_the_cli_adds_a_web_watch(home):
+    from ombro.cli import main
+
+    assert main(["watch", "add", "flight", "--sites", "https://flights.example/lis", "--rule", "under £80"]) == 0
+    w = watches.find(home, "flight")
+    assert (w.source, w.sites, w.rule) == ("web", ["https://flights.example/lis"], "under £80")

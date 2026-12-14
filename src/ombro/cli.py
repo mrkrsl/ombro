@@ -1307,8 +1307,9 @@ def cmd_watch(args) -> int:
             watches.write(
                 home,
                 args.name,
-                source=args.source or ("folder" if args.folder else "calendar"),
+                source=args.source or ("folder" if args.folder else "web" if args.sites else "calendar"),
                 folder=args.folder or "",
+                sites=[x.strip() for x in (args.sites or "").split(",") if x.strip()],
                 rules_note=args.rules_note or "",
                 rule=args.rule or "",
                 every=args.every,
@@ -1915,7 +1916,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="the watch's name; for calendar, an ICS link to keep or a name to forget; for upcoming, a date",
     )
     s.add_argument("words", nargs="*", help="for upcoming: what it is")
-    s.add_argument("--source", choices=["calendar", "folder"], help="for add: what it looks at")
+    s.add_argument("--source", choices=["calendar", "folder", "web"], help="for add: what it looks at")
+    s.add_argument("--sites", help="for add: web pages to read, comma-separated (a web watch; every 6h unless --every)")
     s.add_argument("--folder", help="for add: a shared folder's name (a folder watch)")
     s.add_argument("--rules-note", help="for add: a note in that folder whose words are added to the rule")
     s.add_argument("--rule", help="for add: what to tell you about, in your words")

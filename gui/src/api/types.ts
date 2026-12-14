@@ -477,11 +477,13 @@ export interface InboxCounts {
  * via the `definition` "InboxRow".
  */
 export interface InboxRow {
+  action?: string;
   approval: string;
   body: string;
   job_id: string;
   kind: string;
   ref: string;
+  site?: string;
   source: string;
   status: string;
   title: string;
@@ -1548,6 +1550,7 @@ export interface WatchRow {
   problem: string | null;
   rule: string;
   rules_note?: string;
+  sites?: string[];
   source: string;
   title: string;
 }

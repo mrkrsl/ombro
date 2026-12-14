@@ -42,9 +42,27 @@ from typing import Any, Callable
 from ombro import inbox, mdfile
 from ombro.home import Home
 
-SOURCES = ("calendar", "folder", "upcoming")
-FIELDS = ("source", "every", "look_ahead", "lead", "calendars", "folder", "rules_note", "catch_up", "enabled", "title")
-DEFAULT_EVERY = {"calendar": 15 * 60, "folder": 30 * 60, "upcoming": 15 * 60}
+SOURCES = ("calendar", "folder", "upcoming", "web")
+FIELDS = (
+    "source",
+    "every",
+    "look_ahead",
+    "lead",
+    "calendars",
+    "folder",
+    "rules_note",
+    "sites",
+    "catch_up",
+    "enabled",
+    "title",
+)
+DEFAULT_EVERY = {"calendar": 15 * 60, "folder": 30 * 60, "upcoming": 15 * 60, "web": 6 * 3600}
+MIN_EVERY_WEB = 3600  # pages are read in the browser or by a service: never more than hourly
+WEB_SITES_MAX = 5
+WEB_READ_CHARS = 40_000  # of a page, read each look
+WEB_KEEP_CHARS = 20_000  # of a page, kept to compare with next time
+WEB_FINDING_CHARS = 4_000  # of what changed, given to the judge
+WEB_TIMEOUT = 90
 MIN_EVERY = 5 * 60
 LOOK_AHEAD = {"normal": 2 * 86400, "keen": 7 * 86400}
 DEFAULT_LEAD = {"meeting": 86400, "travel": 2 * 86400, "all_day": 86400, "deadline": 3 * 86400}
@@ -82,6 +100,7 @@ class Watch:
     calendars: list[str] = field(default_factory=list)
     folder: str = ""  # source folder: a shared folder's name
     rules_note: str = ""  # source folder: a note in that folder whose words are added to the rule
+    sites: list[str] = field(default_factory=list)  # source web: the pages it reads
     catch_up: bool = True
     enabled: bool = True
     rule: str = ""
@@ -154,6 +173,18 @@ def load(path: Path) -> Watch:
         w.calendars = list(cals)
     w.folder = str(meta.get("folder") or "")
     w.rules_note = str(meta.get("rules_note") or "")
+    sites = meta.get("sites") or []
+    if not isinstance(sites, list) or not all(isinstance(x, str) and re.match(r"^https?://\S+$", x) for x in sites):
+        problems.append("sites is a list of web addresses (https://…)")
+    else:
+        w.sites = list(sites)
+    if w.source == "web":
+        if not w.sites:
+            problems.append("a web watch names the pages it reads (sites: [https://…])")
+        elif len(w.sites) > WEB_SITES_MAX:
+            problems.append(f"a web watch reads at most {WEB_SITES_MAX} pages")
+        if w.every < MIN_EVERY_WEB:
+            problems.append("a web watch looks at most hourly (every: 1h or more)")
     if w.source == "folder" and not w.folder:
         problems.append("a folder watch names a shared folder (folder: notes)")
     if w.rules_note and (w.rules_note.startswith("/") or ".." in Path(w.rules_note).parts):
@@ -211,6 +242,7 @@ def write(
     calendars: list[str] | None = None,
     folder: str = "",
     rules_note: str = "",
+    sites: list[str] | None = None,
     title: str = "",
     enabled: bool = True,
     catch_up: bool = True,
@@ -238,6 +270,8 @@ def write(
         meta["folder"] = folder
     if rules_note:
         meta["rules_note"] = rules_note
+    if sites:
+        meta["sites"] = [str(x).strip() for x in sites]
     if not catch_up:
         meta["catch_up"] = False
     meta["enabled"] = enabled
@@ -421,7 +455,9 @@ def look(home: Home, w: Watch, now: datetime, look_ahead: float, state: dict[str
         return look_folder(home, w, now, look_ahead, state)
     if w.source == "upcoming":
         return look_upcoming(home, w, now, look_ahead, state)
-    return look_calendar(home, w, now, look_ahead, state, **kw)
+    if w.source == "web":
+        return look_web(home, w, now, state, read_page=kw.get("read_page"))
+    return look_calendar(home, w, now, look_ahead, state, **{k: v for k, v in kw.items() if k != "read_page"})
 
 
 def _due_findings(
@@ -551,6 +587,131 @@ def look_folder(
     return findings, [], {**state, "files": files, "looked": now.isoformat()}
 
 
+# -- look: web pages ----------------------------------------------------------------------
+
+SIGN_IN = re.compile(r"\b(sign|log) ?in\b|\bpassword\b|\bcontinue with (google|apple|email)\b", re.IGNORECASE)
+
+
+def read_page(home: Home, url: str) -> str:
+    """One page as text, the way jobs read pages: the person's chosen reader (the browser, with the
+    sign-in of a site in Signed-in sites, or a reading service). Raises ProviderError."""
+    from ombro import browser as browser_mod
+    from ombro import native, signedin
+    from ombro.carry import site_of
+    from ombro.providers import ProviderError
+    from ombro.settings import load_tool_settings
+
+    settings = load_tool_settings(home)
+    site = site_of(url)
+    signed = [s for s in (r.get("site") for r in signedin.sites(home)) if s and site_of(f"https://{s}") == site]
+    browser = browser_mod.Browser(
+        settings.providers.get("browser"),
+        profiles=browser_mod.profiles_dir(home),
+        web=browser_mod.WebRules.of(home),
+        home=home,
+        signed_in=signed,
+    )
+    try:
+        name = settings.provider_for("web.fetch")
+        if name == "browser" and browser_mod.available(settings.providers.get("browser")) is None:
+            raise ProviderError(
+                "there's no browser to read it with: set one up in Settings › Browser use, or a reading service "
+                "in Settings › Tools"
+            )
+        page = native.make_provider(name, home, settings, browser=browser).fetch(url, WEB_READ_CHARS, WEB_TIMEOUT)
+    finally:
+        try:
+            browser.close()
+        except Exception:  # noqa: BLE001 - closing a browser that never opened
+            pass
+    return str(page.get("content") or page.get("text") or "")
+
+
+def _plain(text: str) -> list[str]:
+    return [ln for ln in (" ".join(x.split()) for x in str(text).splitlines()) if ln]
+
+
+def _added(before: list[str], after: list[str]) -> str:
+    """The lines that are new on the page (and, briefly, what went), for the judge."""
+    import difflib
+
+    plus, minus = [], []
+    for ln in difflib.ndiff(before, after):
+        if ln.startswith("+ "):
+            plus.append(ln[2:])
+        elif ln.startswith("- "):
+            minus.append(ln[2:])
+    text = "New on the page:\n" + "\n".join(plus)
+    if minus:
+        text += "\n\nNo longer there:\n" + "\n".join(minus[:20])
+    return text[:WEB_FINDING_CHARS]
+
+
+def _looks_signed_out(text: str) -> bool:
+    """A login wall rather than the page: short, and asking to sign in."""
+    return len(text) < 3_000 and len(SIGN_IN.findall(text)) >= 2
+
+
+def look_web(
+    home: Home, w: Watch, now: datetime, state: dict[str, Any], read_page: Callable[[Home, str], str] | None = None
+) -> tuple[list[Finding], list[str], dict[str, Any]]:
+    """Each page read and compared with last time: nothing changed costs nothing. A page seen for the
+    first time is given whole (up to WEB_FINDING_CHARS), so what already matches the rule is told."""
+    import hashlib
+
+    from ombro.carry import site_of
+
+    read = read_page or globals()["read_page"]
+    pages: dict[str, Any] = dict(state.get("pages") or {})
+    findings: list[Finding] = []
+    problems: list[str] = []
+    for url in w.sites:
+        site = site_of(url)
+        try:
+            text = read(home, url)
+        except Exception as e:  # noqa: BLE001 - a page that can't be read is said plainly, then tried again
+            problems.append(f"{site}: couldn't be read: {str(e)[:200]}")
+            continue
+        if _looks_signed_out(text):
+            _ask_sign_in(home, w, site, now)
+            problems.append(f"{site}: asked to sign in")
+            continue
+        lines = _plain(text)
+        digest = hashlib.sha256("\n".join(lines).encode()).hexdigest()
+        old = pages.get(url) or {}
+        if old.get("hash") == digest:
+            continue
+        if old.get("lines") is None:
+            body = f"First look at {url}:\n" + "\n".join(lines)[:WEB_FINDING_CHARS]
+        else:
+            body = f"{url} has changed. " + _added(old["lines"], lines)
+        findings.append(Finding(f"page:{site}:{digest[:16]}", "changed", body, now + timedelta(days=1), now))
+        kept, n = [], 0
+        for ln in lines:
+            n += len(ln) + 1
+            if n > WEB_KEEP_CHARS:
+                break
+            kept.append(ln)
+        pages[url] = {"hash": digest, "lines": kept, "at": now.isoformat()}
+    return findings, problems, {**state, "pages": pages, "looked": now.isoformat()}
+
+
+def _ask_sign_in(home: Home, w: Watch, site: str, now: datetime) -> None:
+    """A watched page wants a sign-in: said once in the Inbox, with Sign in for the app to offer."""
+    inbox.raise_item(
+        home,
+        title=f"{site} wants you to sign in",
+        body=f"The watch {w.title or w.name} couldn't read it. Sign in once (Settings › Browser use, Signed-in "
+        "sites) and it reads it as you from then on.",
+        urgency="today",
+        source=f"watch:{w.name}",
+        key=f"watch:{w.name}:sign-in:{site}",
+        expires=now + timedelta(days=7),
+        now=now,
+        extra={"action": "sign_in", "site": site},
+    )
+
+
 def rules_note_text(home: Home, w: Watch) -> str:
     """The words of the folder's rules note, if it has one."""
     if not (w.source == "folder" and w.rules_note):
@@ -678,6 +839,7 @@ def check(
     *,
     client_factory: Callable | None = None,
     composio_read: Callable | None = None,
+    read_page: Callable | None = None,
 ) -> Checked:
     """One look, judge and act for one watch."""
     from ombro.settings import load_preferences
@@ -689,7 +851,9 @@ def check(
     last = inbox.parse_time(state.get("looked"))
     slept = last is not None and (now - last).total_seconds() > SLEPT * w.every
     look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["normal"])
-    kw = {"composio_read": composio_read} if composio_read else {}
+    kw: dict[str, Any] = {"composio_read": composio_read} if composio_read else {}
+    if read_page:
+        kw["read_page"] = read_page
     findings, problems, new_state = look(home, w, now, look_ahead, state, **kw)
     out.problems = problems
     judged: dict[str, str] = {

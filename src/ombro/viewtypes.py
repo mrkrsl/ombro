@@ -514,6 +514,8 @@ class InboxRow(TypedDict):
     source: str  # job:<id>, schedule:<name>, watch:<name>, initiative
     job_id: str  # the job it is about, if any
     approval: str  # for needs-you: the approval's long ref
+    action: NotRequired[str]  # what the app offers besides Done: sign_in (with site)
+    site: NotRequired[str]
 
 
 class InboxCounts(TypedDict):
@@ -542,6 +544,7 @@ class WatchRow(TypedDict):
     every: str  # "15m"
     calendars: list[str]
     folder: NotRequired[str]  # a folder watch's shared folder
+    sites: NotRequired[list[str]]  # a web watch's pages
     rules_note: NotRequired[str]
     rule: str
     enabled: bool

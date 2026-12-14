@@ -2743,6 +2743,28 @@ class Chat:
             self.transcript.note(f"Noted in upcoming.md: {item.line()}")
         return {"status": "noted" if new else "already noted"}
 
+    def _offer_web_watch(self, name: str, rule: str, sites: list[str]) -> dict[str, Any]:
+        """A watch on a few web pages: read every six hours, told only when something matters changes."""
+        from ombro import watches
+        from ombro.carry import site_of
+
+        where = ", ".join(dict.fromkeys(site_of(x) for x in sites))
+        self._lead_says(
+            f"I can keep an eye on {where} and tell you about {rule or 'anything you would want to know'}. I'll "
+            "read it every six hours and only say something when it matters."
+        )
+        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        if not answer:
+            self.transcript.note("You said no: no watch was made.")
+            return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
+        try:
+            watches.write(self.home, name, source="web", rule=rule, sites=sites)
+        except watches.WatchError as e:
+            return {"error": str(e)}
+        self.transcript.note(f"Watch made: {name}, on {where}.")
+        self.ui.say(f"Watching {where}. It's in Settings › Watching, where you can change or pause it.", level="done")
+        return {"status": "made", "watch": name, "sites": sites}
+
     def _offer_watch(self, args: dict) -> dict[str, Any]:
         """Ombro offers to keep an eye on the calendar: says what the watch will tell them about, and
         makes it on a yes. A pasted ICS link is read once first, then kept in secrets/."""
@@ -2752,9 +2774,12 @@ class Chat:
         rule = " ".join(str(args.get("rule") or "").split())
         link = str(args.get("calendar_link") or "").strip()
         use_composio = args.get("composio") is True
+        sites = [str(x).strip() for x in args.get("sites") or [] if str(x).strip()]
         have = calendars.links(self.home)
         if (watches.watches_dir(self.home) / f"{name}.md").exists():
             return {"error": f"there is already a watch called {name}. Give another name, or tell the user."}
+        if sites:
+            return self._offer_web_watch(name, rule, sites)
         found = ""
         if link:
             try:

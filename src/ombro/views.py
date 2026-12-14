@@ -671,6 +671,7 @@ def watch_list(home: Home) -> vt.WatchList:
                 "calendars": w.calendars,
                 "folder": w.folder,
                 "rules_note": w.rules_note,
+                "sites": w.sites,
                 "rule": w.rule,
                 "enabled": w.enabled,
                 "catch_up": w.catch_up,

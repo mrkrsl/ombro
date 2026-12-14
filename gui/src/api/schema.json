@@ -1943,6 +1943,9 @@
     "InboxRow": {
       "description": "One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.",
       "properties": {
+        "action": {
+          "type": "string"
+        },
         "approval": {
           "type": "string"
         },
@@ -1956,6 +1959,9 @@
           "type": "string"
         },
         "ref": {
+          "type": "string"
+        },
+        "site": {
           "type": "string"
         },
         "source": {
@@ -4780,6 +4786,12 @@
         },
         "rules_note": {
           "type": "string"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "source": {
           "type": "string"
