@@ -308,6 +308,9 @@ def test_composio_calendars_are_read_by_name(home):
 
 
 def test_the_tick_runs_watches_before_notices(home, feed, monkeypatch, banners_shown):
+    from ombro.settings import set_quiet_hours
+
+    set_quiet_hours(home, "")  # the real clock may be in quiet hours
     watch(home)
     monkeypatch.setattr(
         watches,
