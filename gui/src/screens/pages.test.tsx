@@ -9,7 +9,7 @@ import { useStore } from "../store/store";
 import { Approvals } from "./Approvals";
 import { BriefPage } from "./BriefPage";
 import { Jobs, statusText } from "./Jobs";
-import { cronFor, timingFor } from "./Scheduled";
+import { cronFor, timingFor, whenFields } from "./Scheduled";
 
 describe("the pages", () => {
   it("turns a choice of when into cron", () => {
@@ -25,6 +25,28 @@ describe("the pages", () => {
     expect(timingFor("once", "09:00", 0, "", "2026-12-08", "2026-12-31")).toEqual({ cron: "0 9 8 12 *", until: "2026-12-08" });
     expect(timingFor("daily", "10:00", 0, "", "2026-12-05", "2026-12-12")).toEqual({ cron: "0 10 * * *", until: "2026-12-12" });
     expect(timingFor("weekdays", "10:00", 0, "", "2026-12-05", "")).toEqual({ cron: "0 10 * * 1-5", until: null });
+  });
+
+  it("opens Edit with a schedule's timing as it is now", () => {
+    const back = (cron: string, until: string | null) => {
+      const f = whenFields(cron, until);
+      return timingFor(f.often, f.time, f.day, f.cron, f.date, f.until);
+    };
+    for (const [cron, until] of [
+      ["30 7 * * 1-5", null],
+      ["5 18 * * *", "2026-12-31"],
+      ["0 9 * * 4", null],
+      ["15 6 12 * *", null],
+      ["0 14 5 12 *", "2026-12-05"],
+      ["*/15 9-17 * * 1-5", null],
+      ["0 9 31 * *", null],
+    ] as const) {
+      expect(back(cron, until)).toEqual({ cron, until });
+    }
+    expect(whenFields("30 7 * * 1-5", null)).toMatchObject({ often: "weekdays", time: "07:30" });
+    expect(whenFields("0 9 * * 4", null)).toMatchObject({ often: "weekly", day: 4 });
+    expect(whenFields("0 14 5 12 *", "2026-12-05")).toMatchObject({ often: "once", date: "2026-12-05" });
+    expect(whenFields("0 9 31 * *", null).often).toBe("cron"); // the monthly choice stops at 28
   });
 
   it("splits a report from Ombro's record", () => {

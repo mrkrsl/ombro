@@ -203,6 +203,9 @@ def cmd_show(home: Home, s: schedules.Schedule) -> int:
             if above:
                 print(f"          above limits.md: {', '.join(above)}")
             print(f"Grace     {format_duration(s.grace_for(p.limits))}")
+            print(
+                f"Catch up  {'yes: a run missed while asleep or off runs once the machine is back' if s.catch_up else 'no'}"
+            )
         except (SetupError, OSError, mdfile.FrontMatterError) as e:
             print(f"Problem   its jobs would fail to start: {e}")
     if s.cron:
@@ -286,6 +289,7 @@ def cmd_add(home: Home, args) -> int:
         enabled=not args.disabled,
         limits=limits,
         until=until,
+        catch_up=bool(getattr(args, "catch_up", False)),
     )
     if args.grace:
         try:
@@ -309,11 +313,13 @@ def cmd_add(home: Home, args) -> int:
     if above:
         print(f"            above limits.md: {', '.join(above)}")
     print(f"  grace     {format_duration(s.grace_for(p.limits))}; a slot not started by then is skipped and noted")
+    if s.catch_up:
+        print("  catch up  yes; if the machine was asleep or off, the latest missed slot runs once it is back")
     print(f"  enabled   {'yes' if s.enabled else 'no'}")
     if not cli._confirm("Save this schedule?"):
         print("Nothing saved.")
         return 1
-    schedules.write_schedule(home, name, cron.text, spec, s.enabled, limits or None, args.grace, until)
+    schedules.write_schedule(home, name, cron.text, spec, s.enabled, limits or None, args.grace, until, s.catch_up)
     print(f"Saved {path}. Edit it at any time; the next tick reads it.")
     if s.enabled:
         _offer_install(home)

@@ -1,13 +1,14 @@
 // Scheduled work: each schedule's name, its spec, and when it runs, in words. On or off,
 // Edit (when it runs, in place) and Delete (moved aside, never erased). New scheduled job: a saved
 // brief (a spec, saved when a job was briefed), when, and a title. When is once on a date, or a
-// repeat with an optional last day ("until"). A schedule whose last day has passed shows as ended
-// and stays until it is deleted. Under the title, a line when the scheduler service that runs them
+// repeat with an optional last day ("until"), and whether it catches up: runs once when the computer
+// is back if it was asleep or off when due (on for new schedules). A schedule whose last day has
+// passed shows as ended and stays until it is deleted. Under the title, a line when the scheduler service that runs them
 // is missing or broken, with Install now.
 
 import { useEffect, useState } from "react";
 import { ConfirmButton } from "../components/ConfirmButton";
-import { Item } from "./settings/common";
+import { Info, Item } from "./settings/common";
 import { useStore } from "../store/store";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -46,13 +47,60 @@ export function timingFor(often: Often, time: string, day: number, cron: string,
 
 type Timing = { cron: string; until: string | null };
 
-function When({ onSave, onCancel, saveLabel }: { onSave: (t: Timing) => void; onCancel: () => void; saveLabel: string }) {
-  const [often, setOften] = useState<Often>("daily");
-  const [time, setTime] = useState("06:00");
-  const [day, setDay] = useState(1);
-  const [cron, setCron] = useState("");
-  const [date, setDate] = useState(today());
-  const [until, setUntil] = useState("");
+/** The form's fields for a choice of when, as the edit form opens them. */
+export type WhenFields = { often: Often; time: string; day: number; cron: string; date: string; until: string };
+
+const NEW_WHEN: WhenFields = { often: "daily", time: "06:00", day: 1, cron: "", date: "", until: "" };
+
+/** A schedule's timing back as the form's fields, so Edit opens as it is now: the inverse of
+ * timingFor. Anything the simple choices can't say exactly opens as its cron expression. */
+export function whenFields(cron: string, until: string | null): WhenFields {
+  const keep = { ...NEW_WHEN, date: today(), until: until ?? "" };
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return { ...keep, often: "cron", cron: cron.trim() };
+  const [m, h, dom, mon, dow] = parts;
+  const num = (x: string, lo: number, hi: number) => (/^\d+$/.test(x) && +x >= lo && +x <= hi ? +x : null);
+  const mm = num(m, 0, 59);
+  const hh = num(h, 0, 23);
+  if (mm === null || hh === null) return { ...keep, often: "cron", cron: cron.trim() };
+  const time = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  const d = num(dom, 1, 31);
+  const mo = num(mon, 1, 12);
+  if (d !== null && mo !== null && dow === "*" && until) {
+    const [, um, ud] = until.split("-").map(Number);
+    if (um === mo && ud === d) return { ...keep, often: "once", time, date: until, until: "" };
+  }
+  if (mon === "*") {
+    if (dom === "*" && dow === "*") return { ...keep, often: "daily", time };
+    if (dom === "*" && dow === "1-5") return { ...keep, often: "weekdays", time };
+    const wd = num(dow, 0, 6);
+    if (dom === "*" && wd !== null) return { ...keep, often: "weekly", time, day: wd };
+    const md = num(dom, 1, 28);
+    if (md !== null && dow === "*") return { ...keep, often: "monthly", time, day: md };
+  }
+  return { ...keep, often: "cron", cron: cron.trim() };
+}
+
+function When({
+  onSave,
+  onCancel,
+  saveLabel,
+  catchUp: initialCatchUp = true,
+  initial = NEW_WHEN,
+}: {
+  onSave: (t: Timing & { catch_up: boolean }) => void;
+  onCancel: () => void;
+  saveLabel: string;
+  catchUp?: boolean;
+  initial?: WhenFields;
+}) {
+  const [often, setOften] = useState<Often>(initial.often);
+  const [time, setTime] = useState(initial.time);
+  const [day, setDay] = useState(initial.day);
+  const [cron, setCron] = useState(initial.cron);
+  const [date, setDate] = useState(initial.date || today());
+  const [until, setUntil] = useState(initial.until);
+  const [catchUp, setCatchUp] = useState(initialCatchUp);
   return (
     <div className="form-row">
       <select aria-label="How often" value={often} onChange={(e) => setOften(e.target.value as Often)}>
@@ -87,10 +135,22 @@ function When({ onSave, onCancel, saveLabel }: { onSave: (t: Timing) => void; on
           <input aria-label="Last day (optional)" type="date" min={today()} value={until} onChange={(e) => setUntil(e.target.value)} />
         </label>
       )}
+      <span className="catch-up-field">
+        <label className="muted">
+          <input type="checkbox" checked={catchUp} onChange={(e) => setCatchUp(e.target.checked)} />
+          Catch up if missed
+        </label>
+        <Info label="About catching up">
+          <p>
+            If your computer is asleep or off when this is due, Ombro runs it once when you're back. If it missed several,
+            it runs only the latest and tells the job what it missed.
+          </p>
+        </Info>
+      </span>
       <button
         className="primary small"
         disabled={often === "once" && !date}
-        onClick={() => onSave(timingFor(often, time, day, cron, date, until))}
+        onClick={() => onSave({ ...timingFor(often, time, day, cron, date, until), catch_up: catchUp })}
       >
         {saveLabel}
       </button>
@@ -152,6 +212,7 @@ export function Scheduled() {
                   ) : (
                     <span title={s.next ? `Next: ${s.next.replace("T", " ")}` : ""}>
                       {s.when}
+                      {s.catch_up && !s.ended && " · Catches up"}
                       {s.ended && " · Ended"}
                     </span>
                   ),
@@ -181,9 +242,13 @@ export function Scheduled() {
               />
               {editing === s.name && (
                 <div className="row-open">
-                  <p className="muted">Now: {s.when} ({s.cron}{s.until ? `, until ${s.until}` : ""})</p>
+                  <p className="muted">
+                    Now: {s.when} ({s.cron}{s.until ? `, until ${s.until}` : ""}){s.catch_up ? ", catches up if missed" : ""}
+                  </p>
                   <When
                     saveLabel="Save"
+                    catchUp={s.catch_up}
+                    initial={whenFields(s.cron, s.until)}
                     onCancel={() => setEditing(null)}
                     onSave={async (timing) => {
                       await change((api) => api.put(`/schedules/${s.name}`, timing));

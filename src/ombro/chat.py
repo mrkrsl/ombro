@@ -2762,7 +2762,7 @@ class Chat:
                 "it again unless they ask."
             }
         try:
-            schedules.add_schedule(self.home, name, spec, cron.text, True, until=until)
+            schedules.add_schedule(self.home, name, spec, cron.text, True, until=until, catch_up=True)
         except SetupError as e:
             return {"error": str(e)}
         ends = f", until {until.isoformat()}" if until else ""
