@@ -222,6 +222,7 @@ class ScheduleRow(TypedDict):
     when: str  # in words where simple: "Runs weekdays at 6am", "Runs once, at 2pm on Sat 5 Dec"
     until: str | None  # the last day it runs (2026-12-12), local time; None runs on
     ended: bool  # has an end date and no slot left before it
+    catch_up: bool  # if the machine was asleep or off when due, the latest missed run starts once it is back
     spec_title: str
     next: str | None
     last_job: LastJob | None

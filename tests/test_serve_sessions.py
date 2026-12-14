@@ -446,6 +446,7 @@ def test_schedules_over_http(serve, home):
         "/schedules", {"name": "news-briefing", "spec": "invented-news", "cron": "0 6 * * 1-5"}, status=201
     )
     assert rows[0]["when"] == "Runs weekdays at 6am" and rows[0]["enabled"] is True
+    assert rows[0]["catch_up"] is True  # new schedules from the app catch up
     assert (
         serve.http.post(
             "/schedules", json={"name": "news-briefing", "spec": "invented-news", "cron": "0 6 * * 1-5"}
@@ -460,6 +461,8 @@ def test_schedules_over_http(serve, home):
         serve.http.put("/schedules/news-briefing", json={"cron": "0 18 * * 4"}).json()[0]["when"]
         == "Runs Thursdays at 6pm"
     )
+    [row] = serve.http.put("/schedules/news-briefing", json={"catch_up": False}).json()
+    assert row["catch_up"] is False and row["when"] == "Runs Thursdays at 6pm"
     assert serve.http.post("/schedules/news-briefing/disable").json() == {"name": "news-briefing", "enabled": False}
     gone = serve.http.delete("/schedules/news-briefing").json()
     assert gone["schedules"] == [] and "/removed/schedules/" in gone["moved_to"]

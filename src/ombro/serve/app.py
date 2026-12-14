@@ -575,14 +575,20 @@ def _action_routes(s: Serve) -> list[Route]:
 
     def add_schedule(r: Request, data: dict[str, Any]) -> Any:
         """A new schedule: a saved spec, when (cron, and optionally `until`, the last day it runs), and
-        a name. On unless asked otherwise."""
+        a name. On unless asked otherwise; catches up unless asked otherwise."""
         from ombro import schedules
         from ombro.settings import SetupError
 
         name, spec, cron_text = _need(data, "name"), _need(data, "spec"), _need(data, "cron")
         try:
             schedules.add_schedule(
-                home, name, spec, cron_text, bool(data.get("enabled", True)), until=data.get("until")
+                home,
+                name,
+                spec,
+                cron_text,
+                bool(data.get("enabled", True)),
+                until=data.get("until"),
+                catch_up=bool(data.get("catch_up", True)),
             )
         except SetupError as e:
             raise HttpError(400, str(e)) from None
@@ -609,8 +615,10 @@ def _action_routes(s: Serve) -> list[Route]:
         try:
             if "until" in data:
                 schedules.set_timing(sch.path, _need(data, "cron"), data.get("until"))
-            else:
+            elif "cron" in data or "catch_up" not in data:
                 schedules.set_timing(sch.path, _need(data, "cron"))
+            if "catch_up" in data:
+                schedules.set_catch_up(sch.path, bool(_need(data, "catch_up", bool)))
         except (cronmod.CronError, SetupError) as e:
             raise HttpError(400, str(e)) from None
         return views.schedule_list(home)

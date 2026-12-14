@@ -1773,6 +1773,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="for add: the last day it runs, e.g. 2026-12-12. For a one-off, a cron for one date and that date",
     )
     s.add_argument("--disabled", action="store_true", help="for add: save it switched off")
+    s.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="for add: if the machine was asleep or off when it was due, run it once when it is back",
+    )
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_schedule)
 

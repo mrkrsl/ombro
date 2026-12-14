@@ -2058,6 +2058,18 @@ body.resizing * {
   gap: 8px;
 }
 
+.catch-up-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.catch-up-field label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .row-actions {
   display: flex;
   align-items: center;

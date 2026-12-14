@@ -45,9 +45,18 @@ def save_spec(home, name="teapots", body=SPEC, meta=None):
 
 
 def add_schedule(
-    home, name="morning", cron="30 7 * * *", spec="teapots", *, enabled=True, limits=None, grace=None, mtime=LONG_AGO
+    home,
+    name="morning",
+    cron="30 7 * * *",
+    spec="teapots",
+    *,
+    enabled=True,
+    limits=None,
+    grace=None,
+    mtime=LONG_AGO,
+    catch_up=False,
 ):
-    path = schedules.write_schedule(home, name, cron, spec, enabled, limits, grace)
+    path = schedules.write_schedule(home, name, cron, spec, enabled, limits, grace, None, catch_up)
     os.utime(path, (mtime, mtime))
     return path
 
@@ -193,6 +202,79 @@ def test_a_long_sleep_is_one_entry_per_schedule(home):
     # The Lead of the crew's next job sees it among the recent entries.
     _, recent = memory.lead_context(home, ["default"], schedules.base_limits(home))
     assert "3 slots:" in recent
+
+
+def test_catch_up_runs_the_latest_missed_slot_a_minute_after_waking(home):
+    add_schedule(home, catch_up=True)
+    tick(home, ts(2026, 11, 9, 23, 0))
+    woke = tick(home, ts(2026, 11, 12, 9, 14))  # asleep through three slots
+    assert not woke.started and woke.waiting == ["morning@2026-11-12T07:30"]
+    [line] = index_lines(home)
+    assert "schedule:morning@2026-11-10T07:30..2026-11-11T07:30 · missed · 2 slots:" in line
+    assert "catches up instead" in line
+    r = tick(home, ts(2026, 11, 12, 9, 15))
+    [job] = r.started
+    meta, _ = jobs.read_job(job)
+    assert meta["due"] == "2026-11-12T07:30" and "catching up" in meta["source"]
+    spec = (job / "spec.md").read_text()
+    assert "Note from the scheduler: this run is catching up. It was due at 07:30 on Thu 12 Nov" in spec
+    assert not tick(home, ts(2026, 11, 12, 9, 16)).started  # once
+    assert len(index_lines(home)) == 1
+
+
+def test_a_catch_up_tells_the_job_when_the_previous_run_was(home):
+    add_schedule(home, catch_up=True)
+    tick(home, ts(2026, 11, 10, 7, 29))
+    [first] = tick(home, ts(2026, 11, 10, 7, 31)).started
+    finish_job(first)
+    tick(home, ts(2026, 11, 10, 8, 0))
+    tick(home, ts(2026, 11, 12, 9, 14))
+    [job] = tick(home, ts(2026, 11, 12, 9, 15)).started
+    spec = (job / "spec.md").read_text()
+    assert "The previous run was due at 07:30 on Tue 10 Nov" in spec
+    assert "cover the whole time since 07:30 on Tue 10 Nov" in spec
+
+
+def test_a_single_missed_slot_catches_up_without_noting_a_miss(home):
+    add_schedule(home, catch_up=True)
+    tick(home, ts(2026, 11, 12, 7, 0))
+    assert not tick(home, ts(2026, 11, 12, 9, 0)).started
+    assert len(tick(home, ts(2026, 11, 12, 9, 1)).started) == 1
+    assert not memory.index_path(home, "default").exists() or not index_lines(home)
+
+
+def test_no_catch_up_when_the_next_slot_is_within_the_hour(home):
+    add_schedule(home, cron="30 * * * *", catch_up=True)  # hourly
+    tick(home, ts(2026, 11, 12, 6, 0))
+    r = tick(home, ts(2026, 11, 12, 9, 0))
+    assert not r.started and not r.waiting
+    [line] = index_lines(home)
+    assert "missed" in line and "catches up" not in line
+
+
+def test_a_catch_up_waits_for_a_running_job_past_grace(home):
+    add_schedule(home, catch_up=True)
+    tick(home, ts(2026, 11, 11, 7, 29))
+    [running] = tick(home, ts(2026, 11, 11, 7, 31)).started  # left running
+    tick(home, ts(2026, 11, 11, 8, 0))
+    tick(home, ts(2026, 11, 12, 9, 0))  # woke
+    r = tick(home, ts(2026, 11, 12, 9, 1))
+    assert not r.started and "was still running" in r.lines[0]
+    assert not tick(home, ts(2026, 11, 12, 10, 0)).started  # still waiting, long past grace
+    finish_job(running)
+    assert len(tick(home, ts(2026, 11, 12, 10, 1)).started) == 1
+
+
+def test_catch_up_is_off_unless_set_and_can_be_switched(home):
+    path = add_schedule(home)
+    assert schedules.load_schedule(home, path).catch_up is False
+    schedules.set_catch_up(path, True)
+    assert mdfile.read(path)[0]["catch_up"] is True and schedules.load_schedule(home, path).catch_up
+    schedules.set_catch_up(path, False)
+    assert "catch_up" not in mdfile.read(path)[0]
+    meta, body = mdfile.read(path)
+    mdfile.write(path, {**meta, "catch_up": "often"}, body)
+    assert "catch_up must be true or false" in schedules.load_schedule(home, path).error
 
 
 def test_without_a_heartbeat_only_the_grace_period_is_considered(home):

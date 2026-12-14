@@ -3578,6 +3578,9 @@
     },
     "ScheduleRow": {
       "properties": {
+        "catch_up": {
+          "type": "boolean"
+        },
         "crews": {
           "items": {
             "type": "string"
@@ -3658,6 +3661,7 @@
         "when",
         "until",
         "ended",
+        "catch_up",
         "spec_title",
         "next",
         "last_job",

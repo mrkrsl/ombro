@@ -18,6 +18,12 @@ Rules:
 - A slot that cannot start yet (the schedule's previous job is still going,
   or the caps on scheduled jobs are reached) waits while it is within grace,
   then is skipped and noted with the reason.
+- A schedule with `catch_up` runs once when the machine is back: if no slot is
+  within grace, the latest missed slot starts late, a minute after the machine
+  wakes (so the network is back), and the earlier ones are noted as missed. Not
+  if the next slot is due within the hour. Such a slot can wait for the reasons
+  above until its next slot is due. The job's spec ends with a note saying it
+  is catching up and what was missed.
 - Slots that fell before the schedule file was last changed are ignored, so
   a new, edited or re-enabled schedule takes effect from its next slot.
 - A slot that is due but cannot start (a missing spec, invalid limits, no
@@ -52,10 +58,12 @@ from ombro.settings import (
     resolve_allowance,
 )
 
-FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace", "until")
+FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace", "until", "catch_up")
 LOOKBACK_SECONDS = 7 * 24 * 3600
 LOG_MAX_BYTES = 1_000_000
 MIN_GRACE, MAX_GRACE = 60.0, 24 * 3600.0
+CATCH_UP_SOON = 3600.0  # no catch-up when the next slot is due within this
+WAKE_SETTLE = 150.0  # a gap between ticks longer than this means the machine was asleep or off
 
 SCHEDULE_BODY = """\
 A scheduled task. `ombro tick`, called once a minute by the system
@@ -71,7 +79,10 @@ this file freely; the next tick reads it, and nothing needs reinstalling.
   starts and recorded in its job.md. A scheduled job must have a token cap.
 - grace: optional, how late a tick may still start a slot (default
   schedule_grace in limits.md). Later than that, the slot is skipped and
-  noted in index.md.
+  noted in index.md, unless catch_up is true.
+- catch_up: optional, true or false (the default). If true and the machine was
+  asleep or off when it was due, the latest missed slot runs once when the
+  machine is back, unless the next slot is due within the hour.
 - until: optional, a date (2026-12-12) in local time. No slot after that day
   starts. For a one-off, give the cron for that date and the same day here,
   e.g. cron "0 14 5 12 *" and until 2026-12-05.
@@ -94,6 +105,7 @@ class Schedule:
     limits: dict[str, Any] = field(default_factory=dict)
     grace: float | None = None
     until: date | None = None  # the last day a slot may start, local time
+    catch_up: bool = False  # run the latest missed slot once the machine is back
     error: str | None = None
     mtime: float = 0.0
     crews: list[str] = field(default_factory=list)  # from its spec: where missed slots are noted
@@ -201,6 +213,11 @@ def load_schedule(home: Home, path: Path) -> Schedule:
         s.until = parse_until(meta.get("until"))
     except SetupError as e:
         problems.append(str(e))
+    catch_up = meta.get("catch_up", False)
+    if not isinstance(catch_up, bool):
+        problems.append("catch_up must be true or false")
+    else:
+        s.catch_up = catch_up
     if problems:
         s.error = "; ".join(problems)
     return s
@@ -483,6 +500,8 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
             continue
         grace = s.grace_for(base)
         start = now - grace if last is None else max(min(last, now) - grace, now - LOOKBACK_SECONDS)
+        if s.catch_up and any(k.startswith(f"{s.name}@") for k in state.pending):
+            start = now - LOOKBACK_SECONDS  # a catch-up left waiting may be older than grace
         # Slots after the last tick, plus any the last tick left waiting; the rest it already decided.
         slots = [
             (name, fire)
@@ -509,6 +528,12 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
         if last is None:
             # No record of earlier ticks: start the newest slot, say nothing about the rest.
             stale, fresh = [], fresh[-1:]
+        catch_up: tuple[str, float] | None = None
+        if s.catch_up and stale and not fresh:
+            here = cronmod.to_local(now, tz)
+            later = cronmod.next_slots(s.cron, here, 1, until=s.until)
+            if not later or (later[0] - here).total_seconds() >= CATCH_UP_SOON:
+                catch_up, stale = stale[-1], stale[:-1]
         skipped: list[tuple[str, str]] = []  # (slot, reason) noted as skipped
         missed: list[str] = []
         for slot, fire in stale:
@@ -517,11 +542,13 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
                 skipped.append((slot, f"not started within the grace period: {why}"))
             else:
                 missed.append(slot)
-        if fresh:
-            slot, fire = fresh[-1]
+        if fresh or catch_up:
+            slot, fire = fresh[-1] if fresh else catch_up
             key = f"{s.name}@{slot}"
             previous = next((rd for rd, m in reversed(own) if m.get("status") == "running"), None)
-            if previous is not None:
+            if catch_up and last is not None and now - last > WAKE_SETTLE:
+                reason = "the machine has just woken, so it waits a minute for the network"
+            elif previous is not None:
                 reason = f"the previous job {previous.name} was still running"
             elif running_now >= base.schedule_max_running:
                 reason = f"{running_now} scheduled jobs were already running (schedule_max_running)"
@@ -530,15 +557,18 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
             else:
                 reason = None
             if reason:
-                for sl, _ in fresh:
+                for sl, _ in fresh or [catch_up]:
                     pending[f"{s.name}@{sl}"] = reason
                 res.waiting.append(key)
                 res.lines.append(f"{s.name} due {_fmt_slot(slot)} is waiting: {reason}")
             else:
                 note = ""
-                if cronmod.slot_name(cronmod.to_local(fire, tz)) != slot:
+                if catch_up:
+                    note = f" (catching up: started late, at {datetime.fromtimestamp(now).strftime('%d %b %H:%M')})"
+                elif cronmod.slot_name(cronmod.to_local(fire, tz)) != slot:
                     note = " (the clocks went forward, so it started at the first minute after the change)"
-                _start(home, s, slot, base, starter, dry_run, res, note)
+                extra = _catch_up_note(s, slot, str(own[-1][1].get("due") or "") if own else "") if catch_up else ""
+                _start(home, s, slot, base, starter, dry_run, res, note, extra)
                 started += 1
                 running_now += 1
                 skipped += [(sl, f"a later slot, {_fmt_slot(slot)}, was started instead") for sl, _ in fresh[:-1]]
@@ -551,6 +581,9 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
                 )
             else:
                 why = "no tick ran within the grace period; the machine was off or asleep"
+            if catch_up:  # shorter, so it fits an index entry
+                due = datetime.fromisoformat(catch_up[0]).strftime("%d %b %H:%M")
+                why = f"the machine was off or asleep; the run due {due} catches up instead"
             _note(home, s, missed, "missed", why, base, dry_run, res)
         by_reason: dict[str, list[str]] = {}
         for slot, why in skipped:
@@ -589,8 +622,41 @@ def _note(
         res.lines.append(f"{s.name}: {what} {status}: {why}; noted in index.md")
 
 
+def _catch_up_note(s: Schedule, slot: str, previous: str) -> str:
+    """Added to a catch-up job's spec, so the job knows it is late and what it missed. `previous`
+    is when the schedule's last job was due, if it has one."""
+    due = datetime.fromisoformat(slot).strftime("%H:%M on %a %d %b")
+    missed = ""
+    try:
+        before = datetime.fromisoformat(previous) if previous else None
+    except ValueError:
+        before = None
+    if before is not None and s.cron is not None:
+        since = before.strftime("%H:%M on %a %d %b")
+        after = cronmod.next_slots(s.cron, before, 1)
+        if after and cronmod.slot_name(after[0]) == slot:
+            missed = f" The run before it was due at {since}."
+        else:
+            missed = (
+                f" The previous run was due at {since}; the runs due between then and this one were missed "
+                f"and will not run. If this task covers a period, cover the whole time since {since}."
+            )
+    return (
+        f"\n\n---\n\nNote from the scheduler: this run is catching up. It was due at {due} and starts late "
+        f"because the computer was asleep or off.{missed}\n"
+    )
+
+
 def _start(
-    home: Home, s: Schedule, slot: str, base: Limits, starter: Starter, dry_run: bool, res: TickResult, note: str
+    home: Home,
+    s: Schedule,
+    slot: str,
+    base: Limits,
+    starter: Starter,
+    dry_run: bool,
+    res: TickResult,
+    note: str,
+    extra: str = "",
 ) -> None:
     label = f"{s.name} due {_fmt_slot(slot)}"
     try:
@@ -615,7 +681,7 @@ def _start(
         home,
         jobs.spec_crews(home, p.spec_meta),
         p.spec_meta,
-        p.spec_body,
+        p.spec_body.rstrip() + extra if extra else p.spec_body,
         p.limits,
         source=_source(s, slot, note),
         tools=p.tools.to_dict(),
@@ -646,10 +712,13 @@ def write_schedule(
     limits: dict | None = None,
     grace: str | None = None,
     until: date | None = None,
+    catch_up: bool = False,
 ) -> Path:
     meta: dict[str, Any] = {"name": name, "cron": cron_text, "spec": f"specs/{spec_name}.md", "enabled": enabled}
     if until is not None:
         meta["until"] = until.isoformat()
+    if catch_up:
+        meta["catch_up"] = True
     if limits:
         meta["limits"] = limits
     if grace:
@@ -668,6 +737,7 @@ def add_schedule(
     limits: dict | None = None,
     grace: str | None = None,
     until: Any = None,
+    catch_up: bool = False,
 ) -> Path:
     """A new schedule, checked, for the Scheduled page, `ombro schedule add` and the chat's offer:
     a new name, a saved spec, a cron expression and, optionally, the last day it runs. Raises
@@ -686,7 +756,7 @@ def add_schedule(
     except cronmod.CronError as e:
         raise SetupError(f"cron: {e}") from None
     end = check_until(cron, until)
-    return write_schedule(home, name, cron.text, spec, enabled, limits, grace, end)
+    return write_schedule(home, name, cron.text, spec, enabled, limits, grace, end, catch_up)
 
 
 def check_until(cron: cronmod.Cron, until: Any, now: datetime | None = None) -> date | None:
@@ -728,6 +798,15 @@ def remove_schedule(home: Home, s: Schedule) -> Path:
         target = folder / f"{s.path.stem}-{time.strftime('%Y%m%d-%H%M%S')}.md"
     shutil.move(str(s.path), str(target))
     return target
+
+
+def set_catch_up(path: Path, catch_up: bool) -> None:
+    """Turn catching up on or off, in place, keeping the rest of the file."""
+    meta, body = mdfile.read(path)
+    meta.pop("catch_up", None)
+    if catch_up:
+        meta["catch_up"] = True
+    mdfile.write(path, meta, body)
 
 
 def set_enabled(path: Path, enabled: bool) -> None:

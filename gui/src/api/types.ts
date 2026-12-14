@@ -741,6 +741,7 @@ export interface RoleDetail {
  * via the `definition` "ScheduleRow".
  */
 export interface ScheduleRow {
+  catch_up: boolean;
   crews: string[];
   cron: string;
   enabled: boolean;

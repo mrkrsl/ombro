@@ -360,6 +360,7 @@ def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
                 "when": s.when,
                 "until": s.until.isoformat() if s.until else None,
                 "ended": s.ended(now),
+                "catch_up": s.catch_up,
                 "spec_title": spec_title,
                 "next": nxt,
                 "last_job": last,
