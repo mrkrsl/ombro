@@ -141,6 +141,9 @@
             },
             {
               "$ref": "#/$defs/CircleChangedMessage"
+            },
+            {
+              "$ref": "#/$defs/NoticeMessage"
             }
           ]
         },
@@ -3171,6 +3174,40 @@
       "title": "Note",
       "type": "object"
     },
+    "NoticeMessage": {
+      "description": "Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if\n`chat`. Sent once.",
+      "properties": {
+        "banner": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "boolean"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "const": "notice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "ref",
+        "title",
+        "body",
+        "banner",
+        "chat"
+      ],
+      "title": "NoticeMessage",
+      "type": "object"
+    },
     "OpenPage": {
       "description": "Ombro suggests a page of the app, such as Scheduled with a brief picked. A terminal shows the text.",
       "properties": {
@@ -4046,6 +4083,9 @@
         },
         {
           "$ref": "#/$defs/CircleChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/NoticeMessage"
         }
       ],
       "title": "ServerMessage"

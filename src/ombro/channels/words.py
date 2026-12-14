@@ -183,6 +183,7 @@ HELP = (
     "/chats: your recent chats, to carry on in one here\n"
     "/jobs: recent jobs\n"
     "/approvals: what waits for your yes, to approve or decline\n"
+    "/inbox: everything that wants your attention\n"
     "/scheduled: your scheduled jobs\n"
     "/stop: stop my reply (or /stop &lt;job&gt; to stop a job)\n"
     "/new: start a fresh chat\n"
@@ -190,3 +191,35 @@ HELP = (
     "/unpair: stop this chat talking to Ombro\n\n"
     "<i>Telegram messages aren't end-to-end encrypted. Send /notify to keep the details in the app.</i>"
 )
+
+
+INBOX_KINDS = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
+INBOX_SHOWN = 10
+
+
+def notice(m: dict[str, Any], *, full: bool) -> str:
+    """An Inbox item that can't wait."""
+    if not full:
+        return "Something in your Inbox needs you. Open Ombro to see it."
+    body = str(m.get("body") or "").strip()
+    return f"🔔 <b>{esc(m.get('title'))}</b>" + (f"\n{esc(body)}" if body else "")
+
+
+def inbox_list(rows: list[dict[str, Any]], *, full: bool) -> str:
+    """/inbox: what's in it, by kind; the items themselves unless details stay in the app."""
+    if not rows:
+        return "Nothing in your Inbox."
+    counts: dict[str, int] = {}
+    for r in rows:
+        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+    head = ", ".join(f"{INBOX_KINDS.get(k, k)}: {n}" for k, n in counts.items())
+    if not full:
+        return f"Your Inbox. {head}. The details are in the app."
+    lines = [f"<b>Your Inbox</b> ({head})"]
+    for r in rows[:INBOX_SHOWN]:
+        lines.append(f"• {INBOX_KINDS.get(r['kind'], r['kind'])}: {esc(r['title'])}")
+    if len(rows) > INBOX_SHOWN:
+        lines.append(f"…and {len(rows) - INBOX_SHOWN} more in the app.")
+    if counts.get("needs-you"):
+        lines.append("Send /approvals to decide what waits for you.")
+    return "\n".join(lines)

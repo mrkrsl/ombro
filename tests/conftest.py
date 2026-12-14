@@ -61,6 +61,21 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_system_banners(monkeypatch):
+    """No test may post a real notification: what a tick would show is kept in `banners_shown`."""
+    from ombro import reach
+
+    shown: list[tuple[str, str]] = []
+    monkeypatch.setattr(reach, "system_banner", lambda title, body: shown.append((title, body)) or True)
+    return shown
+
+
+@pytest.fixture
+def banners_shown(no_system_banners):
+    return no_system_banners
+
+
+@pytest.fixture(autouse=True)
 def no_system_scheduler(monkeypatch, tmp_path):
     """No test may touch the real launchctl, crontab or systemd. Commands that would are
     refused, and the installers the CLI uses write into a temporary folder."""

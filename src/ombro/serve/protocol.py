@@ -12,6 +12,7 @@ Server to client, each with a `type`:
 - job: progress from any job's journal, and its end
 - job_live: what a running job's step is doing right now (its now.json), or null
 - counts: what the sidebar and tray show
+- notice: an Inbox item that can't wait, for a banner and the chat app (ombro.reach)
 
 Client to server: subscribe.
 """
@@ -150,6 +151,18 @@ class CircleChangedMessage(TypedDict):
     new: int  # updates arrived since you last looked
 
 
+class NoticeMessage(TypedDict):
+    """Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+    `chat`. Sent once."""
+
+    type: Literal["notice"]
+    ref: str  # the Inbox item (i:<item>), or "fold" for "N more things in your Inbox"
+    title: str
+    body: str
+    banner: bool
+    chat: bool
+
+
 ServerMessage = (
     EventMessage
     | QuestionMessage
@@ -162,6 +175,7 @@ ServerMessage = (
     | JobLiveMessage
     | CountsMessage
     | CircleChangedMessage
+    | NoticeMessage
 )
 
 

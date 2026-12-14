@@ -8,7 +8,7 @@ mod connection;
 #[cfg(target_os = "macos")]
 mod menu;
 mod front;
-mod notify;
+pub mod notify;
 mod opening;
 mod saved;
 mod signin;

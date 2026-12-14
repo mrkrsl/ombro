@@ -201,6 +201,32 @@ def test_a_job_ending_is_sent_with_its_report(served):
     assert bridge.running
 
 
+def test_inbox_notices_and_the_inbox_command(served):
+    from ombro import inbox
+
+    _pair(served)
+    hub = served.app.state.serve.hub
+    hub.publish(
+        {
+            "type": "notice",
+            "ref": "i:x",
+            "title": "Leave now",
+            "body": "Trains are delayed.",
+            "banner": True,
+            "chat": True,
+        }
+    )
+    served.chat.wait_for(lambda m: m.get("html") == "🔔 <b>Leave now</b>\nTrains are delayed.")
+    Store(served.home).change(tell={"alerts": False})
+    n = len(served.chat.sent)
+    hub.publish({"type": "notice", "ref": "i:y", "title": "Quietly", "body": "", "banner": True, "chat": True})
+    time.sleep(0.5)
+    assert len(served.chat.sent) == n
+    inbox.raise_item(served.home, title="Dentist at 10:00", key="d", urgency="today")
+    served.chat.say(MARK, "/inbox")
+    served.chat.wait_for(lambda m: "Heads-up: Dentist at 10:00" in m.get("html", ""))
+
+
 def test_a_file_sent_is_attached_to_the_next_message(served):
     _pair(served)
     served.chat.files["f1"] = b"Invented notes about teapots.\n"

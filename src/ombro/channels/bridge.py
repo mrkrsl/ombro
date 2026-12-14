@@ -51,6 +51,7 @@ OURS = (
     "/chats",
     "/jobs",
     "/approvals",
+    "/inbox",
     "/scheduled",
     "/stop",
     "/new",
@@ -428,6 +429,8 @@ class Bridge:
             self.on_job(m)
         elif kind == "counts":
             self.on_counts(m)
+        elif kind == "notice":
+            self.on_notice(m)
 
     def ask(self, m: dict[str, Any]) -> None:
         f = m.get("field") or {}
@@ -487,6 +490,13 @@ class Bridge:
                 self.say(f"{words.esc(path.name)} is too large to send here. Open it in Ombro.")
                 continue
             self.adapter.send_file(self.store.read().chat, path)
+
+    def on_notice(self, m: dict[str, Any]) -> None:
+        """Something in the Inbox can't wait (ombro.reach): said here, if alerts are wanted here."""
+        state = self.store.read()
+        if not m.get("chat") or not state.paired or not state.tells("alerts"):
+            return
+        self.say(words.notice(m, full=state.content == "full"))
 
     def on_counts(self, m: dict[str, Any]) -> None:
         """The counts changed: an approval may have arrived, or been decided in the app."""
@@ -573,6 +583,11 @@ class Bridge:
 
     def cmd_approvals(self, rest: str) -> None:
         self.approvals.list()
+
+    def cmd_inbox(self, rest: str) -> None:
+        from ombro import inbox
+
+        self.say(words.inbox_list(inbox.feed(self.home), full=self.store.read().content == "full"))
 
     def cmd_scheduled(self, rest: str) -> None:
         rows = [r for r in views.schedule_list(self.home) if not r.get("ended")]

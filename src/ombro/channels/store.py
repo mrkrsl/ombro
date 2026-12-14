@@ -23,7 +23,7 @@ from ombro.pairing import new_code, normal_code
 CODE_SECONDS = 3600
 MAX_WRONG = 10
 CONTENT = ("full", "notify")
-TELL = ("approvals", "jobs", "scheduled", "needs_you")
+TELL = ("approvals", "jobs", "scheduled", "needs_you", "alerts")
 APPROVE = ("on", "off", "some")  # approvals from the chat: all, none, or all but the kinds kept in the app
 KINDS = ("external", "internal", "skills", "files", "forms")
 

@@ -37,7 +37,8 @@ export type ServerMessage =
   | JobMessage
   | JobLiveMessage
   | CountsMessage
-  | CircleChangedMessage;
+  | CircleChangedMessage
+  | NoticeMessage;
 
 export interface OmbroApi {
   api: Api;
@@ -107,7 +108,8 @@ export interface Api {
     | JobMessage
     | JobLiveMessage
     | CountsMessage
-    | CircleChangedMessage;
+    | CircleChangedMessage
+    | NoticeMessage;
   session: SessionView;
   since_last: SinceLast;
   spec: SpecRow;
@@ -1282,6 +1284,21 @@ export interface CountsMessage {
 export interface CircleChangedMessage {
   new: number;
   type: "circle_changed";
+}
+/**
+ * Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+ * `chat`. Sent once.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "NoticeMessage".
+ */
+export interface NoticeMessage {
+  banner: boolean;
+  body: string;
+  chat: boolean;
+  ref: string;
+  title: string;
+  type: "notice";
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema

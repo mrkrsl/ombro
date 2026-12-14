@@ -164,6 +164,21 @@ def find_schedule(home: Home, name: str):
         raise LookupError(str(e)) from None
 
 
+REACH_SECONDS = 10.0  # how often serve sends the Inbox's notices that are due
+
+
+class ServeOut:
+    """Notices from serve: one `notice` on the hub. The app shows it as a banner (if banner), and
+    the chat-app bridge sends it on (if chat and the person wants alerts there)."""
+
+    def __init__(self, hub: Hub):
+        self.hub = hub
+
+    def send(self, title: str, body: str, ref: str, *, banner: bool, chat: bool) -> set[str]:
+        self.hub.publish({"type": "notice", "ref": ref, "title": title, "body": body, "banner": banner, "chat": chat})
+        return {w for w, on in (("banner", banner), ("chat", chat)) if on}
+
+
 class Serve:
     """What serve keeps while it runs: the home, the live sessions, the open sockets and the job watcher."""
 
@@ -200,6 +215,7 @@ class Serve:
         self.channel_probe: Callable[[str], str] = channel_probe or default_probe  # token -> the bot's name
         self.bridge: Any = None  # the chat app bridge, while one runs (channels/bridge.py)
         self.devices_mode = False  # a server (paired devices), not the app's own serve
+        self.reached = 0.0  # when serve last sent the Inbox's notices (ombro.reach)
 
     # -- jobs -------------------------------------------------------------------
 
@@ -249,6 +265,20 @@ class Serve:
             self.send_counts()
         self.send_job_now()
         self.look_in_circle()
+        self.reach_out()
+
+    def reach_out(self) -> None:
+        """Every so often: say serve is running (so ticks leave notices to it), and send the Inbox's
+        alerts that are due as `notice` messages, for the app's banners and the chat app."""
+        import time
+
+        from ombro import reach
+
+        if time.monotonic() - self.reached < REACH_SECONDS:
+            return
+        self.reached = time.monotonic()
+        reach.mark_alive(self.home)
+        reach.run(self.home, ServeOut(self.hub))
 
     def send_job_now(self) -> None:
         """What each running job is doing right now (its now.json), to every window when it changes,
@@ -358,7 +388,10 @@ class Serve:
         self._bridge_start = asyncio.create_task(asyncio.to_thread(start_bridge, self))
 
     async def shutdown(self) -> None:
+        from ombro import reach
         from ombro.serve.channel_routes import stop_bridge
+
+        reach.mark_gone(self.home)
 
         await asyncio.to_thread(stop_bridge, self)
         if self._ticker:

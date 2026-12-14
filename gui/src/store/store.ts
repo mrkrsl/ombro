@@ -781,6 +781,11 @@ export const useStore = create<State & Actions>((set, get) => {
         }
         return;
       }
+      if (m.type === "notice") {
+        // Something in the Inbox can't wait (sent once, by the server): a banner, as the person allows.
+        if (m.banner && get().prefs?.notifications !== false) void notify(m.title, m.body);
+        return;
+      }
       if (m.type === "job_live") {
         set((s) => {
           const jobNow = { ...s.jobNow };

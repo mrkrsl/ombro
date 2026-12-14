@@ -463,6 +463,7 @@ def tick(
         else:
             _tick(home, now, tz, starter or jobs.start_detached, False, res)
             _tidy_inbox(home, now, res)
+            _reach(home, now, res)
     try:
         write_log(home, res.lines, now)
     except OSError:
@@ -480,6 +481,20 @@ def _tidy_inbox(home: Home, now: float, res: TickResult) -> None:
         return
     if gone:
         res.lines.append(f"inbox: tidied {gone} closed item{'s' if gone != 1 else ''}")
+
+
+def _reach(home: Home, now: float, res: TickResult) -> None:
+    """With nothing else running (the app quit), the tick sends the banners: alerts that can't
+    wait, jobs that finished, approvals requested. A running serve sends its own (ombro.reach)."""
+    from ombro import reach
+
+    when = datetime.fromtimestamp(now, timezone.utc)
+    if reach.serve_alive(home, when):
+        return
+    try:
+        res.lines.extend(reach.run(home, reach.TickOut(), now=when, everything=True))
+    except OSError:
+        pass
 
 
 def _model_problem(home: Home) -> str | None:
