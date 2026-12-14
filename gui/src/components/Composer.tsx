@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, FileText, FolderOpen, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
-import type { CommandView } from "../api/types";
+import type { CommandView, Live } from "../api/types";
 import type { Attachment } from "../api/serve";
 import { listAnswers, quickAnswers, type Conversation } from "../store/conversation";
 import { useStore } from "../store/store";
@@ -101,6 +101,37 @@ function useHeld(on: boolean, ms: number): boolean {
   return on && held;
 }
 
+function capitalise(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+/** What Ombro is doing, in words: a few from its thinking, the tool it's using, or plain "Thinking". */
+export function LiveWords({ line }: { line: string }) {
+  const words = line.trim() || "Thinking";
+  // The dots are drawn (" …"), unless the words already trail off.
+  return <span className={words.endsWith("…") ? "thinking-words" : "thinking-word thinking-words"}>{words}</span>;
+}
+
+/** How long Ombro has been on this turn, and the tokens it has written so far: a timer that keeps
+ * going between updates. "~" while the count is still an estimate. */
+export function LiveFacts({ now }: { now: Live }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000 - now.started));
+  const time = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+  const t = now.tokens ?? 0;
+  const tokens = t > 0 ? ` · ${now.estimated ? "~" : ""}${t < 1000 ? t : `${(t / 1000).toFixed(1)}k`} tokens` : "";
+  return (
+    <span className="live-facts">
+      {time}
+      {tokens}
+    </span>
+  );
+}
+
 export function Composer({ conversation }: { conversation: Conversation | null }) {
   const { send, answer, interrupt, setMode, commands, doneEditing, say } = useStore();
   const { attached, attaching, attachFiles, unattach } = useStore();
@@ -109,6 +140,13 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   const jobOn = useStore((s) => {
     const chat = s.current === conversation?.id ? s.chats.find((c) => c.name === s.chatOn) : undefined;
     return !!chat?.jobs.some((id) => s.running.includes(id));
+  });
+  // What that job's step is doing right now, in words, with the crew member whose step it is.
+  const jobLine = useStore((s) => {
+    const chat = s.current === conversation?.id ? s.chats.find((c) => c.name === s.chatOn) : undefined;
+    const id = chat?.jobs.filter((j) => s.running.includes(j) && s.jobNow[j]).at(-1);
+    const now = id ? s.jobNow[id] : undefined;
+    return now?.line ? `${capitalise(now.role)}: ${now.line}` : "";
   });
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement | null>(null);
@@ -449,13 +487,14 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     <div className="thinking" aria-live="polite">
       {thinking ? (
         <span className="working-pill">
-          <ThinkingAvatar title={title} /> <span className="thinking-word">Thinking</span>
-          {canStop && <span className="esc">Esc stops this reply; jobs in the background carry on</span>}
+          <ThinkingAvatar title={title} /> <LiveWords line={conversation?.now?.line ?? ""} />
+          {conversation?.now && <LiveFacts now={conversation.now} />}
         </span>
       ) : (
         jobOn && !working && (
           <span className="working-pill">
             <ThinkingAvatar title={title} background /> Working in the background
+            {jobLine && <span className="live-facts thinking-words">{jobLine}</span>}
           </span>
         )
       )}

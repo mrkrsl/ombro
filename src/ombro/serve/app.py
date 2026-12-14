@@ -185,6 +185,7 @@ class Serve:
         self.sessions = Sessions(home, self.hub, client_factory=client_factory, titles=titles, watch_job=self.watch_job)
         self.sessions.on_change = self.counts_soon
         self.watcher = JobWatcher(home)
+        self.job_now: dict[str, dict] = {}  # each running job's now.json, as last sent
         self.owners: dict[str, str] = {}  # job id: the session that started it
         self.poll_seconds = poll_seconds
         self.circle_looked = 0.0  # when serve last looked in your circle's folders by itself
@@ -246,7 +247,29 @@ class Serve:
                 self.owners.pop(e.job_id, None)
         if changed or self.last_counts is None:
             self.send_counts()
+        self.send_job_now()
         self.look_in_circle()
+
+    def send_job_now(self) -> None:
+        """What each running job is doing right now (its now.json), to every window when it changes,
+        and null once the job stops."""
+        from ombro import jobs as jobs_mod
+        from ombro.livecall import job_now
+
+        for job_id in sorted(set(self.watcher.active) | set(self.job_now)):
+            now = None
+            if job_id in self.watcher.active:
+                try:
+                    now = job_now(jobs_mod.find_job(self.home, job_id))
+                except (LookupError, OSError):
+                    now = None
+            if now == self.job_now.get(job_id):
+                continue
+            if now is None:
+                self.job_now.pop(job_id, None)
+            else:
+                self.job_now[job_id] = now
+            self.hub.publish({"type": "job_live", "job_id": job_id, "live": now})
 
     def look_in_circle(self) -> None:
         """Every so often, what's new in your circle's folders: arrivals tell every window."""

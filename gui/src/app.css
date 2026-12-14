@@ -736,13 +736,6 @@ a:visited {
   pointer-events: auto;
 }
 
-.thinking .esc {
-  margin-left: 6px;
-  font-family: var(--font);
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .editing p {
   margin: 0 0 10px;
   font-size: 15px;
@@ -3493,4 +3486,23 @@ input[type="checkbox"]:not([role="switch"]) {
 /* "Thinking …", as the design has it: the dots drawn, so the word is the word. */
 .thinking-word::after {
   content: " …";
+}
+
+/* The thinking line's timer and token count: the app's facts, not Ombro's words, so Geist in grey
+   (a size down from the voice, as everywhere), with digits that don't jump. */
+.live-facts {
+  font-family: var(--font);
+  font-size: 15px;
+  color: var(--muted, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The thinking line's words change as Ombro works: kept to one line, cut short rather than wrapping. */
+.thinking-words {
+  display: inline-block;
+  max-width: 34em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }

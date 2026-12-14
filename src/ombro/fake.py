@@ -10,6 +10,8 @@ A script is a list of entries, consumed in order. Each entry is a dict:
     {"error": "message"}                  fail the call with a ModelError
     {"advance": 60}                       move the fake clock on (seconds)
     {"sleep": 1.5}                        really sleep (for process-level tests)
+    {"thinking": "text"}                  thinking a watcher sees stream in before the reply
+    {"stream_pause": 0.2}                 really pause this long between the words a watcher sees
 
 or a callable taking (messages, tools) and returning such a dict.
 When the script runs out, calls fail with a ModelError.
@@ -27,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro.client import ModelError, ModelReply, ToolCall, Usage, estimate_tokens
+from ombro.client import Live, ModelError, ModelReply, ToolCall, Usage, estimate_tokens
 
 
 class FakeClock:
@@ -95,7 +97,7 @@ class ScriptedClient:
     def remaining(self) -> int:
         return len(self._queue)
 
-    def complete(self, messages, *, tools=None, max_output_tokens, timeout) -> ModelReply:
+    def complete(self, messages, *, tools=None, max_output_tokens, timeout, on_delta=None) -> ModelReply:
         self.calls.append(
             {
                 "messages": copy.deepcopy(messages),
@@ -148,6 +150,8 @@ class ScriptedClient:
                     raw_arguments=raw,
                 )
             )
+        if on_delta is not None:
+            _stream(entry, content, calls, Live(on_delta))
         u = entry.get("usage") or {}
         out_default = (len(content or "") + sum(len(c.raw_arguments) for c in calls)) // 4 + 1
         usage = Usage(
@@ -158,6 +162,26 @@ class ScriptedClient:
         return ModelReply(
             content=content, tool_calls=calls, usage=usage, finish_reason=entry.get("finish_reason", "stop")
         )
+
+
+def _stream(entry: dict, content: str | None, calls: list[ToolCall], live: Live) -> None:
+    """What a watcher sees of a scripted reply: its thinking, then its text, then its tool calls,
+    word by word, with `stream_pause` seconds between words."""
+    pause = float(entry.get("stream_pause") or 0)
+
+    def words(kind: str, text: str, name: str = "") -> None:
+        for w in text.split(" "):
+            live.send(kind, w + " ", name)
+            if pause:
+                time.sleep(pause)
+
+    if entry.get("thinking"):
+        words("thinking", str(entry["thinking"]))
+    if content:
+        words("text", content)
+    for c in calls:
+        live.send("tool", name=c.name)
+        live.send("tool", c.raw_arguments, c.name)
 
 
 def _fits(entry, names: set, system: str = "", messages: list | None = None) -> bool:

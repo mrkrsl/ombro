@@ -73,8 +73,8 @@ export function chatJobs(jobs: JobRow[], ids: string[]): JobRow[] {
 }
 
 /** What the job menu says under a job's name: how it stands, when it ended, the files it made. */
-export function jobState(job: JobRow, files?: number): string {
-  if (isRunning(job)) return "Working…";
+export function jobState(job: JobRow, files?: number, now?: string): string {
+  if (isRunning(job)) return now || "Working…";
   const t = Date.parse(job.finished_at ?? "");
   const when = Number.isNaN(t) ? "" : ` ${stamp(t)}`;
   const made = files ? ` · ${files} ${files === 1 ? "file" : "files"}` : "";
@@ -208,6 +208,7 @@ export function Inspector() {
 function JobMenu({ title, jobs, current }: { title: string; jobs: JobRow[]; current: JobRow }) {
   const api = useStore((s) => s.api);
   const openHandover = useStore((s) => s.openHandover);
+  const jobNow = useStore((s) => s.jobNow);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const [files, setFiles] = useState<Record<string, number>>({});
@@ -297,7 +298,7 @@ function JobMenu({ title, jobs, current }: { title: string; jobs: JobRow[]; curr
               onClick={() => pick(j)}
             >
               <span className="job-menu-name">{j.name}</span>
-              <span className="job-menu-state">{jobState(j, files[j.job_id])}</span>
+              <span className="job-menu-state">{jobState(j, files[j.job_id], jobNow[j.job_id]?.line)}</span>
               {j.job_id === current.job_id && <Check className="job-menu-tick" size={16} aria-hidden />}
             </li>
           ))}

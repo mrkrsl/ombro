@@ -299,11 +299,21 @@ class Interview:
         max_out, timeout = self.gate.check_model_call(self.spec.name, est, None)
         if self._client is None:
             self._client = self._client_factory(self.spec)
+        from ombro.livecall import Watch, provider_name
+
+        watch = Watch(
+            self.ui.now, provider=provider_name(self.spec)
+        )  # what the interface shows while the model works on this
+        watch.call_started()
         try:
-            reply = self._client.complete(messages, tools=tools, max_output_tokens=max_out, timeout=min(timeout, 300))
+            reply = self._client.complete(
+                messages, tools=tools, max_output_tokens=max_out, timeout=min(timeout, 300), on_delta=watch.delta
+            )
         except ModelError as e:
             self.gate.record_lost_calls(self.spec.name, e.lost_attempts, est, max_out)
             raise
+        finally:
+            watch.end()
         self.gate.record_lost_calls(self.spec.name, reply.lost_attempts, est, max_out)
         u = reply.usage
         in_tokens = u.input_tokens if u.input_tokens or not u.estimated else est

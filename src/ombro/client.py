@@ -1,5 +1,10 @@
 """Model clients. An OpenAI-compatible chat client with tool calling; Anthropic's own API is in
-anthropic_client.py. Messages are kept in the OpenAI shape everywhere else in Ombro."""
+anthropic_client.py. Messages are kept in the OpenAI shape everywhere else in Ombro.
+
+Every call streams. Whoever makes it can pass `on_delta` to watch the reply arrive (thinking,
+text, tool calls taking shape, a running token count); either way `complete` returns the whole
+reply once it is in. A stream that breaks before the reply is whole is tried again, and the
+watcher is told to start over. A provider that answers with plain JSON instead is read as before."""
 
 from __future__ import annotations
 
@@ -76,6 +81,81 @@ class ModelReply:
         return msg
 
 
+@dataclass
+class Delta:
+    """A piece of a reply as it streams in, for whoever watches a call live.
+
+    kind: "thinking" (the model's thinking, or a provider's summary of it), "text" (the reply),
+    "tool" (a tool call taking shape: `name` once known, `text` a fragment of its arguments), or
+    "restart" (the call is being tried again: forget what came so far). `out_tokens` is a running
+    estimate of this call's output tokens, from the characters received; usage settles it after."""
+
+    kind: str
+    text: str = ""
+    name: str = ""
+    out_tokens: int = 0
+
+
+OnDelta = Callable[[Delta], None]
+LIVE_CHARS_PER_TOKEN = 4  # for the live count only; the figure that's recorded comes from usage
+
+
+class Live:
+    """Hands a call's pieces to its watcher, keeping the running count. A watcher that fails never
+    stops the call."""
+
+    def __init__(self, on_delta: OnDelta | None):
+        self.on_delta = on_delta
+        self.chars = 0
+
+    def send(self, kind: str, text: str = "", name: str = "") -> None:
+        self.chars += len(text)
+        if self.on_delta is None or (not text and not name and kind != "restart"):
+            return
+        try:
+            self.on_delta(Delta(kind, text, name, self.chars // LIVE_CHARS_PER_TOKEN))
+        except Exception:  # noqa: BLE001 - a watcher's mistake is not the call's
+            pass
+
+    def restart(self) -> None:
+        self.chars = 0
+        self.send("restart")
+
+
+class StreamBroken(ModelError):
+    """A stream that stopped or failed before its reply was whole: the call is tried again."""
+
+
+def sse_events(lines, deadline: float | None = None):
+    """(event name, data text) for each server-sent event in a stream of lines. Comments
+    (keep-alives) and empty events are skipped. Raises a timeout ModelError if the call's
+    deadline passes while the stream is still coming."""
+    name, data = "", []
+    for raw in lines:
+        if deadline is not None and time.monotonic() > deadline:
+            raise ModelError("the model call ran out of time", timed_out=True)
+        line = raw.rstrip("\r")
+        if not line:
+            if data:
+                yield name, "\n".join(data)
+            name, data = "", []
+            continue
+        if line.startswith(":"):
+            continue
+        field_name, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if field_name == "event":
+            name = value
+        elif field_name == "data":
+            data.append(value)
+    if data:
+        yield name, "\n".join(data)
+
+
+def is_event_stream(resp: httpx.Response) -> bool:
+    return "text/event-stream" in (resp.headers.get("content-type") or "").lower()
+
+
 class ChatClient(Protocol):
     def complete(
         self,
@@ -84,6 +164,7 @@ class ChatClient(Protocol):
         tools: list[dict[str, Any]] | None,
         max_output_tokens: int,
         timeout: float,
+        on_delta: OnDelta | None = None,
     ) -> ModelReply: ...
 
 
@@ -213,14 +294,22 @@ class OpenAICompatibleClient:
         self.openrouter = is_openrouter(endpoint)
         self.cache = self.openrouter and is_claude_model(model)
         self.session_id = uuid.uuid4().hex if self.openrouter else None
+        # Streaming: an endpoint that refuses stream_options (usage at the end of a stream) is called without
+        # it, and one that refuses to stream at all is called without streaming. Both are remembered.
+        self.usage_option_refused = False
+        self.stream_refused = False
 
-    def complete(self, messages, *, tools=None, max_output_tokens, timeout) -> ModelReply:
+    def complete(self, messages, *, tools=None, max_output_tokens, timeout, on_delta=None) -> ModelReply:
         key = self.key_getter()
         if self.key_required and not key:
             raise ModelError("no API key is set for this model; run `ombro init` or set it with `ombro keys set`")
         if self.learned_max:
             max_output_tokens = min(int(max_output_tokens), self.learned_max)
         body: dict[str, Any] = {"model": self.model, "messages": public(messages), "max_tokens": int(max_output_tokens)}
+        if not self.stream_refused:
+            body["stream"] = True
+            if not self.usage_option_refused:
+                body["stream_options"] = {"include_usage": True}
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
@@ -239,6 +328,8 @@ class OpenAICompatibleClient:
         busy = 0
         lost = 0
         tried: set[str] = set()
+        live = Live(on_delta)
+        started = False  # a stream began: a retry tells the watcher to start over
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -246,6 +337,8 @@ class OpenAICompatibleClient:
                 err.lost_attempts = lost
                 raise err
             retryable = False
+            reply = None
+            begun = False  # this attempt's stream began
             try:
                 with (
                     self.slots.hold(deadline) if self.slots else nullcontext(),
@@ -253,8 +346,19 @@ class OpenAICompatibleClient:
                         transport=self.transport,
                         timeout=httpx.Timeout(max(0.1, deadline - time.monotonic()), connect=min(remaining, 15.0)),
                     ) as http,
+                    http.stream("POST", self.url, json=body, headers=headers) as resp,
                 ):
-                    resp = http.post(self.url, json=body, headers=headers)
+                    if resp.status_code == 200:
+                        if started:
+                            live.restart()
+                        started = begun = True
+                        if is_event_stream(resp):
+                            reply = self._read_stream(resp.iter_lines(), live, deadline, key)
+                        else:
+                            resp.read()
+                            reply = self._parse(resp, key)
+                    else:
+                        resp.read()
             except NoSlot:
                 err = no_slot_error(self.host)
                 err.lost_attempts = lost
@@ -263,15 +367,32 @@ class OpenAICompatibleClient:
                 err = ModelError("the model call ran out of time", timed_out=True)
                 retryable = True
                 lost += 1  # it may have reached the model and been billed, with no usage to show
+            except StreamBroken as e:
+                err, retryable = e, True
+                lost += 1  # the provider may have billed what it sent before it stopped
+            except ModelError as e:  # the call's time ran out while the reply was still coming
+                e.lost_attempts = lost + 1
+                raise
             except httpx.HTTPError as e:
                 err = ModelError(f"could not reach {self.host}: {type(e).__name__}")
                 retryable = True
+                if begun:
+                    lost += 1  # the connection dropped mid-stream, after the provider had begun
             else:
-                if resp.status_code == 200:
-                    reply = self._parse(resp, key)
+                if reply is not None:
                     reply.lost_attempts = lost
                     return reply
                 detail = self._error_text(resp, key)
+                if resp.status_code in (400, 422) and "stream" in detail.lower() and "stream" in body:
+                    # The endpoint won't take part of the streaming request: first the usage option, then streaming.
+                    if "stream_options" in body and not self.usage_option_refused:
+                        self.usage_option_refused = True
+                        del body["stream_options"]
+                    else:
+                        self.stream_refused = True
+                        body.pop("stream", None)
+                        body.pop("stream_options", None)
+                    continue
                 allowed = allowed_max_tokens(detail) if resp.status_code in (400, 422) else None
                 if allowed and allowed < body["max_tokens"] and not self.learned_max:
                     # The endpoint allows fewer output tokens than asked: use its maximum from now on.
@@ -387,6 +508,70 @@ class OpenAICompatibleClient:
             msg = resp.text
         return self._scrub(str(msg or "no detail"), key)[:300]
 
+    def _read_stream(self, lines, live: Live, deadline: float, key: str | None) -> ModelReply:
+        """A /chat/completions stream read to its end, as the same reply the JSON path gives."""
+        texts: list[str] = []
+        thinking: list[str] = []
+        calls: dict[int, dict[str, Any]] = {}  # by index: id, name, arguments so far
+        usage: dict[str, Any] = {}
+        finish = None
+        done = False
+        for _, data in sse_events(lines, deadline):
+            if data.strip() == "[DONE]":
+                done = True
+                break
+            try:
+                chunk = json.loads(data)
+            except ValueError:
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get("error"):
+                err = chunk["error"]
+                msg = err.get("message") if isinstance(err, dict) else str(err)
+                raise StreamBroken(f"{self.host} stopped its reply: {self._scrub(str(msg or 'no detail'), key)[:300]}")
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            for choice in chunk.get("choices") or []:
+                if not isinstance(choice, dict):
+                    continue
+                delta = choice.get("delta") or {}
+                thought = delta.get("reasoning_content") or delta.get("reasoning")
+                if isinstance(thought, str) and thought:
+                    thinking.append(thought)
+                    live.send("thinking", thought)
+                if isinstance(delta.get("content"), str) and delta["content"]:
+                    texts.append(delta["content"])
+                    live.send("text", delta["content"])
+                for j, tc in enumerate(delta.get("tool_calls") or []):
+                    if not isinstance(tc, dict):
+                        continue
+                    i = tc.get("index") if isinstance(tc.get("index"), int) else j
+                    entry = calls.setdefault(i, {"id": "", "name": "", "arguments": ""})
+                    fn = tc.get("function") or {}
+                    if tc.get("id"):
+                        entry["id"] = str(tc["id"])
+                    if fn.get("name"):
+                        entry["name"] += str(fn["name"])
+                        live.send("tool", name=entry["name"])
+                    if fn.get("arguments"):
+                        part = fn["arguments"] if isinstance(fn["arguments"], str) else json.dumps(fn["arguments"])
+                        entry["arguments"] += part
+                        live.send("tool", part, entry["name"])
+                if choice.get("finish_reason"):
+                    finish = choice["finish_reason"]
+        if not done and finish is None:
+            raise StreamBroken(f"{self.host}'s reply stopped before it finished", status=502)
+        msg = {
+            "content": "".join(texts) or None,
+            "reasoning_content": "".join(thinking) or None,
+            "tool_calls": [
+                {"id": c["id"] or f"call_{i}", "function": {"name": c["name"], "arguments": c["arguments"]}}
+                for i, c in sorted(calls.items())
+            ],
+        }
+        return self._reply(msg, usage, finish)
+
     def _parse(self, resp: httpx.Response, key: str | None) -> ModelReply:
         try:
             data = resp.json()
@@ -394,6 +579,10 @@ class OpenAICompatibleClient:
             msg = choice["message"]
         except (ValueError, KeyError, IndexError, TypeError):
             raise ModelError(f"{self.host} sent a reply Ombro could not read") from None
+        return OpenAICompatibleClient._reply(msg, data.get("usage") or {}, choice.get("finish_reason"))
+
+    @staticmethod
+    def _reply(msg: dict[str, Any], usage: dict[str, Any], finish: str | None) -> ModelReply:
         calls = []
         for i, tc in enumerate(msg.get("tool_calls") or []):
             fn = tc.get("function") or {}
@@ -407,7 +596,6 @@ class OpenAICompatibleClient:
                     raw_arguments=raw_s,
                 )
             )
-        usage = data.get("usage") or {}
         content = msg.get("content")
         if usage.get("prompt_tokens") is not None:
             # DeepSeek says prompt_cache_hit_tokens; OpenAI (and those like it) prompt_tokens_details.cached_tokens.
@@ -431,9 +619,13 @@ class OpenAICompatibleClient:
                 if isinstance(text, str) and text:
                     u.reasoning, u.reasoning_estimated = min(len(text) // 3 + 1, u.output_tokens), True
         else:
-            out_chars = len(content or "") + sum(len(c.raw_arguments) for c in calls)
+            thought_text = msg.get("reasoning_content") or msg.get("reasoning")
+            thought_chars = len(thought_text) if isinstance(thought_text, str) else 0
+            out_chars = len(content or "") + sum(len(c.raw_arguments) for c in calls) + thought_chars
             u = Usage(0, out_chars // 3 + 1, estimated=True)
-        return ModelReply(content=content, tool_calls=calls, usage=u, finish_reason=choice.get("finish_reason"))
+            if thought_chars:
+                u.reasoning, u.reasoning_estimated = thought_chars // 3 + 1, True
+        return ModelReply(content=content, tool_calls=calls, usage=u, finish_reason=finish)
 
 
 ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1"

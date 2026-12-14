@@ -7,7 +7,10 @@ Server to client, each with a `type`:
 - question / question_closed: the core asks, and the question is answered or withdrawn
 - edit_files: an interview wants files edited by hand; answered like a question once saved
 - session: a session's state (working, waiting, idle, ended), for the thinking indicator
+- live: what a session is doing right now (the reply streaming in, thinking, a tool), or null:
+  sent as it changes, never numbered or logged
 - job: progress from any job's journal, and its end
+- job_live: what a running job's step is doing right now (its now.json), or null
 - counts: what the sidebar and tray show
 
 Client to server: subscribe.
@@ -83,6 +86,12 @@ class SessionMessage(TypedDict):
     kind: str
 
 
+class LiveMessage(TypedDict):
+    type: Literal["live"]
+    session: str
+    live: ui.Live | None
+
+
 class ChatSavedMessage(TypedDict):
     """A session's chat was written for the first time, or renamed with its title: list it now."""
 
@@ -99,6 +108,27 @@ class JobMessage(TypedDict):
     status: str  # running, then how it ended
     line: str
     event: ui.JobProgress | ui.JobEnded
+
+
+class JobNow(TypedDict):
+    """A job's now.json: ui.Live's fields, and the crew member whose step it is."""
+
+    phase: str
+    started: float
+    tokens: int
+    estimated: bool
+    text: str
+    thinking: str
+    tool: str
+    tool_args: str
+    line: str
+    role: str
+
+
+class JobLiveMessage(TypedDict):
+    type: Literal["job_live"]
+    job_id: str
+    live: JobNow | None
 
 
 class CountsMessage(TypedDict):
@@ -125,8 +155,10 @@ ServerMessage = (
     | QuestionClosedMessage
     | EditFilesMessage
     | SessionMessage
+    | LiveMessage
     | ChatSavedMessage
     | JobMessage
+    | JobLiveMessage
     | CountsMessage
     | CircleChangedMessage
 )
@@ -160,6 +192,7 @@ class SessionView(TypedDict):
     mode: str | None  # Chat or Brief
     jobs: list[str]
     question: OpenQuestion | None
+    now: ui.Live | None  # what it is doing right now, while it works
 
 
 class Route(TypedDict):

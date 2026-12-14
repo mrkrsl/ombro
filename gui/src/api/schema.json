@@ -122,10 +122,16 @@
               "$ref": "#/$defs/SessionMessage"
             },
             {
+              "$ref": "#/$defs/LiveMessage"
+            },
+            {
               "$ref": "#/$defs/ChatSavedMessage"
             },
             {
               "$ref": "#/$defs/JobMessage"
+            },
+            {
+              "$ref": "#/$defs/JobLiveMessage"
             },
             {
               "$ref": "#/$defs/CountsMessage"
@@ -1329,6 +1335,9 @@
           "$ref": "#/$defs/LeadSaid"
         },
         {
+          "$ref": "#/$defs/Live"
+        },
+        {
           "$ref": "#/$defs/ModeChanged"
         },
         {
@@ -2024,6 +2033,34 @@
       "title": "JobFile",
       "type": "object"
     },
+    "JobLiveMessage": {
+      "properties": {
+        "job_id": {
+          "type": "string"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobNow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "job_live",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "job_id",
+        "live"
+      ],
+      "title": "JobLiveMessage",
+      "type": "object"
+    },
     "JobMessage": {
       "properties": {
         "event": {
@@ -2062,6 +2099,55 @@
         "event"
       ],
       "title": "JobMessage",
+      "type": "object"
+    },
+    "JobNow": {
+      "description": "A job's now.json: ui.Live's fields, and the crew member whose step it is.",
+      "properties": {
+        "estimated": {
+          "type": "boolean"
+        },
+        "line": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "started": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "thinking": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "integer"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "tool_args": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "started",
+        "tokens",
+        "estimated",
+        "text",
+        "thinking",
+        "tool",
+        "tool_args",
+        "line",
+        "role"
+      ],
+      "title": "JobNow",
       "type": "object"
     },
     "JobOffer": {
@@ -2643,6 +2729,84 @@
         "path"
       ],
       "title": "LeadView",
+      "type": "object"
+    },
+    "Live": {
+      "description": "What Ombro is doing right now, while it works on a turn (ombro.livecall says what each field\nholds). Shown live and never kept: a later one replaces it, and None clears it.",
+      "properties": {
+        "estimated": {
+          "default": false,
+          "type": "boolean"
+        },
+        "line": {
+          "default": "",
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "started": {
+          "type": "number"
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        },
+        "thinking": {
+          "default": "",
+          "type": "string"
+        },
+        "tokens": {
+          "default": 0,
+          "type": "integer"
+        },
+        "tool": {
+          "default": "",
+          "type": "string"
+        },
+        "tool_args": {
+          "default": "",
+          "type": "string"
+        },
+        "type": {
+          "const": "live",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "phase",
+        "started"
+      ],
+      "title": "Live",
+      "type": "object"
+    },
+    "LiveMessage": {
+      "properties": {
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session": {
+          "type": "string"
+        },
+        "type": {
+          "const": "live",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "session",
+        "live"
+      ],
+      "title": "LiveMessage",
       "type": "object"
     },
     "MemoryLine": {
@@ -3756,10 +3920,16 @@
           "$ref": "#/$defs/SessionMessage"
         },
         {
+          "$ref": "#/$defs/LiveMessage"
+        },
+        {
           "$ref": "#/$defs/ChatSavedMessage"
         },
         {
           "$ref": "#/$defs/JobMessage"
+        },
+        {
+          "$ref": "#/$defs/JobLiveMessage"
         },
         {
           "$ref": "#/$defs/CountsMessage"
@@ -3923,6 +4093,16 @@
             }
           ]
         },
+        "now": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Live"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "question": {
           "anyOf": [
             {
@@ -3960,7 +4140,8 @@
         "title",
         "mode",
         "jobs",
-        "question"
+        "question",
+        "now"
       ],
       "title": "SessionView",
       "type": "object"
@@ -4328,6 +4509,9 @@
         },
         {
           "$ref": "#/$defs/LeadSaid"
+        },
+        {
+          "$ref": "#/$defs/Live"
         },
         {
           "$ref": "#/$defs/ModeChanged"

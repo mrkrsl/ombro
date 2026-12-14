@@ -35,7 +35,7 @@ export function Lines({ lines, chat = "", busy = false }: { lines: Line[]; chat?
   const shown = useRef<{ chat: string; keys: Set<string> } | null>(null);
   if (shown.current?.chat !== chat) shown.current = { chat, keys: new Set(lines.map((l) => l.key)) };
   const typing = (l: Line) =>
-    l.kind === "lead" && !l.past && !l.key.startsWith("local-") && !shown.current!.keys.has(l.key) && !hasTyped(`${chat}:${l.key}`);
+    l.kind === "lead" && !l.past && !l.streamed && !l.key.startsWith("local-") && !shown.current!.keys.has(l.key) && !hasTyped(`${chat}:${l.key}`);
   return (
     <div className="lines" role="log" aria-live="polite">
       {lines.map((l, i) =>

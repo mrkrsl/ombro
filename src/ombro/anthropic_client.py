@@ -11,8 +11,11 @@ over Anthropic's OpenAI-compatible endpoint:
   the message under "_blocks", so the model keeps its reasoning between tool calls.
 - The model list, every page of it, as the key can use it.
 
-Calls are not streamed: Ombro waits for whole replies everywhere. The key is fetched on every
-call and never logged; any error text is scrubbed of it.
+- Streaming. Every call streams; the reply is put back together block by block, thinking and its
+  signature exactly as they came, and a watcher (`on_delta`) sees thinking, text and tool calls
+  as they arrive.
+
+The key is fetched on every call and never logged; any error text is scrubbed of it.
 """
 
 from __future__ import annotations
@@ -28,16 +31,21 @@ import httpx
 from ombro.client import (
     RETRYABLE,
     BUSY_RETRIES,
+    Live,
     ModelError,
     ModelReply,
+    StreamBroken,
     ToolCall,
     Usage,
     allowed_max_tokens,
     busy_pause,
     busy_wait,
+    is_event_stream,
     no_slot_error,
+    sse_events,
 )
 from ombro.slots import NoSlot
+from ombro.thinking import budget_model
 
 API_VERSION = "2026-10-21"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -98,7 +106,7 @@ class AnthropicClient:
             h["anthropic-beta"] = FALLBACK_BETA
         return h
 
-    def complete(self, messages, *, tools=None, max_output_tokens, timeout) -> ModelReply:
+    def complete(self, messages, *, tools=None, max_output_tokens, timeout, on_delta=None) -> ModelReply:
         key = self.key_getter()
         if not key:
             raise ModelError("no API key is set for this model; run `ombro init` or set it with `ombro keys set`")
@@ -111,6 +119,7 @@ class AnthropicClient:
             "messages": converted,
             # Cache the conversation so far too: each step reads the steps before it.
             "cache_control": {"type": "ephemeral"},
+            "stream": True,
         }
         if system:
             # The stable part: tools and the system prompt, cached together (tools come first).
@@ -128,6 +137,10 @@ class AnthropicClient:
             if self.effort_refused:
                 fields.pop("output_config", None)
             body.update(fields)
+        if "thinking" not in body and not self.thinking_refused and not budget_model(self.model):
+            # Thinking as a readable summary, so the thinking line can show a little of it as it comes
+            # (Anthropic's default leaves it empty). Thinking is the same either way, and costs the same.
+            body["thinking"] = {"type": "adaptive", "display": "summarized"}
         if not self.fallback_refused:
             # If Claude's safety checks decline a request, Anthropic tries another Claude model.
             body["fallbacks"] = "default"
@@ -137,6 +150,8 @@ class AnthropicClient:
         busy = 0
         lost = 0
         stripped = False
+        live = Live(on_delta)
+        started = False  # a stream began: a retry tells the watcher to start over
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -144,6 +159,8 @@ class AnthropicClient:
                 err.lost_attempts = lost
                 raise err
             retryable = False
+            reply = None
+            begun = False  # this attempt's stream began
             try:
                 with (
                     self.slots.hold(deadline) if self.slots else nullcontext(),
@@ -151,8 +168,19 @@ class AnthropicClient:
                         transport=self.transport,
                         timeout=httpx.Timeout(max(0.1, deadline - time.monotonic()), connect=min(remaining, 15.0)),
                     ) as http,
+                    http.stream("POST", self.url, json=body, headers=self._headers(key, "fallbacks" in body)) as resp,
                 ):
-                    resp = http.post(self.url, json=body, headers=self._headers(key, "fallbacks" in body))
+                    if resp.status_code == 200:
+                        if started:
+                            live.restart()
+                        started = begun = True
+                        if is_event_stream(resp):
+                            reply = self._read_stream(resp.iter_lines(), live, deadline, key)
+                        else:
+                            resp.read()
+                            reply = self._parse(resp)
+                    else:
+                        resp.read()
             except NoSlot:
                 err = no_slot_error(self.host)
                 err.lost_attempts = lost
@@ -161,12 +189,19 @@ class AnthropicClient:
                 err = ModelError("the model call ran out of time", timed_out=True)
                 retryable = True
                 lost += 1  # it may have reached the model and been billed, with no usage to show
+            except StreamBroken as e:
+                err, retryable = e, True
+                lost += 1  # Anthropic may have billed what it sent before it stopped
+            except ModelError as e:  # the call's time ran out while the reply was still coming
+                e.lost_attempts = lost + 1
+                raise
             except httpx.HTTPError as e:
                 err = ModelError(f"could not reach {self.host}: {type(e).__name__}")
                 retryable = True
+                if begun:
+                    lost += 1  # the connection dropped mid-stream, after Anthropic had begun
             else:
-                if resp.status_code == 200:
-                    reply = self._parse(resp)
+                if reply is not None:
                     reply.lost_attempts = lost
                     return reply
                 detail = _error_text(resp, key)
@@ -261,13 +296,101 @@ class AnthropicClient:
 
     # -- the reply -----------------------------------------------------------
 
+    def _read_stream(self, lines, live: Live, deadline: float, key: str | None) -> ModelReply:
+        """A Messages stream read to its end and put back together as the message it streams, so the
+        reply is the same as a whole one: each block as it was sent, thinking and signatures exact."""
+        message: dict[str, Any] = {}
+        blocks: dict[int, dict[str, Any]] = {}
+        partial: dict[int, list[str]] = {}  # a tool call's input, as its JSON arrives
+        done = False
+        for name, data in sse_events(lines, deadline):
+            try:
+                ev = json.loads(data)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            t = ev.get("type") or name
+            if t == "message_start":
+                message = dict(ev.get("message") or {})
+            elif t == "content_block_start":
+                i = ev.get("index", len(blocks))
+                block = dict(ev.get("content_block") or {})
+                blocks[i] = block
+                if block.get("type") == "tool_use":
+                    partial[i] = []
+                    live.send("tool", name=str(block.get("name") or ""))
+                elif block.get("type") == "thinking" and block.get("thinking"):
+                    live.send("thinking", str(block["thinking"]))
+                elif block.get("type") == "text" and block.get("text"):
+                    live.send("text", str(block["text"]))
+            elif t == "content_block_delta":
+                i = ev.get("index", 0)
+                block = blocks.setdefault(i, {})
+                d = ev.get("delta") or {}
+                kind = d.get("type")
+                if kind == "text_delta":
+                    block["text"] = str(block.get("text") or "") + str(d.get("text") or "")
+                    live.send("text", str(d.get("text") or ""))
+                elif kind == "thinking_delta":
+                    block["thinking"] = str(block.get("thinking") or "") + str(d.get("thinking") or "")
+                    live.send("thinking", str(d.get("thinking") or ""))
+                elif kind == "signature_delta":
+                    block["signature"] = str(block.get("signature") or "") + str(d.get("signature") or "")
+                elif kind == "input_json_delta":
+                    part = str(d.get("partial_json") or "")
+                    partial.setdefault(i, []).append(part)
+                    live.send("tool", part, str(block.get("name") or ""))
+                elif kind == "citations_delta" and d.get("citation") is not None:
+                    block.setdefault("citations", []).append(d["citation"])
+            elif t == "content_block_stop":
+                i = ev.get("index", 0)
+                if i in partial:
+                    raw = "".join(partial.pop(i))
+                    try:
+                        blocks[i]["input"] = json.loads(raw) if raw.strip() else {}
+                    except ValueError:
+                        blocks[i]["input"] = raw  # not a JSON object: the call is reported as such
+            elif t == "message_delta":
+                d = ev.get("delta") or {}
+                for k in ("stop_reason", "stop_sequence", "stop_details"):
+                    if k in d:
+                        message[k] = d[k]
+                if isinstance(ev.get("usage"), dict):
+                    message["usage"] = {**(message.get("usage") or {}), **ev["usage"]}
+            elif t == "message_stop":
+                done = True
+                break
+            elif t == "error":
+                err = ev.get("error") or {}
+                msg = str(err.get("message") or err.get("type") or "no detail") if isinstance(err, dict) else str(err)
+                if key:
+                    msg = msg.replace(key, "***")
+                raise StreamBroken(f"{self.host} stopped its reply: {msg[:300]}", status=529)
+        if not done:
+            raise StreamBroken(f"{self.host}'s reply stopped before it finished", status=502)
+        for i in list(partial):  # a tool call whose block never closed
+            raw = "".join(partial.pop(i))
+            try:
+                blocks[i]["input"] = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                blocks[i]["input"] = raw
+        message["content"] = [blocks[i] for i in sorted(blocks)]
+        return self._from_message(message)
+
     def _parse(self, resp: httpx.Response) -> ModelReply:
         try:
             data = resp.json()
+        except ValueError:
+            raise ModelError(f"{self.host} sent a reply Ombro could not read") from None
+        return self._from_message(data)
+
+    def _from_message(self, data: Any) -> ModelReply:
+        try:
             content = data["content"]
             if not isinstance(content, list):
                 raise TypeError
-        except (ValueError, KeyError, TypeError):
+        except (KeyError, TypeError):
             raise ModelError(f"{self.host} sent a reply Ombro could not read") from None
         texts: list[str] = []
         calls: list[ToolCall] = []
