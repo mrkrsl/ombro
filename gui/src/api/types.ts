@@ -84,7 +84,7 @@ export interface Api {
   command: CommandView;
   crews: Crews;
   folders: FolderList;
-  inbox: InboxView;
+  hub: HubPage;
   input_reply: InputReply;
   job: JobRow;
   job_status: JobStatus;
@@ -452,42 +452,33 @@ export interface FolderRow {
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
- * via the `definition` "InboxView".
+ * via the `definition` "HubPage".
  */
-export interface InboxView {
-  counts: InboxCounts;
-  items: InboxRow[];
+export interface HubPage {
+  items: HubItem[];
 }
 /**
- * This interface was referenced by `OmbroApi`'s JSON-Schema
- * via the `definition` "InboxCounts".
- */
-export interface InboxCounts {
-  done: number;
-  heads_up: number;
-  idea: number;
-  needs_you: number;
-  new: number;
-  total: number;
-}
-/**
- * One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.
+ * One line of the app's Hub: a job, an approval or an alert. `ref` as in HubRow.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
- * via the `definition` "InboxRow".
+ * via the `definition` "HubItem".
  */
-export interface InboxRow {
+export interface HubItem {
   action?: string;
   approval: string;
   body: string;
   job_id: string;
-  kind: string;
+  preview: string;
   ref: string;
+  removable: boolean;
   site?: string;
   source: string;
+  starred: boolean;
+  state: "running" | "new" | "completed";
   status: string;
   title: string;
-  urgency: string;
+  tool: string;
+  type: "job" | "approval" | "alert";
   when: string;
 }
 /**
@@ -1298,7 +1289,7 @@ export interface CircleChangedMessage {
   type: "circle_changed";
 }
 /**
- * Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+ * Something in the Hub can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
  * `chat`. Sent once.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema

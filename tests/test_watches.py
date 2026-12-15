@@ -1,5 +1,5 @@
 """Watches: calendars read (ICS and Composio), looked at with no model, judged by the cheap model
-only when something is found, and alerts raised in the Inbox. Invented calendars; no network."""
+only when something is found, and alerts raised in the Hub. Invented calendars; no network."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from ombro import calendars, inbox, mdfile, schedules, watches
+from ombro import calendars, hub, mdfile, schedules, watches
 from ombro.client import ModelReply, ToolCall, Usage
 from ombro.settings import set_proactivity
 
@@ -177,9 +177,9 @@ def test_the_first_look_raises_whats_within_its_warning_time(home, feed):
     judge = Judge()
     c = watches.check(home, w, NOW, client_factory=judge)
     assert c.findings == 1 and len(c.raised) == 1 and c.tokens == 1500
-    [item] = inbox.items(home, now=NOW)
+    [item] = hub.items(home, now=NOW)
     assert item.meta["source"] == "watch:calendar" and item.key.startswith("watch:calendar:soon:a1@")
-    assert inbox.parse_time(item.meta["expires"]) == datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+    assert hub.parse_time(item.meta["expires"]) == datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
     prompt = judge.calls[0][-1]["content"]
     assert "Clashes and travel. Ignore my 1:1s." in prompt and "Coming up (travel): Dentist" in prompt
 
@@ -205,7 +205,7 @@ def test_changes_are_found_moved_added_removed_and_clashes(home, feed):
     )  # b2 removed
     judge = Judge()
     watches.check(home, w, NOW + timedelta(minutes=15), client_factory=judge)
-    kinds = sorted(k.split(":", 3)[2] for k in (it.key for it in inbox.items(home, now=NOW)))
+    kinds = sorted(k.split(":", 3)[2] for k in (it.key for it in hub.items(home, now=NOW)))
     assert kinds == ["added", "cancelled", "clash", "moved"]
     assert "from Tue 15 Dec" in judge.calls[0][-1]["content"]
 
@@ -215,14 +215,14 @@ def test_each_finding_is_judged_once(home, feed):
     judge = Judge(ignore=("soon",))
     watches.check(home, w, NOW, client_factory=judge)
     watches.check(home, w, NOW + timedelta(minutes=15), client_factory=judge)
-    assert len(judge.calls) == 1 and inbox.items(home, now=NOW) == []
+    assert len(judge.calls) == 1 and hub.items(home, now=NOW) == []
 
 
 def test_what_came_due_while_asleep_is_still_caught(home, feed):
     feed.body = ics(vevent("a1", "20261216T090000Z", "20261216T100000Z", "Interview"))
     w = watch(home)
     watches.check(home, w, NOW, client_factory=Judge())  # two days out: not yet within its day
-    assert inbox.items(home, now=NOW) == []
+    assert hub.items(home, now=NOW) == []
     woke = NOW + timedelta(hours=30)  # asleep through the moment it came within a day
     c = watches.check(home, w, woke, client_factory=Judge())
     assert len(c.raised) == 1
@@ -254,10 +254,10 @@ def test_the_daily_allowance_stops_judging_and_says_so_once(home, feed):
     judge = Judge()
     c = watches.check(home, w, NOW, client_factory=judge)
     assert judge.calls == [] and c.skipped
-    [note] = inbox.items(home, now=NOW)
+    [note] = hub.items(home, now=NOW)
     assert note.title == "Watches paused their judging for today"
     watches.check(home, w, NOW + timedelta(minutes=15), client_factory=judge)
-    assert len(inbox.items(home, now=NOW)) == 1
+    assert len(hub.items(home, now=NOW)) == 1
 
 
 def test_a_model_problem_is_tried_again_next_look(home, feed):
@@ -395,7 +395,7 @@ def test_the_builtin_upcoming_watch_looks_ahead_with_no_calendar(home):
     lines = watches.run_due(home, NOW, client_factory=judge)
     assert lines == ["watch upcoming: 1 new finding; raised 1; 1,500 tokens"]
     assert "Coming up: Meeting in Manchester (from chat, 14 Dec), Tue 15 Dec" in judge.calls[0][-1]["content"]
-    [item] = inbox.items(home, now=NOW)
+    [item] = hub.items(home, now=NOW)
     assert item.meta["source"] == "watch:upcoming"
 
 
@@ -531,10 +531,10 @@ def test_a_login_wall_asks_once_for_a_sign_in(home):
     c = watches.check(home, w, NOW, client_factory=judge, read_page=pages)
     assert judge.calls == [] and c.problems == ["shop.example: asked to sign in"]
     watches.check(home, w, NOW + timedelta(hours=6), client_factory=judge, read_page=pages)
-    [ask] = inbox.items(home, now=NOW)
+    [ask] = hub.items(home, now=NOW)
     assert ask.title == "shop.example wants you to sign in"
     assert (ask.meta["action"], ask.meta["site"]) == ("sign_in", "shop.example")
-    row = next(r for r in inbox.feed(home, now=NOW) if r["kind"] == "heads-up")
+    row = next(r for r in hub.feed(home, now=NOW) if r["kind"] == "heads-up")
     assert row["action"] == "sign_in" and row["site"] == "shop.example"
 
 
@@ -635,7 +635,7 @@ def test_watching_page_routes(home):
     for bad in ({"proactivity": "eager"}, {"quiet_hours": "late"}, {"digest_at": "25:00"}):
         assert c.put("/preferences", headers=headers, json=bad).status_code == 400
     followups.not_interested(home, "Standing 1:1 moved", label="Alert")
-    followups.declined(home, "Tidy the inbox again")
+    followups.declined(home, "Tidy the mail again")
     v = c.get("/watches", headers=headers).json()
     assert len(v["not_interested"]) == 2 and v["composio"] is False and v["allowance"] == watches.ALLOWANCE["keen"]
     keep = [ln for ln in v["not_interested"] if "Tidy" in ln]
@@ -707,7 +707,7 @@ def test_set_up_connects_a_calendar_and_shows_the_first_look(home, feed):
     assert any(s.startswith("I can read your calendar: 1 event") for s in ui.said)
     first = next(s for s in ui.said if s.startswith("Here's what I'd have told you this morning"))
     assert "Board meeting, Manchester" in first
-    assert inbox.items(home)  # and the alert is in the Inbox
+    assert hub.items(home)  # and the alert is in the Hub
 
 
 def test_set_up_says_when_a_link_doesnt_work_and_lets_them_leave_it(home, monkeypatch):

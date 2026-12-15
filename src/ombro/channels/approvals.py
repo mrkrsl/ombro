@@ -73,7 +73,7 @@ def content_hash(a: outbox.Action) -> str:
     return h.hexdigest()[:10]
 
 
-# -- in words, as the app's Approvals page says them -----------------------------------
+# -- in words, as the app's Hub says them -----------------------------------
 
 
 def _words(name: str) -> str:

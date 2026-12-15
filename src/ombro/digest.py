@@ -1,4 +1,4 @@
-"""The morning digest: one short note in the Inbox at the start of the day.
+"""The morning digest: one short note in the Hub at the start of the day.
 
 It gathers what Ombro already knows, without asking a model (so it costs nothing): today and
 tomorrow from the calendars the watches read and from upcoming.md, tasks due from notes folders,
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, time, timedelta, timezone
-from ombro import inbox, mdfile
+from ombro import hub, mdfile
 from ombro.home import Home
 
 LATEST = time(12, 0)  # a machine that wakes after this skips the day's digest
@@ -114,7 +114,7 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
 
     waiting = len(outbox.waiting(home))
     if waiting:
-        parts.append(f"**Waiting for you**\n- {waiting} approval{'s' if waiting != 1 else ''} in your Inbox")
+        parts.append(f"**Waiting for you**\n- {waiting} approval{'s' if waiting != 1 else ''} in the Hub")
 
     since = now - timedelta(hours=14)
     overnight = []
@@ -123,13 +123,13 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
             meta, _ = jobs.read_job(d)
         except (OSError, mdfile.FrontMatterError):
             continue
-        finished = inbox.parse_time(meta.get("finished_at"))
+        finished = hub.parse_time(meta.get("finished_at"))
         if finished and finished >= since:
             overnight.append(str(meta.get("brief") or jobs.job_name(d.name)).splitlines()[0][:100])
     if overnight:
         parts.append("**Done overnight**\n" + "\n".join(f"- {x}" for x in overnight[:MAX_LINES]))
 
-    open_alerts = [it.title for it in inbox.items(home, now=now) if not it.meta.get("digest")]
+    open_alerts = [it.title for it in hub.items(home, now=now) if not it.meta.get("digest")]
     if open_alerts:
         parts.append("**Still open**\n" + "\n".join(f"- {t}" for t in open_alerts[:MAX_LINES]))
 
@@ -138,7 +138,7 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
 
 
 def raise_if_due(home: Home, now: datetime | None = None) -> str | None:
-    """The day's digest, if it's time and there's something to say. Returns its Inbox ref."""
+    """The day's digest, if it's time and there's something to say. Returns its Hub ref."""
     now = now or datetime.now(timezone.utc)
     if not due(home, now):
         return None
@@ -147,7 +147,7 @@ def raise_if_due(home: Home, now: datetime | None = None) -> str | None:
     if not body:
         return None
     end_of_day = datetime.combine(now.astimezone().date() + timedelta(days=1), time()).astimezone()
-    item, _ = inbox.raise_item(
+    item, _ = hub.raise_item(
         home,
         title=title,
         body=body,

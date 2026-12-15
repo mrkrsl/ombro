@@ -301,7 +301,7 @@ def diff(old: str, new: str, name: str) -> str:
 
 DECLINED_FILE = "declined.md"
 DECLINED_BODY = """\
-Skill proposals you declined in Approvals. The Lead is shown this list after
+Skill proposals you declined in the Hub. The Lead is shown this list after
 each job and does not propose these again: not a new skill under a name here,
 and not another change to the same version of a skill. Remove an entry to let
 it be proposed again.

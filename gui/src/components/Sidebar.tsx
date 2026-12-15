@@ -1,9 +1,10 @@
-// The sidebar: the wordmark, Jobs, Inbox and Scheduled, a rule, New and the chats; the settings
+// The sidebar: the wordmark, the Hub and Scheduled, a rule, New and the chats; the settings
 // cog in the bottom-left corner (in the foot instead, when the page has one).
 
-import { BriefcaseBusiness, CalendarClock, Inbox, PanelLeft, Pin, PinOff, Plus, Settings, Smartphone, X } from "lucide-react";
+import { CalendarClock, Layers, PanelLeft, Plus, Settings, Smartphone, Star, X } from "lucide-react";
 import { JobAvatar } from "./Avatar";
-import { useStore } from "../store/store";
+import { counted } from "../store/hub";
+import { HUB_ITEM_SCREENS, useStore } from "../store/store";
 import { Logo } from "./Logo";
 import { clampSidebar, SIDEBAR_DEFAULT, Splitter } from "./Splitter";
 
@@ -26,7 +27,7 @@ export function SettingsCog() {
 
 /** `cog`: the settings cog goes at the sidebar's foot (there's no foot under the page). */
 export function Sidebar({ cog = true }: { cog?: boolean }) {
-  const { chats, counts, summary, screen, chatOn, current, goHome, openChat, deleteChat, pinChat, show, toggleSidebar, resumeSetup, running, setSizes } =
+  const { chats, counts, summary, screen, chatOn, current, goHome, openChat, deleteChat, starChat, show, toggleSidebar, resumeSetup, running, setSizes } =
     useStore();
   // Set-up in progress, to come back to from a page (not while its welcome waits on the home screen).
   const setup = useStore((s) =>
@@ -37,16 +38,16 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
   const onSetup = !!setup && current === setup.id && (screen === "chat" || screen === "home");
   const c = counts ?? (summary
     ? {
-        active: summary.counts.active_jobs,
         waiting: summary.counts.waiting,
         scheduled: summary.counts.scheduled_jobs,
         unseen: summary.counts.unseen_jobs,
         alerts: summary.counts.alerts ?? 0,
       }
     : null);
-  // Jobs counts the running ones and the finished ones whose handover hasn't been opened; a check
-  // shows while there are any of the latter.
-  const jobsCount = c ? c.active + c.unseen : 0;
+  // What's new in the Hub: handovers not opened yet, approvals to decide, alerts not seen. The dot
+  // shows while there are any.
+  const fresh = c ? c.unseen + c.waiting + (c.alerts ?? 0) : 0;
+  const onHub = screen === "hub" || HUB_ITEM_SCREENS.includes(screen);
   return (
     <nav className="sidebar" aria-label="Ombro">
       <Splitter
@@ -65,15 +66,19 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
         <Logo size={30} />
       </div>
       <div className="sidebar-nav">
-        <button className="nav" onClick={() => show("jobs")} aria-current={screen === "jobs" ? "page" : undefined}>
-          <BriefcaseBusiness size={22} /> Jobs{jobsCount ? ` (${jobsCount})` : ""}
-          {c && c.unseen > 0 && <span className="alert-dot jobs-new" aria-label="Newly completed" role="img" title="Newly completed" />}
-        </button>
-        <button className="nav" onClick={() => show("approvals")} aria-current={screen === "approvals" ? "page" : undefined}>
-          <Inbox size={22} /> Inbox{c ? ` (${c.waiting + (c.alerts ?? 0)})` : ""}
+        <button
+          className="nav"
+          onClick={() => {
+            useStore.setState({ hubFilter: "all" });
+            show("hub");
+          }}
+          aria-current={onHub ? "page" : undefined}
+        >
+          <Layers size={22} /> {counted("Hub", fresh)}
+          {fresh > 0 && <span className="alert-dot" aria-label="Something new" role="img" title="Something new" />}
         </button>
         <button className="nav" onClick={() => show("scheduled")} aria-current={screen === "scheduled" ? "page" : undefined}>
-          <CalendarClock size={22} /> Scheduled{c ? ` (${c.scheduled})` : ""}
+          <CalendarClock size={22} /> {counted("Scheduled", c?.scheduled ?? 0)}
         </button>
       </div>
       <hr className="sidebar-rule" />
@@ -89,7 +94,7 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
           </li>
         )}
         {chats.map((chat) => (
-          <li key={chat.name} className={chat.pinned ? "chat-row pinned" : "chat-row"}>
+          <li key={chat.name} className={chat.pinned ? "chat-row starred" : "chat-row"}>
             <button
               className="chat-link"
               title={`${chat.title} (${chat.when})`}
@@ -99,19 +104,20 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
               {chat.jobs.some((id) => running.includes(id)) && (
                 <JobAvatar title={chat.title} />
               )}
-              {chat.pinned && <Pin className="pin-mark" size={13} aria-label="Pinned" />}
-              {chat.via && <Smartphone className="pin-mark" size={13} aria-label="From your phone" />}
+              {chat.pinned && <Star className="chat-mark starred" size={13} aria-label="Starred" />}
+              {chat.via && <Smartphone className="chat-mark" size={13} aria-label="From your phone" />}
               {chat.title}
             </button>
             {/* Shown on hover only, so the title reads in full until then. No confirmation: the chat
                 moves to the chats folder's Archive/, kept as it was. */}
             <button
-              className="icon-button chat-pin"
-              aria-label={chat.pinned ? "Unpin this chat" : "Pin this chat"}
-              title={chat.pinned ? "Unpin this chat" : "Pin this chat to the top"}
-              onClick={() => void pinChat(chat.name, !chat.pinned)}
+              className={chat.pinned ? "icon-button chat-star on" : "icon-button chat-star"}
+              aria-label={chat.pinned ? "Take this chat's star off" : "Star this chat"}
+              title={chat.pinned ? "Take this chat's star off" : "Star this chat, to keep it at the top"}
+              aria-pressed={chat.pinned}
+              onClick={() => void starChat(chat.name, !chat.pinned)}
             >
-              {chat.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+              <Star size={15} />
             </button>
             <button
               className="icon-button chat-delete"

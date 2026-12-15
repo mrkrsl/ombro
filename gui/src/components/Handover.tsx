@@ -1,10 +1,10 @@
 // A job's handover: the Lead's account of the job (its summary, what was done, what wasn't and
 // why, and any decisions for you), then the deliverables, each Markdown file open to read in a
 // panel of its own and any other file as a card to open. The side panel shows it when a job is
-// delivered; Jobs › View handover shows the same.
+// delivered; a job's page in the Hub shows the same.
 
 import { useState, type MouseEvent } from "react";
-import { Copy, ExternalLink, FileText, NotebookText, ShieldCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, ExternalLink, FileText, NotebookText, ShieldCheck } from "lucide-react";
 import type { Deliverable, Report } from "../api/types";
 import { splitReport } from "../store/conversation";
 import { useStore } from "../store/store";
@@ -53,30 +53,45 @@ export function fileKind(path: string): string {
   return KINDS[ext] ?? (ext ? `${ext.toUpperCase()} file` : "File");
 }
 
-/** The Lead's part of the handover: its title (the chat's name) with the way to the job's details
- * beside it, then each section it wrote. */
-export function HandoverText({ report, title }: { report: Report; title: string }) {
+/** The Lead's part of the handover, each section it wrote. The side panel gives it the chat's name
+ * as its `title`, with the way to the job's details beside it. On the Hub's page it has no title,
+ * and the whole of it folds under "Summary", to leave the deliverables: kept as you last left it. */
+export function HandoverText({ report, title }: { report: Report; title?: string }) {
   const readBrief = useStore((s) => s.readBrief);
+  const shown = useStore((s) => s.hubPrefs.summary);
+  const setHubPrefs = useStore((s) => s.setHubPrefs);
   const sections = report.report ? handoverSections(report.report) : [];
+  const folds = title === undefined && sections.length > 0;
+  const open = !folds || shown;
   return (
-    <section className="handover" aria-label="Handover">
-      <div className="handover-head">
-        <h2 className="handover-title">{title}</h2>
-        <button className="text-button" onClick={() => void readBrief(report.job_id)}>
-          <NotebookText size={16} /> Job details
-        </button>
-      </div>
-      {!report.report && <p className="muted">This job has no handover yet.</p>}
-      {sections.map((s) =>
-        s.title === "Red team" ? (
-          <RedTeamSection key={s.title} text={s.text} />
-        ) : (
-          <div key={s.title} className="handover-section">
-            <h3>{s.title}</h3>
-            <Markdown className="voice" text={s.text} />
-          </div>
-        ),
+    <section className={open ? "handover" : "handover folded"} aria-label="Handover">
+      {title !== undefined && (
+        <div className="handover-head">
+          <h2 className="handover-title">{title}</h2>
+          <button className="text-button" onClick={() => void readBrief(report.job_id)}>
+            <NotebookText size={16} /> Job details
+          </button>
+        </div>
       )}
+      {folds && (
+        <h3 className="handover-fold">
+          <button aria-expanded={open} onClick={() => setHubPrefs({ summary: !open })}>
+            {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />} Summary
+          </button>
+        </h3>
+      )}
+      {!report.report && <p className="muted">This job has no handover yet.</p>}
+      {open &&
+        sections.map((s) =>
+          s.title === "Red team" ? (
+            <RedTeamSection key={s.title} text={s.text} />
+          ) : (
+            <div key={s.title} className="handover-section">
+              {!(folds && s.title === "Summary") && <h3>{s.title}</h3>}
+              <Markdown className="voice" text={s.text} />
+            </div>
+          ),
+        )}
     </section>
   );
 }

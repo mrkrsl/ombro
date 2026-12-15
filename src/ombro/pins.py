@@ -1,4 +1,4 @@
-"""Pinned chats: kept at the top of the list, in the app and the TUI.
+"""Starred chats (called pinned before 0.12.0, and still in the code and the file): kept at the top of the list, in the app and the TUI.
 
 Held in a file of their own (preferences/pinned.md), by each chat's id, not in the chat's own
 front matter: an open chat rewrites its front matter whenever it saves, and its file is renamed
@@ -12,7 +12,7 @@ from typing import Any
 from ombro import mdfile
 from ombro.home import Home
 
-NOTE = "Chats pinned to the top of the list, by id. Ombro keeps this file; pin and unpin in the app.\n"
+NOTE = "Chats you starred, which stay at the top of the list, by id. Ombro keeps this file; star them in the app.\n"
 
 
 def _path(home: Home):

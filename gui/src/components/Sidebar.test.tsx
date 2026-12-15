@@ -28,30 +28,27 @@ describe("the sidebar", () => {
     expect(deleteChat).toHaveBeenCalledWith("Invented plan");
   });
 
-  it("marks a pinned chat, and pins or unpins one from its own button", () => {
-    const pinChat = vi.fn(async () => undefined);
-    useStore.setState({ chats: [{ ...row("Invented research", []), pinned: true }, row("Invented plan", [])], running: [], pinChat });
+  it("marks a starred chat, and stars one or takes its star off from its own button", () => {
+    const starChat = vi.fn(async () => undefined);
+    useStore.setState({ chats: [{ ...row("Invented research", []), pinned: true }, row("Invented plan", [])], running: [], starChat });
     render(<Sidebar />);
-    expect(screen.getByRole("button", { name: /Invented research/ })).toContainElement(screen.getByLabelText("Pinned"));
-    fireEvent.click(screen.getByRole("button", { name: "Unpin this chat" }));
-    expect(pinChat).toHaveBeenCalledWith("Invented research", false);
-    fireEvent.click(screen.getByRole("button", { name: "Pin this chat" }));
-    expect(pinChat).toHaveBeenCalledWith("Invented plan", true);
+    expect(screen.getByRole("button", { name: /Invented research/ })).toContainElement(screen.getByLabelText("Starred"));
+    fireEvent.click(screen.getByRole("button", { name: "Take this chat's star off" }));
+    expect(starChat).toHaveBeenCalledWith("Invented research", false);
+    fireEvent.click(screen.getByRole("button", { name: "Star this chat" }));
+    expect(starChat).toHaveBeenCalledWith("Invented plan", true);
   });
 
-  it("counts running and newly completed jobs, with a check while any are new", () => {
-    const jobs = (active: number, unseen: number) => {
-      useStore.setState({ chats: [], running: [], counts: { type: "counts", active, running: [], scheduled: 0, waiting: 0, unseen, crews_ready: 1 } });
+  it("counts what's new in the Hub, with a dot while there is any", () => {
+    const hub = (unseen: number, waiting: number, alerts: number) => {
+      useStore.setState({ chats: [], running: [], counts: { type: "counts", active: 2, running: [], scheduled: 0, waiting, unseen, alerts, crews_ready: 1 } });
       const { unmount } = render(<Sidebar />);
-      const nav = screen.getByRole("button", { name: /^Jobs/ });
-      const out = [nav.textContent?.replace("Newly completed", "").trim(), !!screen.queryByLabelText("Newly completed")];
+      const out = [screen.getByRole("button", { name: /^Hub/ }).textContent?.trim(), !!screen.queryByLabelText("Something new")];
       unmount();
       return out;
     };
-    expect(jobs(0, 0)).toEqual(["Jobs", false]);
-    expect(jobs(1, 0)).toEqual(["Jobs (1)", false]);
-    expect(jobs(1, 1)).toEqual(["Jobs (2)", true]);
-    expect(jobs(0, 1)).toEqual(["Jobs (1)", true]);
+    expect(hub(0, 0, 0)).toEqual(["Hub", false]);
+    expect(hub(1, 1, 1)).toEqual(["Hub (3)", true]);
     useStore.setState({ counts: null });
   });
 });

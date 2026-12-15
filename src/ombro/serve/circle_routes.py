@@ -51,7 +51,7 @@ def changed(s: Serve) -> None:
         new = circle.status(s.home)["new"]
     except Exception:  # noqa: BLE001
         new = 0
-    s.hub.publish({"type": "circle_changed", "new": new})
+    s.relay.publish({"type": "circle_changed", "new": new})
 
 
 def circle_routes(s: Serve) -> list[Route]:

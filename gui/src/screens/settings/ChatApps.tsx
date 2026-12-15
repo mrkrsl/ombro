@@ -37,7 +37,7 @@ const TELL: [keyof Tell, string][] = [
   ["jobs", "A job I started ends"],
   ["scheduled", "A scheduled job ends"],
   ["needs_you", "A job needs me at the computer"],
-  ["alerts", "Something in my Inbox can't wait"],
+  ["alerts", "Something in the Hub can't wait"],
 ];
 
 export function ChatApps() {

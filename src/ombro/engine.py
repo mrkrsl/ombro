@@ -479,7 +479,7 @@ class Engine:
 
     def _stage_run_again(self) -> None:
         """Steps that were the user's and that no one came for (browser.hand_over waited and gave up):
-        one Run again in Approvals, which runs the job again, and the step is theirs again then."""
+        one Run again in the Hub, which runs the job again, and the step is theirs again then."""
         missed: list[dict[str, Any]] = []
         for line in (self.job_dir / "journal.jsonl").read_text(encoding="utf-8").splitlines():
             try:
@@ -675,7 +675,7 @@ class Engine:
             self.journal.write("harness", "upcoming", f"noted {len(noted)} date(s) to look ahead at", dates=noted)
 
     def _lookup_step(self, status: str) -> None:
-        """A look-up a watch started: its answer goes to the Inbox as the watch's alert."""
+        """A look-up a watch started: its answer goes to the Hub as the watch's alert."""
         if not isinstance(jobs.read_job(self.job_dir)[0].get("lookup"), dict):
             return
         from ombro import watches
@@ -1588,7 +1588,7 @@ class Engine:
                 "status": "staged",
                 "outbox": rel,
                 "ref": action.ref,
-                "note": "Not done: it waits in Approvals for the user's decision, and this job does not wait "
+                "note": "Not done: it waits in the Hub for the user's decision, and this job does not wait "
                 "for it. Do not stage it again, and do not stage further calls that need its result. Finish "
                 "everything that does not need it; in your summary say it waits for approval and list, as "
                 "not done, each step that needed it. Approving it later runs only this one call.",

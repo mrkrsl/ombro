@@ -13,7 +13,7 @@ describe("shortcuts", () => {
     expect(shortcutFor(press("B", { metaKey: true, shiftKey: true }), true)).toBe("inspector");
     expect(shortcutFor(press("i", { metaKey: true }), true)).toBe("inspector");
     expect(shortcutFor(press(",", { metaKey: true }), true)).toBe("settings");
-    expect(shortcutFor(press("j", { metaKey: true }), true)).toBe("jobs");
+    expect(shortcutFor(press("j", { metaKey: true }), true)).toBe("hub");
     expect(shortcutFor(press("d", { metaKey: true }), true)).toBe("scheduled");
   });
 

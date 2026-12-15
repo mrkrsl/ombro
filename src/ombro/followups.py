@@ -2,7 +2,7 @@
 that chat with Brief it / Not now.
 
 What you said no to is kept in lead/not-interested.md (the last KEPT lines), together with the
-alerts and ideas you told Ombro you don't want more of (ombro.inbox), so later suggestions aren't
+alerts and ideas you told Ombro you don't want more of (ombro.hub), so later suggestions aren't
 like them. Before 0.12.0 the next tasks alone were kept in lead/declined-next.md: it is moved
 across the first time either is written or read."""
 

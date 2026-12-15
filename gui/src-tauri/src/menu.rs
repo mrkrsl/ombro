@@ -1,5 +1,5 @@
 //! The window's menu bar: the platform's standard menus, with Ombro's pages added to View
-//! (Chat, Jobs, Approvals, Scheduled, Settings). A pick opens the page the way the menu bar
+//! (Chat, the Hub and its Approvals, Scheduled, Settings). A pick opens the page the way the menu bar
 //! item does. The shortcuts match the web view's own. The app menu has "Check for Updates…",
 //! which the web view answers (updates.rs), and under it "Install ‘ombro’ Command…" (command.rs).
 
@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 /// The pages View lists: (screen, label, shortcut).
 pub const PAGES: &[(&str, &str, Option<&str>)] = &[
     ("chat", "Chat", None),
-    ("jobs", "Jobs", Some("CmdOrCtrl+J")),
+    ("hub", "Hub", Some("CmdOrCtrl+J")),
     ("approvals", "Approvals", Some("CmdOrCtrl+Shift+A")),
     ("scheduled", "Scheduled", Some("CmdOrCtrl+D")),
     ("settings", "Settings", Some("CmdOrCtrl+Comma")),

@@ -99,7 +99,7 @@ class JobRow(TypedDict):
     has_report: bool  # its handover (report.md) has been written
     path: str
     chat: str | None  # the id of the chat that started it
-    cleared_at: str | None  # cleared from the app's Jobs list (hidden, not deleted)
+    cleared_at: str | None  # cleared from the app's Hub (hidden, not deleted)
     nothing_new: NotRequired[bool]  # a scheduled run that found nothing new, so nobody was told
 
 
@@ -471,7 +471,7 @@ class Counts(TypedDict):
     scheduled_jobs: int
     waiting: int
     unseen_jobs: int
-    alerts: NotRequired[int]  # alerts and ideas in the Inbox not yet seen; an older server has none
+    alerts: NotRequired[int]  # alerts and ideas in the Hub not yet seen; an older server has none
 
 
 class UnseenJob(TypedDict):
@@ -501,11 +501,11 @@ class SinceLast(TypedDict):
     jobs: list[UnseenJob]
 
 
-# -- the Inbox ---------------------------------------------------------------------
+# -- the Hub ---------------------------------------------------------------------
 
 
-class InboxRow(TypedDict):
-    """One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>."""
+class HubRow(TypedDict):
+    """One thing in the Hub. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>."""
 
     ref: str
     kind: str  # needs-you | done | heads-up | idea
@@ -521,7 +521,32 @@ class InboxRow(TypedDict):
     site: NotRequired[str]
 
 
-class InboxCounts(TypedDict):
+class HubItem(TypedDict):
+    """One line of the app's Hub: a job, an approval or an alert. `ref` as in HubRow."""
+
+    ref: str
+    type: Literal["job", "approval", "alert"]
+    state: Literal["running", "new", "completed"]
+    starred: bool
+    removable: bool  # it can be taken off the list; not a running job, nor an approval still to decide
+    title: str
+    preview: str  # its first words: a handover's summary, what an approval would send, an alert's text
+    body: str  # an alert's whole text; empty for the others, which are opened for theirs
+    when: str  # ISO time it started (running), finished, was asked for or was raised
+    status: str
+    source: str
+    job_id: str
+    approval: str  # an approval's long ref
+    tool: str  # an approval's tool, to say what it does in words
+    action: NotRequired[str]  # what an alert offers: sign_in (with site)
+    site: NotRequired[str]
+
+
+class HubPage(TypedDict):
+    items: list[HubItem]  # newest first
+
+
+class HubCounts(TypedDict):
     needs_you: int
     done: int
     heads_up: int
@@ -568,9 +593,9 @@ class WatchList(TypedDict):
     folders: list[str]  # the shared folders' names, for a notes-folder watch
 
 
-class InboxView(TypedDict):
-    items: list[InboxRow]
-    counts: InboxCounts
+class HubView(TypedDict):
+    items: list[HubRow]
+    counts: HubCounts
 
 
 # -- Your circle -------------------------------------------------------------------

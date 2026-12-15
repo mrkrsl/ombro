@@ -20,7 +20,7 @@ Watches belong to Ombro, not to a crew. Each check has three steps, run by `ombr
    changed, and what came within its warning time, are findings. Nothing found: done, free.
 2. Judge, only when there are findings: the cheap model reads them with the rule and what you've
    said you're not interested in, and says for each: ignore, or alert (how urgent, in its words).
-3. Act: alerts go to the Inbox (ombro.inbox), and reach you as Proactivity says (ombro.reach).
+3. Act: alerts go to the Hub (ombro.hub), and reach you as Proactivity says (ombro.reach).
 
 Findings trigger by window, not by edge: an event inside its warning time that hasn't been
 judged yet counts, so what came due while the machine was asleep is still caught; what is over
@@ -39,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import inbox, mdfile
+from ombro import hub, mdfile
 from ombro.home import Home
 
 SOURCES = ("calendar", "folder", "upcoming", "web")
@@ -398,7 +398,7 @@ def look_calendar(
     kept = {k: b for k, b in before.items() if b.calendar in failed and b.end > now}
     first = not state.get("looked")
     # How far the last look saw: an event beyond that isn't new, it has only come into view.
-    seen_until = inbox.parse_time(state.get("until")) or end
+    seen_until = hub.parse_time(state.get("until")) or end
     findings: list[Finding] = []
     current = {e.id: e for e in events}
     uid = lambda key: key.rsplit("@", 1)[0]  # noqa: E731 - the event, whichever occurrence
@@ -713,8 +713,8 @@ def look_web(
 
 
 def _ask_sign_in(home: Home, w: Watch, site: str, now: datetime) -> None:
-    """A watched page wants a sign-in: said once in the Inbox, with Sign in for the app to offer."""
-    inbox.raise_item(
+    """A watched page wants a sign-in: said once in the Hub, with Sign in for the app to offer."""
+    hub.raise_item(
         home,
         title=f"{site} wants you to sign in",
         body=f"The watch {w.title or w.name} couldn't read it. Sign in once (Settings › Browser use, Signed-in "
@@ -854,7 +854,7 @@ class Checked:
 
 
 def due(w: Watch, state: dict[str, Any], now: datetime) -> bool:
-    last = inbox.parse_time(state.get("looked"))
+    last = hub.parse_time(state.get("looked"))
     return last is None or (now - last).total_seconds() >= w.every - 30
 
 
@@ -875,7 +875,7 @@ def check(
     out = Checked(w.name)
     prefs = load_preferences(home)
     state = read_state(home, w.name)
-    last = inbox.parse_time(state.get("looked"))
+    last = hub.parse_time(state.get("looked"))
     slept = last is not None and (now - last).total_seconds() > SLEPT * w.every
     look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["normal"])
     kw: dict[str, Any] = {"composio_read": composio_read} if composio_read else {}
@@ -883,9 +883,7 @@ def check(
         kw["read_page"] = read_page
     findings, problems, new_state = look(home, w, now, look_ahead, state, **kw)
     out.problems = problems
-    judged: dict[str, str] = {
-        k: v for k, v in (state.get("judged") or {}).items() if (inbox.parse_time(v) or now) > now
-    }
+    judged: dict[str, str] = {k: v for k, v in (state.get("judged") or {}).items() if (hub.parse_time(v) or now) > now}
     if slept and not w.catch_up:
         findings = []  # back from sleep and not catching up: start afresh from here
     fresh = [f for f in findings if f.key not in judged and f.expires > now]
@@ -917,7 +915,7 @@ def check(
                         "title": str(d.get("title") or f.text)[:160],
                         "body": str(d.get("body") or ""),
                         "source": f"watch:{w.name}",
-                        "urgency": str(d.get("urgency")) if d.get("urgency") in inbox.URGENCIES else "today",
+                        "urgency": str(d.get("urgency")) if d.get("urgency") in hub.URGENCIES else "today",
                         "key": f"watch:{w.name}:{f.key}",
                         "expires": f.expires.astimezone(timezone.utc).isoformat(),
                     }
@@ -926,7 +924,7 @@ def check(
                         if job:
                             out.lookups.append(job)
                             continue  # the alert is raised with its answer when the look-up ends
-                    item, new = inbox.raise_item(home, kind="heads-up", now=now, **alert)
+                    item, new = hub.raise_item(home, kind="heads-up", now=now, **alert)
                     if new:
                         out.raised.append(item.ref)
     new_state["judged"] = judged
@@ -1052,13 +1050,13 @@ def start_lookup(
     try:
         (starter or jobs.start_detached)(home, job_dir)
     except Exception:  # noqa: BLE001 - it couldn't start: the alert goes out without an answer
-        inbox.raise_item(home, kind="heads-up", now=now, **alert)
+        hub.raise_item(home, kind="heads-up", now=now, **alert)
         return None
     return job_dir.name
 
 
 def finish_lookup(home: Home, job_dir: Path, status: str, summary: str, tokens: int) -> None:
-    """A look-up has ended: its alert goes to the Inbox with the answer, and the job counts as seen
+    """A look-up has ended: its alert goes to the Hub with the answer, and the job counts as seen
     (the alert is how the person hears of it). Its tokens count against the watches' allowance."""
     from ombro import jobs
     from ombro.journal import utc_now
@@ -1071,7 +1069,7 @@ def finish_lookup(home: Home, job_dir: Path, status: str, summary: str, tokens: 
     body = str(alert.get("body") or "")
     if status == "completed" and summary.strip():
         body = (body + "\n\n" if body else "") + summary.strip()
-    inbox.raise_item(
+    hub.raise_item(
         home,
         title=str(alert.get("title") or "Something from a watch"),
         body=body,
@@ -1089,7 +1087,7 @@ def finish_lookup(home: Home, job_dir: Path, status: str, summary: str, tokens: 
 
 def _say_used_up(home: Home, now: datetime) -> None:
     day = now.astimezone().date().isoformat()
-    inbox.raise_item(
+    hub.raise_item(
         home,
         title="Watches paused their judging for today",
         body="They've used today's tokens for watches, so they're still looking but won't tell you more until "

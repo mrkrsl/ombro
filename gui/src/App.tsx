@@ -14,10 +14,10 @@ import { Conversation } from "./screens/Conversation";
 import { Home, HomeGreeting } from "./screens/Home";
 import { Inspector } from "./components/Inspector";
 import { Logo } from "./components/Logo";
-import { Approvals } from "./screens/Approvals";
+import { AlertPage } from "./screens/AlertPage";
+import { ApprovalPage } from "./screens/ApprovalPage";
 import { Connect } from "./screens/Connect";
-import { Jobs } from "./screens/Jobs";
-import { Placeholder } from "./screens/Placeholder";
+import { Hub } from "./screens/Hub";
 import { BriefPage } from "./screens/BriefPage";
 import { ReportPage } from "./screens/ReportPage";
 import { Scheduled } from "./screens/Scheduled";
@@ -134,14 +134,14 @@ export default function App() {
   }
 
   const conversation = current ? conversations[current] ?? null : null;
-  // The side panel is about a chat: on the pages (Jobs, Approvals, Scheduled, Settings, a handover)
+  // The side panel is about a chat: on the pages (the Hub, Scheduled, Settings)
   // it and its button are hidden.
   const chatScreen = screen === "home" || screen === "chat";
   // On the new chat screen it stays hidden, to keep that screen clear, unless asked for there.
   const showInspector = inspector && (screen === "chat" || (screen === "home" && s.homePanel));
   const inChat = screen === "chat" && conversation;
   const PAGE_TITLES: Record<string, string> = {
-    jobs: "Jobs", approvals: "Inbox", scheduled: "Scheduled work", settings: "Settings", report: "Handover", brief: "Job details",
+    hub: "Hub", report: "Hub", approval: "Hub", alert: "Hub", brief: "Hub", scheduled: "Scheduled work", settings: "Settings",
   };
   const title =
     screen === "chat"
@@ -150,7 +150,8 @@ export default function App() {
         ? settingsTitle(s.settingsPage)
         : PAGE_TITLES[screen] ?? "";
   const pages: Record<string, ReactElement> = {
-    jobs: <Jobs />, approvals: <Approvals />, scheduled: <Scheduled />, report: <ReportPage />, brief: <BriefPage />, settings: <Settings />,
+    hub: <Hub />, report: <ReportPage />, approval: <ApprovalPage />, alert: <AlertPage />, brief: <BriefPage />,
+    scheduled: <Scheduled />, settings: <Settings />,
   };
 
   return (
@@ -188,7 +189,7 @@ export default function App() {
             <Toasts />
             {screen === "home" && <Home />}
             {inChat && <Conversation conversation={conversation} />}
-            {!inChat && screen !== "home" && (pages[screen] ?? <Placeholder screen={screen} args={s.screenArgs} />)}
+            {!inChat && screen !== "home" && (pages[screen] ?? <Hub />)}
             {screen === "home" && <HomeGreeting />}
           </main>
         </div>

@@ -201,7 +201,7 @@ def test_a_consult_asks_in_the_chat_before_it_reaches_outside(home, tmp_path, sa
         assert "approved" in actions and sent == ["post_message"]
     else:
         assert sent == [] and ("declined" if said is False else "unanswered") in actions
-    assert not outbox_files(c.folder)  # never staged: nothing waits in Approvals
+    assert not outbox_files(c.folder)  # never staged: nothing waits in the Hub
 
 
 def outbox_files(folder):

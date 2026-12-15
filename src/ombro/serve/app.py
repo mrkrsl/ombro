@@ -27,7 +27,7 @@ from starlette.websockets import WebSocket
 from ombro import __version__, jobs, outbox, views
 from ombro.home import Home
 from ombro.serve import DEV_ORIGIN, HOST
-from ombro.serve.live import Busy, Client, Hub, Sessions
+from ombro.serve.live import Busy, Client, Relay, Sessions
 from ombro.session import (
     JobWatcher,
     StartError,
@@ -164,18 +164,18 @@ def find_schedule(home: Home, name: str):
         raise LookupError(str(e)) from None
 
 
-REACH_SECONDS = 10.0  # how often serve sends the Inbox's notices that are due
+REACH_SECONDS = 10.0  # how often serve sends the Hub's notices that are due
 
 
 class ServeOut:
-    """Notices from serve: one `notice` on the hub. The app shows it as a banner (if banner), and
+    """Notices from serve: one `notice` on the relay. The app shows it as a banner (if banner), and
     the chat-app bridge sends it on (if chat and the person wants alerts there)."""
 
-    def __init__(self, hub: Hub):
-        self.hub = hub
+    def __init__(self, relay: Relay):
+        self.relay = relay
 
     def send(self, title: str, body: str, ref: str, *, banner: bool, chat: bool) -> set[str]:
-        self.hub.publish({"type": "notice", "ref": ref, "title": title, "body": body, "banner": banner, "chat": chat})
+        self.relay.publish({"type": "notice", "ref": ref, "title": title, "body": body, "banner": banner, "chat": chat})
         return {w for w, on in (("banner", banner), ("chat", chat)) if on}
 
 
@@ -196,8 +196,10 @@ class Serve:
         self.home = home
         self.ticking = tick  # this serve starts scheduled jobs itself (--tick)
         self._ticker: asyncio.Task | None = None
-        self.hub = Hub()
-        self.sessions = Sessions(home, self.hub, client_factory=client_factory, titles=titles, watch_job=self.watch_job)
+        self.relay = Relay()
+        self.sessions = Sessions(
+            home, self.relay, client_factory=client_factory, titles=titles, watch_job=self.watch_job
+        )
         self.sessions.on_change = self.counts_soon
         self.watcher = JobWatcher(home)
         self.job_now: dict[str, dict] = {}  # each running job's now.json, as last sent
@@ -215,7 +217,7 @@ class Serve:
         self.channel_probe: Callable[[str], str] = channel_probe or default_probe  # token -> the bot's name
         self.bridge: Any = None  # the chat app bridge, while one runs (channels/bridge.py)
         self.devices_mode = False  # a server (paired devices), not the app's own serve
-        self.reached = 0.0  # when serve last sent the Inbox's notices (ombro.reach)
+        self.reached = 0.0  # when serve last sent the Hub's notices (ombro.reach)
 
     # -- jobs -------------------------------------------------------------------
 
@@ -241,7 +243,7 @@ class Serve:
         for e in events:
             status = "running" if isinstance(e, JobProgress) else getattr(e, "status", "")
             line = full_line(e) if isinstance(e, JobProgress) else e.text  # the side panel shows it whole
-            self.hub.publish(
+            self.relay.publish(
                 {
                     "type": "job",
                     "job_id": e.job_id,
@@ -268,7 +270,7 @@ class Serve:
         self.reach_out()
 
     def reach_out(self) -> None:
-        """Every so often: say serve is running (so ticks leave notices to it), and send the Inbox's
+        """Every so often: say serve is running (so ticks leave notices to it), and send the Hub's
         alerts that are due as `notice` messages, for the app's banners and the chat app."""
         import time
 
@@ -278,7 +280,7 @@ class Serve:
             return
         self.reached = time.monotonic()
         reach.mark_alive(self.home)
-        reach.run(self.home, ServeOut(self.hub))
+        reach.run(self.home, ServeOut(self.relay))
 
     def send_job_now(self) -> None:
         """What each running job is doing right now (its now.json), to every window when it changes,
@@ -299,7 +301,7 @@ class Serve:
                 self.job_now.pop(job_id, None)
             else:
                 self.job_now[job_id] = now
-            self.hub.publish({"type": "job_live", "job_id": job_id, "live": now})
+            self.relay.publish({"type": "job_live", "job_id": job_id, "live": now})
 
     def look_in_circle(self) -> None:
         """Every so often, what's new in your circle's folders: arrivals tell every window."""
@@ -335,7 +337,7 @@ class Serve:
             return
         if force or counts != self.last_counts:
             self.last_counts = counts
-            self.hub.publish(counts)
+            self.relay.publish(counts)
 
     def counts_soon(self) -> None:
         """Something a session did may have changed the counts (an approval, a new crew)."""
@@ -378,7 +380,7 @@ class Serve:
                 pass
 
     async def startup(self) -> None:
-        self.hub.bind(asyncio.get_running_loop())
+        self.relay.bind(asyncio.get_running_loop())
         self._poller = asyncio.create_task(self.run_poller())
         self._scheduler = asyncio.create_task(asyncio.to_thread(self.ensure_scheduler))
         if self.ticking:
@@ -431,7 +433,7 @@ def _views(s: Serve) -> list[Route]:
         "/jobs/{job_id}": lambda r: views.status(job_dir(r)),
         "/jobs/{job_id}/report": lambda r: views.report(home, job_dir(r)),
         "/jobs/{job_id}/brief": lambda r: views.brief(job_dir(r)),
-        "/inbox": lambda r: views.inbox_view(home, r.query_params.get("kind")),
+        "/hub": lambda r: views.hub_page(home),
         "/watches": lambda r: views.watch_list(home),
         "/approvals": lambda r: views.approval_list(home),
         "/approvals/{ref}": lambda r: (
@@ -698,7 +700,7 @@ def _action_routes(s: Serve) -> list[Route]:
         return {"seen": jobs.mark_seen(jobs.find_job(home, r.path_params["job_id"]))}
 
     def seen_all(r: Request) -> Any:
-        """The Jobs page has been looked at: every finished job counts as seen."""
+        """Every finished job counts as seen."""
         return {"seen": sum(jobs.mark_seen(d) for d in jobs.unseen_jobs(home))}
 
     def add_watch(r: Request, data: dict[str, Any]) -> Any:
@@ -792,18 +794,18 @@ def _action_routes(s: Serve) -> list[Route]:
             raise LookupError(f"no calendar called {r.path_params['name']!r}")
         return views.watch_list(home)
 
-    def inbox_act(r: Request, data: dict[str, Any]) -> Any:
-        """Done, dismiss, not this kind, snooze or seen, for one Inbox item."""
-        from ombro import inbox
+    def hub_act(r: Request, data: dict[str, Any]) -> Any:
+        """Star, unstar, remove, seen, done, dismiss, not this kind or snooze, for one Hub item."""
+        from ombro import hub
 
         try:
-            inbox.act(home, r.path_params["ref"], r.path_params["action"], until=str(data.get("until") or ""))
-        except inbox.InboxError as e:
+            hub.act(home, r.path_params["ref"], r.path_params["action"], until=str(data.get("until") or ""))
+        except hub.HubError as e:
             raise HttpError(400, str(e)) from None
-        return views.inbox_view(home)
+        return views.hub_page(home)
 
     def clear(r: Request) -> Any:
-        """Hide a finished job from the Jobs page; its folder stays."""
+        """Hide a finished job from the Hub; its folder stays."""
         try:
             return {"cleared": jobs.clear_job(jobs.find_job(home, r.path_params["job_id"]))}
         except jobs.StillRunning as e:
@@ -1064,7 +1066,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/schedules/{name}", _handler(edit_schedule, with_body=True), methods=["PUT"]),
         Route("/scheduler/install", _handler(install_scheduler), methods=["POST"]),
         Route("/schedules/{name}", _handler(delete_schedule, after=after), methods=["DELETE"]),
-        Route("/inbox/{ref}/{action}", _handler(inbox_act, with_body=True, after=after), methods=["POST"]),
+        Route("/hub/{ref}/{action}", _handler(hub_act, with_body=True, after=after), methods=["POST"]),
         Route("/watches", _handler(add_watch, status=201, with_body=True), methods=["POST"]),
         Route("/watches/{name}/enable", _handler(watch_on(True)), methods=["POST"]),
         Route("/watches/{name}/disable", _handler(watch_on(False)), methods=["POST"]),
@@ -1146,7 +1148,7 @@ def _socket(s: Serve):
         server: `subscribe` with {"sessions": {id: last seq seen}} or {"all": true}."""
         await ws.accept(subprotocol=SUBPROTOCOL)
         client = Client()
-        s.hub.clients.add(client)
+        s.relay.clients.add(client)
         try:
             await ws.send_json(hello())
             if s.last_counts:
@@ -1166,7 +1168,7 @@ def _socket(s: Serve):
             finally:
                 sender.cancel()
         finally:
-            s.hub.clients.discard(client)
+            s.relay.clients.discard(client)
 
     return events
 

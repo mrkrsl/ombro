@@ -1,0 +1,107 @@
+// The Hub: every job, approval and alert in one list. Running at the top, then New, Starred (an
+// item is here as well as where it belongs) and Completed. A line opens its item; its star and,
+// under the pointer, its cross work from the list. A running job has nothing to open yet.
+
+import { useLayoutEffect, useRef } from "react";
+import { X } from "lucide-react";
+import type { HubItem } from "../api/types";
+import { ConfirmButton } from "../components/ConfirmButton";
+import { Badge, HubFrame, StarButton } from "../components/HubFrame";
+import { counted, hubDate, hubSections, hubTitle } from "../store/hub";
+import { useStore } from "../store/store";
+
+// How far down the list was, to come back to from an item's page.
+let left = 0;
+
+function Dot({ item }: { item: HubItem }) {
+  const fresh = item.state !== "completed";
+  return <span className={fresh ? "hub-dot on" : "hub-dot"} role="img" aria-label={item.state === "new" ? "New" : fresh ? "Running" : "Seen"} />;
+}
+
+function RunningLine({ item }: { item: HubItem }) {
+  const stopJob = useStore((s) => s.stopJob);
+  return (
+    <li className="hub-line running">
+      <div className="hub-line-top">
+        <Dot item={item} />
+        <Badge type={item.type} />
+        <span className="hub-title">{hubTitle(item)}</span>
+        <span className="hub-stop">
+          <ConfirmButton label="Stop" ask="Stop it? It writes its handover first." onConfirm={() => stopJob(item.job_id)} />
+        </span>
+        <StarButton item={item} />
+        <span className="hub-when">Now</span>
+      </div>
+    </li>
+  );
+}
+
+function Line({ item }: { item: HubItem }) {
+  const { openItem, removeItem } = useStore();
+  return (
+    <li className={item.state === "new" ? "hub-line new" : "hub-line"}>
+      <div className="hub-line-top">
+        <Dot item={item} />
+        <Badge type={item.type} />
+        {/* The button's reach is the whole line (app.css); the star and the cross sit above it. */}
+        <button className="hub-title hub-open" onClick={() => openItem(item)}>
+          {hubTitle(item)}
+        </button>
+        <time className="hub-when" dateTime={item.when}>
+          {hubDate(item.when)}
+        </time>
+        {item.removable && (
+          <button className="hub-remove" aria-label={`Remove ${hubTitle(item)} from the Hub`} title="Remove it from the Hub" onClick={() => void removeItem(item)}>
+            <X size={18} />
+          </button>
+        )}
+      </div>
+      <div className="hub-line-under">
+        <span className="hub-preview">{item.preview}</span>
+        <StarButton item={item} />
+      </div>
+    </li>
+  );
+}
+
+const NOTHING: Record<string, string> = {
+  all: "Nothing here yet. Jobs, approvals and alerts all land in the Hub.",
+  approvals: "No approvals.",
+  jobs: "No jobs. Brief a task in a chat, and its job shows here.",
+  alerts: "No alerts. Settings › Watching says what Ombro keeps an eye on.",
+  starred: "Nothing starred. Star an item to keep it to hand here.",
+};
+
+export function Hub() {
+  const { hub, hubFilter, hubPrefs } = useStore();
+  const page = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (el) el.scrollTop = left;
+    return () => {
+      left = el?.scrollTop ?? 0;
+    };
+  }, []);
+  const sections = hubSections(hub, hubFilter, hubPrefs);
+  return (
+    <div className="page" ref={page}>
+      <HubFrame list>
+        {sections.length === 0 && (
+          <p className="muted">
+            {hubSections(hub, hubFilter, { running: true, completed: true }).length > 0
+              ? "Nothing new. Running or completed items are hidden: the switches in the menu show them."
+              : NOTHING[hubFilter]}
+          </p>
+        )}
+        {sections.map((s) => (
+          <section key={s.id} className="hub-section" aria-label={s.title}>
+            <h2>{counted(s.title, s.items.length)}</h2>
+            <ul className="hub-lines">
+              {s.items.map((i) => (i.state === "running" ? <RunningLine key={i.ref} item={i} /> : <Line key={i.ref} item={i} />))}
+            </ul>
+          </section>
+        ))}
+      </HubFrame>
+    </div>
+  );
+}

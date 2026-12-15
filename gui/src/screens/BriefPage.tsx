@@ -1,7 +1,8 @@
-// A job's details, as a page of its own, from Jobs › Job details or the side panel: the brief it
+// A job's details, as a page of its own, from its handover in the Hub or the side panel: the brief it
 // ran from (the copy of the spec it keeps), then Ombro's record of how it went, once it has ended.
 
-import { ArrowLeft, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
+import { HubFrame, ItemHead, useBackToHub } from "../components/HubFrame";
 import { Markdown } from "../components/Markdown";
 import { useStore } from "../store/store";
 
@@ -11,22 +12,25 @@ function withoutHeading(record: string): string {
 }
 
 export function BriefPage() {
-  const { brief, record, show, discussBrief, detailsFrom } = useStore();
-  const back = detailsFrom === "chat" ? "Back to the chat" : "Back to Jobs";
+  const { brief, record, hub, show, readHandover, discussBrief, detailsFrom } = useStore();
+  const toHub = useBackToHub();
+  const back =
+    detailsFrom === "chat"
+      ? { label: "Back to the chat", go: () => show("chat") }
+      : detailsFrom === "report" && brief
+        ? { label: "Back to the handover", go: () => void readHandover(brief.job_id) }
+        : toHub;
+  const item = brief ? hub.find((i) => i.ref === `j:${brief.job_id}`) : undefined;
   return (
     <div className="page report-page">
-      <div className="column wide-page">
-        <p>
-          <button className="primary back" onClick={() => show(detailsFrom)}>
-            <ArrowLeft size={16} /> {back}
-          </button>
-        </p>
+      <HubFrame>
         {brief ? (
           <>
+            <ItemHead type="job" title={brief.name} when={item?.when} item={item} back={back} />
             <div className="report-card">
               <div className="report-head">
                 <span>
-                  <b>Brief:</b> {brief.name}
+                  <b>Brief</b>
                 </span>
                 {brief.spec ? (
                   <span className="report-tools">
@@ -62,7 +66,7 @@ export function BriefPage() {
         ) : (
           <p className="muted">Opening the job's details…</p>
         )}
-      </div>
+      </HubFrame>
     </div>
   );
 }

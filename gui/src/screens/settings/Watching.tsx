@@ -84,7 +84,7 @@ export function Watching() {
         </div>
         {level !== "off" && (
           <>
-            <Field label="Morning digest" hint="One short note of your day, in your Inbox. Leave it empty for none.">
+            <Field label="Morning digest" hint="One short note of your day, in the Hub. Leave it empty for none.">
               <span className="form-row tight">
                 <input
                   aria-label="Morning digest time"
@@ -289,7 +289,7 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
                         [w.name]: r
                           ? r.problems[0] ??
                             (r.raised.length
-                              ? `${r.raised.length} new in your Inbox`
+                              ? `${r.raised.length} new in the Hub`
                               : r.findings
                                 ? "Nothing worth telling you"
                                 : "Nothing new")

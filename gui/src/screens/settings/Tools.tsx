@@ -371,7 +371,7 @@ function ApiForm({ current, onDone, onCancel }: { current: ApiRow | null; onDone
       <Field label="How to use it (optional)" hint="Its paths and what they return, pasted from its docs. For example: GET /episodes?q=… searches episodes by title.">
         <textarea className="text-area" rows={5} value={howTo} maxLength={2000} onChange={(e) => setHowTo(e.target.value)} />
       </Field>
-      <Field label="Can it change things?" hint="Lookups always run. Changes follow your approval mode, so some wait in your Inbox.">
+      <Field label="Can it change things?" hint="Lookups always run. Changes follow your approval mode, so some wait in the Hub.">
         <span className="form-row tight">
           <select aria-label="Can it change things?" value={access} onChange={(e) => setAccess(e.target.value)}>
             {ACCESS.map(([v, l]) => (

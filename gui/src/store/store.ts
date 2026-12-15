@@ -5,8 +5,8 @@ import { create } from "zustand";
 import { ApiError, client, events, handshake, inTauri, unreachable, type Attachment, type Client, type ServerMessage } from "../api/serve";
 import type {
   ApprovalRow,
-  InboxRow,
-  InboxView,
+  HubItem,
+  HubPage,
   Brief,
   ChatRow,
   CircleView,
@@ -24,6 +24,7 @@ import type {
   SpecRow,
   Summary,
 } from "../api/types";
+import { hubTitle, keepHubPrefs, keptHubPrefs, type HubFilter, type HubPrefs } from "./hub";
 import { bringForward, isMac, notify, openFile, openLink, revealFile } from "../platform";
 import { readCopy, saveCopy, saveFolder } from "../copies";
 import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
@@ -93,7 +94,11 @@ export const FEED_CLEAR_MS = 60_000;
 // at: when the line came in (ms), shown in front of it in the side panel.
 export type FeedLine = { key: number; jobId: string; name: string; line: string; status: string; at: number };
 
-export type Screen = "home" | "chat" | "jobs" | "approvals" | "scheduled" | "settings" | "report" | "brief";
+export type Screen = "home" | "chat" | "hub" | "scheduled" | "settings" | "report" | "brief" | "approval" | "alert";
+/** A screen, or a part of the Hub by name: the menu bar, shortcuts and commands open those. */
+export type Place = Screen | "jobs" | "approvals" | "alerts";
+/** An item's own page, with the Hub's menu beside it. */
+export const HUB_ITEM_SCREENS: Screen[] = ["report", "brief", "approval", "alert"];
 export type Theme = "light" | "dark";
 export type ThemeChoice = "auto" | "light" | "dark"; // auto: as the system
 export type SettingsPage = "you" | "circle" | "crews" | "folders" | "tools" | "browser" | "skills" | "watching" | "memory" | "chat-apps" | "setup";
@@ -102,13 +107,13 @@ const SETTINGS_PAGES: SettingsPage[] = ["you", "circle", "crews", "folders", "to
 const OLD_PAGES: Record<string, SettingsPage> = { general: "setup" };
 
 /** The screen a command names ("settings/crews"), with the Settings page it opens at, if any. */
-export function screenFor(name: string): { screen: Screen; page?: SettingsPage } {
+export function screenFor(name: string): { screen: Place; page?: SettingsPage } {
   if (name.startsWith("settings")) {
     const named = name.split("/")[1] ?? "";
     const page = (OLD_PAGES[named] ?? named) as SettingsPage;
     return { screen: "settings", page: SETTINGS_PAGES.includes(page) ? page : undefined };
   }
-  return { screen: name as Screen };
+  return { screen: name as Place };
 }
 
 type State = {
@@ -166,7 +171,9 @@ type State = {
   feed: FeedLine[]; // every job's progress since the window opened, newest last
   jobs: JobRow[];
   approvals: ApprovalRow[];
-  alerts: InboxRow[]; // the Inbox's alerts and ideas (heads-up, idea), newest first
+  hub: HubItem[]; // everything the Hub lists, newest first
+  hubFilter: HubFilter;
+  hubPrefs: HubPrefs;
   schedules: ScheduleRow[];
   scheduler: SchedulerState | null; // whether the scheduler service is there to run them
   specs: SpecRow[];
@@ -193,7 +200,7 @@ type Actions = {
   receive: (m: ServerMessage) => void;
   goHome: () => void;
   resumeSetup: () => void;
-  show: (screen: Screen, args?: string) => void;
+  show: (screen: Place, args?: string) => void;
   send: (text: string) => Promise<void>;
   answer: (value: string | boolean, shown?: string) => Promise<void>;
   interrupt: () => Promise<void>;
@@ -203,8 +210,8 @@ type Actions = {
   openChat: (name: string) => Promise<void>;
   /** Delete a chat from the list: the server moves it to the chats folder's Archive/, unchanged. */
   deleteChat: (name: string) => Promise<void>;
-  /** Pin a chat to the top of the list, or unpin it. */
-  pinChat: (name: string, pinned: boolean) => Promise<void>;
+  /** Star a chat, which keeps it at the top of the list, or take its star off. */
+  starChat: (name: string, starred: boolean) => Promise<void>;
   setMode: (mode: "Chat" | "Brief") => Promise<void>;
   toggleSidebar: () => void;
   toggleInspector: () => void;
@@ -218,7 +225,7 @@ type Actions = {
   newMember: (crew: string) => Promise<void>;
   setPref: (key: "background_feed" | "notifications" | "open_handover", value: boolean) => Promise<void>;
   load: (screen?: Screen) => Promise<void>;
-  /** A job's handover as a page of its own (Jobs › View handover). */
+  /** A job's handover as a page of its own, from the Hub. */
   readHandover: (jobId: string) => Promise<void>;
   readBrief: (jobId: string) => Promise<void>;
   /** Files dropped on the window or chosen with the paperclip: kept by Ombro, shown as chips, sent with the next message. */
@@ -226,17 +233,21 @@ type Actions = {
   unattach: (path: string) => void;
   /** Discuss this brief: a new chat, where the Lead has the brief a job ran from. */
   discussBrief: (jobId: string) => Promise<void>;
-  clearJobs: (jobId?: string) => Promise<void>;
-  restoreJob: (jobId: string) => Promise<void>;
   decide: (approve: boolean, refs: string[]) => Promise<string[]>;
-  /** One of an Inbox item's actions: done, dismiss, not_this_kind, snooze (until "1h", "tomorrow"…) or seen. */
-  inboxAct: (ref: string, action: string, until?: string) => Promise<void>;
+  /** One of a Hub item's actions: star, unstar, remove, seen, not_this_kind, snooze (until "1h", "tomorrow"…). */
+  hubAct: (ref: string, action: string, until?: string) => Promise<void>;
+  /** Open an item of the Hub on its own page. A running job has none yet. */
+  openItem: (item: HubItem) => void;
+  /** Take an item off the Hub, with a notice to undo it. Nothing is deleted. */
+  removeItem: (item: HubItem) => Promise<void>;
+  /** Choices kept on this computer: the folded menu, the sections hidden, the summary folded. */
+  setHubPrefs: (prefs: Partial<HubPrefs>) => void;
   stopJob: (jobId: string) => Promise<void>;
   call: <T>(fn: (api: Client) => Promise<T>) => Promise<T | undefined>;
   openPath: (path: string, how: "open" | "reveal") => Promise<void>;
   openFolder: (path: string) => Promise<void>;
   /** /open: a job's workspace folder (the latest job's when none is named), opened here or, from a
-   * server, saved to this computer as the Jobs page's Files button does. */
+   * server, saved to this computer as its page in the Hub does does. */
   openJob: (query: string) => Promise<void>;
   /** The job a command names ("gopher", or its full id), or the latest job when none is named;
    * null (and a notice saying why) when there is none. */
@@ -359,8 +370,8 @@ export const useStore = create<State & Actions>((set, get) => {
 
   // The heartbeat (9 Dec 2026). A socket can go quiet without closing: the Mac sleeps, the server
   // drops its end, and nothing here hears of it, since the app never writes to it (on a server, the
-  // shell's relay keeps the local end open too). The counts then stop, so the Jobs dot and the menu
-  // bar say nothing while the Jobs page, loaded afresh, shows jobs waiting. So: a ping every 30 seconds
+  // shell's relay keeps the local end open too). The counts then stop, so the Hub's dot and the menu
+  // bar say nothing while the Hub, loaded afresh, shows jobs waiting. So: a ping every 30 seconds
   // and whenever the window comes back, answered with the counts; no word within 10 seconds and the
   // link is lost (reconnect, and everything loads again). Only with a serve that says it answers.
   let heartbeat = false;
@@ -611,14 +622,16 @@ export const useStore = create<State & Actions>((set, get) => {
     feed: [],
     jobs: [],
     approvals: [],
-    alerts: [],
+    hub: [],
+    hubFilter: "all",
+    hubPrefs: keptHubPrefs(),
     schedules: [],
     scheduler: null,
     specs: [],
     report: null,
     brief: null,
     record: null,
-    detailsFrom: "jobs",
+    detailsFrom: "hub",
     attached: [],
     attaching: 0,
     opener: null,
@@ -711,15 +724,16 @@ export const useStore = create<State & Actions>((set, get) => {
       if (!api) return;
       // What doesn't load keeps what it was: serve away for a moment mustn't empty the chat list.
       const was = get();
-      const [summary, chats, commands, prefs, jobs, models] = await Promise.all([
+      const [summary, chats, commands, prefs, jobs, models, hub] = await Promise.all([
         api.get<Summary>("/summary").catch(() => was.summary),
         api.get<ChatRow[]>("/chats").catch(() => was.chats),
         api.get<CommandView[]>("/commands").catch(() => was.commands),
         api.get<Preferences>("/preferences").catch(() => was.prefs),
         api.get<JobRow[]>("/jobs").catch(() => null),
         api.get<ModelList>("/models").catch(() => was.models),
+        api.get<HubPage | null>("/hub").then((r) => r?.items ?? was.hub, () => was.hub),
       ]);
-      set({ summary, chats, commands, prefs, models });
+      set({ summary, chats, commands, prefs, models, hub });
       void get().loadCircle();
       if (Array.isArray(jobs)) set({ running: jobs.filter((j) => j.active).map((j) => j.job_id) });
       if (prefs) {
@@ -776,13 +790,13 @@ export const useStore = create<State & Actions>((set, get) => {
             const all = get().counts?.waiting ?? m.waiting;
             if (all === 0) return; // dealt with already
             const head = more === 1 ? "An approval is requested" : `${more} approvals are requested`;
-            void notify("Ombro", all > more ? `${head}: ${all} wait for you in your Inbox.` : `${head} in your Inbox.`);
+            void notify("Ombro", all > more ? `${head}: ${all} wait for you in the Hub.` : `${head} in the Hub.`);
           }, APPROVALS_NOTIFY_MS);
         }
         return;
       }
       if (m.type === "notice") {
-        // Something in the Inbox can't wait (sent once, by the server): a banner, as the person allows.
+        // Something in the Hub can't wait (sent once, by the server): a banner, as the person allows.
         if (m.banner && get().prefs?.notifications !== false) void notify(m.title, m.body);
         return;
       }
@@ -869,7 +883,7 @@ export const useStore = create<State & Actions>((set, get) => {
       }
       if (m.type === "event" && m.event.type === "open_page") {
         // Ombro suggests a page (Schedule it): go there, with the brief picked.
-        get().show(m.event.screen as Screen, m.event.args);
+        get().show(m.event.screen as Place, m.event.args);
       }
       // A session waiting on you (an interview's question) has been saved by then: the chat list
       // and the side panel learn of it, so you can click away and come back to it.
@@ -909,8 +923,12 @@ export const useStore = create<State & Actions>((set, get) => {
       if (c) set({ current: c.id, screen: get().welcome ? "home" : "chat", chatOn: null });
     },
 
-    show(screen, args = "") {
-      // A notice belongs to the page it came from (such as "That job made no files." on Jobs).
+    show(place, args = "") {
+      // Jobs, Approvals and Alerts are parts of the Hub.
+      const part = place === "jobs" || place === "approvals" || place === "alerts" ? place : null;
+      const screen: Screen = part ? "hub" : (place as Screen);
+      if (part) set({ hubFilter: part });
+      // A notice belongs to the page it came from (such as "That job made no files." in the Hub).
       if (screen !== get().screen) get().say("");
       set(screen === get().screen ? { screenArgs: args } : { screen, screenArgs: args });
       if (screen === "report" && args) void get().readHandover(args);
@@ -922,18 +940,10 @@ export const useStore = create<State & Actions>((set, get) => {
       const api = get().api;
       if (!api) return;
       try {
-        if (screen === "jobs") {
-          const rows = await api.get<JobRow[]>("/jobs");
-          // Looking at the Jobs page doesn't see its jobs: a finished job stays new until its
-          // handover is opened (View here, or the chat's right panel).
-          set({ jobs: rows.slice().reverse() });
-        }
-        if (screen === "approvals") {
-          const [approvals, inbox] = await Promise.all([
-            api.get<ApprovalRow[]>("/approvals"),
-            api.get<InboxView>("/inbox?kind=heads-up,idea"),
-          ]);
-          set({ approvals, alerts: inbox.items });
+        if (screen === "hub" || screen === "home" || HUB_ITEM_SCREENS.includes(screen)) {
+          // Looking at the Hub doesn't see what's in it: a finished job stays new until its handover
+          // is opened (here, or in the chat's right panel).
+          set({ hub: (await api.get<HubPage | null>("/hub"))?.items ?? [] });
         }
         if (screen === "scheduled") {
           const [schedules, specs, scheduler] = await Promise.all([
@@ -963,8 +973,9 @@ export const useStore = create<State & Actions>((set, get) => {
       if (get().report?.job_id !== jobId) set({ report: null });
       try {
         const report = await api.get<Report>(`/jobs/${encodeURIComponent(jobId)}/report`);
-        void api.post(`/jobs/${encodeURIComponent(jobId)}/seen`).catch(() => undefined);
         set({ report, screen: "report", screenArgs: jobId });
+        await api.post(`/jobs/${encodeURIComponent(jobId)}/seen`).catch(() => undefined);
+        await get().load("hub");
       } catch (e) {
         get().fail(e, true);
       }
@@ -1008,7 +1019,7 @@ export const useStore = create<State & Actions>((set, get) => {
       if (!api) return;
       if (get().brief?.job_id !== jobId) set({ brief: null, record: null });
       const from = get().screen;
-      if (from !== "brief") set({ detailsFrom: from === "chat" ? "chat" : "jobs" });
+      if (from !== "brief") set({ detailsFrom: from === "chat" || from === "report" ? from : "hub" });
       try {
         const [brief, report] = await Promise.all([
           api.get<Brief>(`/jobs/${encodeURIComponent(jobId)}/brief`),
@@ -1020,23 +1031,6 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    async clearJobs(jobId) {
-      // Cleared jobs are only hidden from the Jobs page; their folders stay.
-      const r = await get().call((api) =>
-        api.post<{ cleared: number | boolean }>(jobId ? `/jobs/${encodeURIComponent(jobId)}/clear` : "/jobs/clear"),
-      );
-      if (r && !jobId) {
-        const n = Number(r.cleared);
-        get().say(n ? `Cleared ${n} finished job${n === 1 ? "" : "s"}.` : "No finished jobs to clear.");
-      }
-      await get().load("jobs");
-    },
-
-    async restoreJob(jobId) {
-      await get().call((api) => api.post(`/jobs/${encodeURIComponent(jobId)}/restore`));
-      await get().load("jobs");
-    },
-
     async decide(approve, refs) {
       const api = get().api;
       if (!api || !refs.length) return [];
@@ -1045,7 +1039,7 @@ export const useStore = create<State & Actions>((set, get) => {
           approve ? "/approvals/approve" : "/approvals/decline",
           { refs },
         );
-        await get().load("approvals");
+        await get().load();
         return r.results.filter((x) => x.error).map((x) => `${x.ref}: ${x.error}`);
       } catch (e) {
         if (unreachable(e)) {
@@ -1056,14 +1050,50 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    async inboxAct(ref, action, until) {
-      await get().call((api) => api.post(`/inbox/${encodeURIComponent(ref)}/${action}`, until ? { until } : {}));
-      await get().load("approvals");
+    async hubAct(ref, action, until) {
+      const page = await get().call((api) =>
+        api.post<HubPage>(`/hub/${encodeURIComponent(ref)}/${action}`, until ? { until } : {}),
+      );
+      if (page?.items) set({ hub: page.items });
+    },
+
+    openItem(item) {
+      if (item.state === "running") return;
+      if (item.type === "job") void get().readHandover(item.job_id);
+      else if (item.type === "approval") get().show("approval", item.ref);
+      else {
+        get().show("alert", item.ref);
+        if (item.state === "new") void get().hubAct(item.ref, "seen");
+      }
+    },
+
+    async removeItem(item) {
+      await get().hubAct(item.ref, "remove");
+      if (get().hub.some((i) => i.ref === item.ref)) return; // it couldn't be: the notice says why
+      if (get().screen !== "hub") get().show("hub");
+      const undo = async () => {
+        get().dismissToast("removed");
+        await get().hubAct(item.ref, "restore");
+        if (item.starred) await get().hubAct(item.ref, "star");
+      };
+      get().toast({
+        id: "removed",
+        text: `Removed “${hubTitle(item)}” from the Hub. ${item.type === "job" ? "Its handover and files are kept." : ""}`.trim(),
+        dismissable: true,
+        ms: NOTICE_MS,
+        action: { label: "Undo", run: () => void undo() },
+      });
+    },
+
+    setHubPrefs(prefs) {
+      const next = { ...get().hubPrefs, ...prefs };
+      keepHubPrefs(next);
+      set({ hubPrefs: next });
     },
 
     async stopJob(jobId) {
       await get().call((api) => api.post(`/jobs/${encodeURIComponent(jobId)}/stop`));
-      await get().load("jobs");
+      await get().load();
     },
 
     async call(fn) {
@@ -1308,7 +1338,7 @@ export const useStore = create<State & Actions>((set, get) => {
 
     async openJob(query) {
       const job = await get().findJob(query);
-      if (job) await get().openFolder(`${job.path}/workspace`); // as the Jobs page's Files button
+      if (job) await get().openFolder(`${job.path}/workspace`); // as its page in the Hub does
     },
 
     async openHref(href) {
@@ -1373,16 +1403,16 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    async pinChat(name, pinned) {
+    async starChat(name, starred) {
       const { api } = get();
       if (!api) return;
-      // At once, pinned ones first; the server's list replaces it when it answers.
+      // At once, starred ones first; the server's list replaces it when it answers.
       set((s) => {
-        const chats = s.chats.map((c) => (c.name === name ? { ...c, pinned } : c));
+        const chats = s.chats.map((c) => (c.name === name ? { ...c, pinned: starred } : c));
         return { chats: [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)] };
       });
       try {
-        const r = await api.put<{ chats: ChatRow[] }>(`/chats/${encodeURIComponent(name)}/pin`, { pinned });
+        const r = await api.put<{ chats: ChatRow[] }>(`/chats/${encodeURIComponent(name)}/pin`, { pinned: starred });
         set({ chats: r.chats });
       } catch (e) {
         void api.get<ChatRow[]>("/chats").then((chats) => set({ chats }), () => undefined);

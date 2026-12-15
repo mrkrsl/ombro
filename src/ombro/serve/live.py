@@ -1,4 +1,4 @@
-"""Live sessions in `ombro serve`, and the hub that sends what they say to the windows.
+"""Live sessions in `ombro serve`, and the relay that sends what they say to the windows.
 
 A session is one conversation: a chat, or a flow such as set-up. It
 runs on its own worker thread with its own ServeUI, the counterpart of the
@@ -42,7 +42,7 @@ class Busy(Exception):
     """The session is already working on something."""
 
 
-class Hub:
+class Relay:
     """Every open socket, and what each has asked to hear. Threads publish; the event loop sends."""
 
     def __init__(self):
@@ -176,7 +176,7 @@ class LiveSession:
         self.id = secrets.token_hex(8)
         self.kind = kind  # chat, or the flow it was opened for
         self.sessions = sessions
-        self.hub = sessions.hub
+        self.relay = sessions.relay
         self.lock = threading.Lock()
         self.log: list[dict[str, Any]] = []
         self.seq = 0
@@ -207,7 +207,7 @@ class LiveSession:
             message = {**message, "session": self.id, "seq": self.seq}
             self.log.append(message)
             del self.log[:-LOG_KEEP]
-        self.hub.publish(message)
+        self.relay.publish(message)
         return message
 
     def since(self, seq: int) -> list[dict[str, Any]]:
@@ -218,7 +218,7 @@ class LiveSession:
         """What Ombro is doing right now: sent to the windows as it changes, never logged. A window that
         subscribes later finds the latest in describe()."""
         self.now = event.to_dict() if event is not None else None
-        self.hub.publish({"type": "live", "session": self.id, "live": self.now})
+        self.relay.publish({"type": "live", "session": self.id, "live": self.now})
 
     def set_state(self, state: str) -> None:
         if state != self.state:
@@ -390,14 +390,14 @@ class Sessions:
     def __init__(
         self,
         home: Home,
-        hub: Hub,
+        relay: Relay,
         *,
         client_factory: Callable | None = None,
         titles: bool = True,
         watch_job: Callable[[str, str], None] | None = None,
     ):
         self.home = home
-        self.hub = hub
+        self.relay = relay
         self.client_factory = client_factory
         self.titles = titles
         self._watch = watch_job

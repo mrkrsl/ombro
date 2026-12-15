@@ -41,12 +41,12 @@ COMMANDS = [
     Command("/start", "start a saved spec again", "session"),
     Command("/restart", "restart a job that ran out of tokens, building on what it did", "chat"),
     Command("/resume", "resume a job that stopped or failed, from where it got to", "chat"),
+    Command("/hub", "everything in one place: jobs, approvals and alerts", "screen", "hub"),
     Command("/jobs", "jobs and their status", "screen", "jobs"),
     Command("/handover", "a job's handover and its deliverables", "screen", "report"),
     Command("/stop", "stop a job; it writes its handover first", "session"),
     Command("/open", "open a job's workspace folder", "screen", "open"),
     Command("/approvals", "what waits for your approval", "screen", "approvals"),
-    Command("/inbox", "everything that wants your attention: approvals, alerts, ideas", "screen", "approvals"),
     Command(
         "/watching",
         "what Ombro keeps an eye on: calendars, notes, pages, what's coming up",

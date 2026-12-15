@@ -1,10 +1,10 @@
 """The bridge between a chat app and Ombro, inside `ombro serve`.
 
-It is one more listener on the hub. Two threads of its own:
+It is one more listener on the relay. Two threads of its own:
 
 - the listener reads what arrives (long polling) and acts on it: a message to Ombro, an answer
   to Ombro's question, a command, a tap on a button;
-- the sender turns what the hub publishes into messages: Ombro's replies in the chat started
+- the sender turns what the relay publishes into messages: Ombro's replies in the chat started
   from the phone, jobs ending, approvals waiting, a job needing you at the computer.
 
 Only one person may use it: the one who paired with a code from Settings. Everyone else is
@@ -51,7 +51,7 @@ OURS = (
     "/chats",
     "/jobs",
     "/approvals",
-    "/inbox",
+    "/hub",
     "/scheduled",
     "/stop",
     "/new",
@@ -79,7 +79,7 @@ class Bridge:
         self.store = store or Store(self.home, adapter.name)
         self.clock = clock
         self.wait = wait
-        self.inbox: queue.Queue[dict[str, Any]] = queue.Queue()
+        self.outgoing: queue.Queue[dict[str, Any]] = queue.Queue()
         self.stopping = threading.Event()
         self.threads: list[threading.Thread] = []
         self.live: "LiveSession | None" = None
@@ -117,19 +117,19 @@ class Bridge:
         self.running = True
         self.started_at = self.clock()
         self.stopping.clear()
-        self.serve.hub.listeners.append(self.offer)
+        self.serve.relay.listeners.append(self.offer)
         for name, target in (("listen", self._listen), ("send", self._send_loop)):
             t = threading.Thread(target=target, name=f"channel-{name}", daemon=True)
             t.start()
             self.threads.append(t)
         self._catch_up(state.last_seen)
-        self.inbox.put({"type": "counts"})  # approvals that came while it was away
+        self.outgoing.put({"type": "counts"})  # approvals that came while it was away
         return True
 
     def stop(self) -> None:
         self.stopping.set()
         try:
-            self.serve.hub.listeners.remove(self.offer)
+            self.serve.relay.listeners.remove(self.offer)
         except ValueError:
             pass
         for t in self.threads:
@@ -217,7 +217,7 @@ class Bridge:
                     self.say(
                         "Paired. This chat now talks to your Ombro.\n\n" + words.HELP,
                     )
-                    self.serve.hub.publish({"type": "channels", "channel": self.adapter.name})
+                    self.serve.relay.publish({"type": "channels", "channel": self.adapter.name})
                 else:
                     self.adapter.send(i.chat, words.esc(why))
             else:
@@ -350,21 +350,21 @@ class Bridge:
     # -- what Ombro says -----------------------------------------------------------------
 
     def offer(self, message: dict[str, Any]) -> None:
-        """From the hub, on any thread: kept for the sender. The live view (what Ombro is doing right
+        """From the relay, on any thread: kept for the sender. The live view (what Ombro is doing right
         now) is the app's; a chat app gets the typing indicator instead."""
         if message.get("type") in ("live", "job_live"):
             return
-        self.inbox.put(message)
+        self.outgoing.put(message)
 
     def _send_loop(self) -> None:
         while not self.stopping.is_set():
             try:
-                m = self.inbox.get(timeout=0.5)
+                m = self.outgoing.get(timeout=0.5)
             except queue.Empty:
                 m = None
             try:
                 if m is not None:
-                    self.on_hub(m)
+                    self.on_relay(m)
                 self._typing()
             except ChannelError as e:
                 if not e.retry:
@@ -406,7 +406,7 @@ class Bridge:
         path.write_text(text, encoding="utf-8")
         return path
 
-    def on_hub(self, m: dict[str, Any]) -> None:
+    def on_relay(self, m: dict[str, Any]) -> None:
         kind = m.get("type")
         live = self.live
         if m.get("session"):
@@ -492,7 +492,7 @@ class Bridge:
             self.adapter.send_file(self.store.read().chat, path)
 
     def on_notice(self, m: dict[str, Any]) -> None:
-        """Something in the Inbox can't wait (ombro.reach): said here, if alerts are wanted here."""
+        """Something in the Hub can't wait (ombro.reach): said here, if alerts are wanted here."""
         state = self.store.read()
         if not m.get("chat") or not state.paired or not state.tells("alerts"):
             return
@@ -584,10 +584,10 @@ class Bridge:
     def cmd_approvals(self, rest: str) -> None:
         self.approvals.list()
 
-    def cmd_inbox(self, rest: str) -> None:
-        from ombro import inbox
+    def cmd_hub(self, rest: str) -> None:
+        from ombro import hub
 
-        self.say(words.inbox_list(inbox.feed(self.home), full=self.store.read().content == "full"))
+        self.say(words.hub_list(hub.feed(self.home), full=self.store.read().content == "full"))
 
     def cmd_scheduled(self, rest: str) -> None:
         rows = [r for r in views.schedule_list(self.home) if not r.get("ended")]
@@ -710,7 +710,7 @@ class Bridge:
         if live is not None:
             self.serve.sessions.remove(live.id)
         self.store.unpair()
-        self.serve.hub.publish({"type": "channels", "channel": self.adapter.name})
+        self.serve.relay.publish({"type": "channels", "channel": self.adapter.name})
 
 
 def _scheduled(home, job_id: str) -> bool:

@@ -626,10 +626,10 @@ def approval_list(home: Home) -> list[vt.ApprovalRow]:
     return [approval_row(a, home) for a in outbox.waiting(home)]
 
 
-def inbox_counts(home: Home) -> vt.InboxCounts:
-    from ombro import inbox
+def hub_counts(home: Home) -> vt.HubCounts:
+    from ombro import hub
 
-    c = inbox.counts(home)
+    c = hub.counts(home)
     return {
         "needs_you": c["needs-you"],
         "done": c["done"],
@@ -640,15 +640,22 @@ def inbox_counts(home: Home) -> vt.InboxCounts:
     }
 
 
-def inbox_view(home: Home, kind: str | None = None) -> vt.InboxView:
-    """Everything that wants your attention: approvals, finished jobs, alerts and ideas."""
-    from ombro import inbox
+def hub_page(home: Home) -> vt.HubPage:
+    """The app's Hub: every job, approval and alert, running, new or completed."""
+    from ombro import hub
 
-    rows = inbox.feed(home)
+    return {"items": hub.page(home)}  # type: ignore[typeddict-item]
+
+
+def hub_view(home: Home, kind: str | None = None) -> vt.HubView:
+    """Everything that wants your attention: approvals, finished jobs, alerts and ideas."""
+    from ombro import hub
+
+    rows = hub.feed(home)
     if kind:
         wanted = {k.strip() for k in kind.split(",")}
         rows = [r for r in rows if r["kind"] in wanted]
-    return {"items": rows, "counts": inbox_counts(home)}  # type: ignore[typeddict-item]
+    return {"items": rows, "counts": hub_counts(home)}  # type: ignore[typeddict-item]
 
 
 def watch_list(home: Home) -> vt.WatchList:
@@ -898,14 +905,14 @@ def summary(home: Home) -> vt.Summary:
 
 
 def _new_alerts(home: Home) -> int:
-    """Alerts and ideas in the Inbox you haven't seen yet."""
-    from ombro import inbox
+    """Alerts and ideas in the Hub you haven't seen yet."""
+    from ombro import hub
 
-    return sum(1 for it in inbox.items(home) if it.status in ("new", "snoozed"))
+    return sum(1 for it in hub.items(home) if it.status in ("new", "snoozed"))
 
 
 def is_unseen(row: vt.JobRow) -> bool:
-    """Finished, with a report, and not yet seen: the Jobs page's "new" and the menu bar's alert."""
+    """Finished, with a report, and not yet seen: the Hub's "new" and the menu bar's alert."""
     return row["status"] != "running" and not row["seen_at"] and row["has_report"]
 
 

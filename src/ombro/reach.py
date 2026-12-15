@@ -1,11 +1,11 @@
-"""Reach: how what lands in the Inbox gets to you, and when it stays quiet.
+"""Reach: how what lands in the Hub gets to you, and when it stays quiet.
 
 Two ways out:
 - a banner: a system notification on the computer;
 - the chat app (Telegram), when one is paired.
 
 Who sends depends on what is running:
-- `ombro serve` running (the desktop app open, or a server): serve publishes a `notice` on its hub;
+- `ombro serve` running (the desktop app open, or a server): serve publishes a `notice` on its relay;
   the app shows it as a banner and the chat-app bridge sends it on. Jobs ending and approvals
   already reach the app and the bridge as they happen, so serve sends notices for alerts only.
 - nothing running (the app quit, a laptop with only the scheduler): each tick sends banners itself
@@ -13,14 +13,14 @@ Who sends depends on what is running:
   bridge lives in serve, and catches up when it starts.
 
 What an alert gets (`plan`):
-- proactivity off: nothing pushed; it waits in the Inbox.
+- proactivity off: nothing pushed; it waits in the Hub.
 - urgency now: a banner and the chat app.
 - urgency today: a banner on keen only.
 - urgency whenever: nothing pushed (the morning digest gathers those).
 - During quiet hours, pushes wait until they end, unless the alert would expire first.
 - No more than BANNERS_PER_HOUR banners in an hour: past that, one "N more" banner an hour.
 
-The ledger (<home>/inbox/.delivered.json) records what went where, so nothing is sent twice by
+The ledger (<home>/hub/.delivered.json) records what went where, so nothing is sent twice by
 serve and tick, nor by two ticks. On first use it starts from now: nothing older is announced.
 """
 
@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Protocol
 
-from ombro import inbox, mdfile
+from ombro import hub, mdfile
 from ombro.home import Home
 
 BANNERS_PER_HOUR = 4
@@ -126,7 +126,7 @@ class Plan:
     hold_until: datetime | None = None
 
 
-def plan(item: inbox.Item, *, proactivity: str, banners: bool, quiet_hours: str, now: datetime) -> Plan:
+def plan(item: hub.Item, *, proactivity: str, banners: bool, quiet_hours: str, now: datetime) -> Plan:
     if proactivity == "off":
         return Plan()
     if item.meta.get("digest"):
@@ -140,7 +140,7 @@ def plan(item: inbox.Item, *, proactivity: str, banners: bool, quiet_hours: str,
         return Plan()
     ends = quiet_until(quiet_hours, now)
     if ends is not None:
-        expires = inbox.parse_time(item.meta.get("expires"))
+        expires = hub.parse_time(item.meta.get("expires"))
         if expires is None or expires > ends:
             p.hold_until = ends
     return p
@@ -169,7 +169,7 @@ class Ledger:
 
 
 def _ledger_path(home: Home) -> Path:
-    return home.inbox_dir / ".delivered.json"
+    return home.hub_dir / ".delivered.json"
 
 
 @contextmanager
@@ -251,9 +251,9 @@ def run(home: Home, out: Out, *, now: datetime | None = None, everything: bool =
             if went:
                 lines.append(f"reach: {ref} by {', '.join(sorted(went))}")
 
-        fresh = [it for it in inbox.items(home, now=now) if it.status in ("new", "snoozed")]
+        fresh = [it for it in hub.items(home, now=now) if it.status in ("new", "snoozed")]
         for it in sorted(fresh, key=lambda i: str(i.meta.get("raised") or "")):
-            raised = inbox.parse_time(it.meta.get("updated") or it.meta.get("raised"))
+            raised = hub.parse_time(it.meta.get("updated") or it.meta.get("raised"))
             if raised is not None and raised.timestamp() < led.since:
                 continue
             p = plan(
@@ -273,7 +273,7 @@ def run(home: Home, out: Out, *, now: datetime | None = None, everything: bool =
         if led.folded and t - led.fold_told >= 3600 and led.banners_left(t) > 0:
             n = led.folded
             went = out.send(
-                TITLE, f"{n} more thing{'s' if n != 1 else ''} in your Inbox.", "fold", banner=True, chat=False
+                TITLE, f"{n} more thing{'s' if n != 1 else ''} in the Hub.", "fold", banner=True, chat=False
             )
             if went:
                 led.banners.append(t)
@@ -294,7 +294,7 @@ def _jobs_and_approvals(home: Home, led: Ledger, t: float, send: Callable[..., N
             meta, _ = jobs.read_job(d)
         except (OSError, mdfile.FrontMatterError):
             continue
-        finished = inbox.parse_time(meta.get("finished_at"))
+        finished = hub.parse_time(meta.get("finished_at"))
         if finished is None or finished.timestamp() < led.since:
             continue
         ended.append((ref, meta))
@@ -305,16 +305,16 @@ def _jobs_and_approvals(home: Home, led: Ledger, t: float, send: Callable[..., N
     elif ended:
         for ref, _ in ended[1:]:
             led.mark(ref, "banner", t)
-        send(ended[0][0], TITLE, f"{len(ended)} jobs finished. Their handovers are in Jobs.", True, False)
+        send(ended[0][0], TITLE, f"{len(ended)} jobs finished. Their handovers are in the Hub.", True, False)
 
     waiting = [a for a in outbox.waiting(home) if not led.went(f"a:{a.long_ref}", "banner")]
-    waiting = [a for a in waiting if (s := inbox.parse_time(a.meta.get("staged_at"))) and s.timestamp() >= led.since]
+    waiting = [a for a in waiting if (s := hub.parse_time(a.meta.get("staged_at"))) and s.timestamp() >= led.since]
     if waiting:
         for a in waiting[1:]:
             led.mark(f"a:{a.long_ref}", "banner", t)
         n = len(waiting)
         head = "An approval is requested" if n == 1 else f"{n} approvals are requested"
-        send(f"a:{waiting[0].long_ref}", TITLE, f"{head} in your Inbox.", True, False)
+        send(f"a:{waiting[0].long_ref}", TITLE, f"{head} in the Hub.", True, False)
 
 
 def _note_told(home: Home, led: Ledger, t: float) -> None:

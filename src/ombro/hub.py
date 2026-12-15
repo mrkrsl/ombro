@@ -1,4 +1,4 @@
-"""The Inbox: everything that wants your attention, in one place.
+"""The Hub: everything that wants your attention, in one place.
 
 Four kinds of item:
 - needs-you: approvals, read from each job's outbox (ombro.outbox). Decided there, as ever.
@@ -6,8 +6,8 @@ Four kinds of item:
 - heads-up: alerts, from watches and from schedules that report only what's new.
 - idea: things Ombro suggests you might want done.
 
-Approvals and finished jobs are not copied: the Inbox reads them where they live. Alerts and
-ideas are files of their own in <home>/inbox/, one Markdown file each:
+Approvals and finished jobs are not copied: the Hub reads them where they live. Alerts and
+ideas are files of their own in <home>/hub/, one Markdown file each:
 
     ---
     kind: heads-up            # heads-up | idea
@@ -31,6 +31,7 @@ raises the same thing twice. Closed files are tidied away after TIDY_DAYS.
 
 from __future__ import annotations
 
+import json
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -47,12 +48,14 @@ URGENCIES = ("now", "today", "whenever")
 OPEN = ("new", "seen", "snoozed")
 CLOSED = ("done", "dismissed", "expired")
 STATUSES = OPEN + CLOSED
-TIDY_DAYS = 7
+TIDY_DAYS = 30  # how long a closed alert stays under Completed; a starred one stays
+KIND_LABELS = {"needs-you": "Approval", "done": "Job", "heads-up": "Alert", "idea": "Idea"}
+PREVIEW_CHARS = 240
 TITLE_CHARS = 160
 BODY_CHARS = 4000
 
 
-class InboxError(ValueError):
+class HubError(ValueError):
     """Shown to the user as it is."""
 
 
@@ -80,7 +83,7 @@ def parse_time(value: Any) -> datetime | None:
 
 @dataclass
 class Item:
-    """An alert or an idea: one file in the inbox folder."""
+    """An alert or an idea: one file in the hub folder."""
 
     path: Path
     meta: dict[str, Any]
@@ -114,7 +117,7 @@ class Item:
         return u if u in URGENCIES else "today"
 
     def is_open(self, now: datetime | None = None) -> bool:
-        """Showing in the Inbox: not closed, not expired, and not snoozed for longer."""
+        """Showing in the Hub: not closed, not expired, and not snoozed for longer."""
         now = now or _now()
         if self.status in CLOSED:
             return False
@@ -133,7 +136,7 @@ class Item:
 @contextmanager
 def _lock(home: Home) -> Iterator[None]:
     """Watches, jobs, ticks and the app may all raise or change items at once."""
-    folder = home.inbox_dir
+    folder = home.hub_dir
     folder.mkdir(parents=True, exist_ok=True)
     try:
         import fcntl
@@ -157,7 +160,7 @@ def _load(path: Path) -> Item | None:
 
 
 def _all(home: Home) -> list[Item]:
-    folder = home.inbox_dir
+    folder = home.hub_dir
     if not folder.is_dir():
         return []
     out = [it for p in sorted(folder.glob("*.md")) if (it := _load(p)) is not None]
@@ -175,10 +178,10 @@ def _slug(text: str) -> str:
 
 def _new_path(home: Home, title: str, now: datetime) -> Path:
     base = f"{now.astimezone(timezone.utc).strftime('%Y-%m-%d-%H%M')}-{_slug(title)}"
-    path = home.inbox_dir / f"{base}.md"
+    path = home.hub_dir / f"{base}.md"
     n = 2
     while path.exists():
-        path = home.inbox_dir / f"{base}-{n}.md"
+        path = home.hub_dir / f"{base}-{n}.md"
         n += 1
     return path
 
@@ -200,10 +203,10 @@ def find(home: Home, ref: str) -> Item:
     if ref.startswith("i:"):
         ref = ref[2:]
     if not ref or "/" in ref or "\\" in ref or ref.startswith("."):
-        raise InboxError(f"No item {ref!r} in the Inbox.")
-    item = _load(home.inbox_dir / f"{ref}.md")
+        raise HubError(f"No item {ref!r} in the Hub.")
+    item = _load(home.hub_dir / f"{ref}.md")
     if item is None:
-        raise InboxError(f"No item {ref!r} in the Inbox.")
+        raise HubError(f"No item {ref!r} in the Hub.")
     return item
 
 
@@ -221,17 +224,17 @@ def raise_item(
     now: datetime | None = None,
     extra: dict[str, Any] | None = None,
 ) -> tuple[Item, bool]:
-    """Put an alert or idea in the Inbox. Returns the item and whether it is new.
+    """Put an alert or idea in the Hub. Returns the item and whether it is new.
 
     With a key already used: an open item is brought up to date (and is new to you again if its
     title changed); a closed one is left closed and nothing is raised."""
     if kind not in FILE_KINDS:
-        raise InboxError(f"An item raised in the Inbox is one of: {', '.join(FILE_KINDS)}.")
+        raise HubError(f"An item raised in the Hub is one of: {', '.join(FILE_KINDS)}.")
     if urgency not in URGENCIES:
-        raise InboxError(f"Urgency is one of: {', '.join(URGENCIES)}.")
+        raise HubError(f"Urgency is one of: {', '.join(URGENCIES)}.")
     title = _short(title, TITLE_CHARS)
     if not title:
-        raise InboxError("An item needs a title.")
+        raise HubError("An item needs a title.")
     body = str(body or "").strip()[:BODY_CHARS]
     now = now or _now()
     exp = parse_time(expires) if expires is not None else None
@@ -277,7 +280,7 @@ def raise_item(
 def set_status(home: Home, ref: str, status: str, *, now: datetime | None = None) -> Item:
     """seen, done, dismissed (or new again)."""
     if status not in ("new", "seen", "done", "dismissed"):
-        raise InboxError("Status is one of: new, seen, done, dismissed.")
+        raise HubError("Status is one of: new, seen, done, dismissed.")
     now = now or _now()
     with _lock(home):
         item = find(home, ref)
@@ -293,11 +296,11 @@ def set_status(home: Home, ref: str, status: str, *, now: datetime | None = None
 def snooze(home: Home, ref: str, until: datetime, *, now: datetime | None = None) -> Item:
     now = now or _now()
     if until <= now:
-        raise InboxError("Snooze until a time that's still to come.")
+        raise HubError("Snooze until a time that's still to come.")
     with _lock(home):
         item = find(home, ref)
         if item.status in CLOSED:
-            raise InboxError("That item is already closed.")
+            raise HubError("That item is already closed.")
         item.meta["status"] = "snoozed"
         item.meta["snoozed_until"] = _stamp(until)
         _save(item)
@@ -317,7 +320,7 @@ def snooze_until(choice: str, now: datetime | None = None) -> datetime:
         return (local + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
     t = parse_time(choice)
     if t is None:
-        raise InboxError('Snooze for "1h", "3h", "tomorrow", or until a time.')
+        raise HubError('Snooze for "1h", "3h", "tomorrow", or until a time.')
     return t
 
 
@@ -335,6 +338,7 @@ def tidy(home: Home, *, now: datetime | None = None) -> int:
     """Mark expired items so, and delete closed ones older than TIDY_DAYS. Returns how many went."""
     now = now or _now()
     gone = 0
+    starred = starred_refs(home)
     with _lock(home):
         for it in _all(home):
             expires = parse_time(it.meta.get("expires"))
@@ -342,7 +346,7 @@ def tidy(home: Home, *, now: datetime | None = None) -> int:
                 it.meta["status"] = "expired"
                 it.meta["expired_at"] = _stamp(expires)
                 _save(it)
-            if it.status in CLOSED:
+            if it.status in CLOSED and f"i:{it.ref}" not in starred:
                 closed = parse_time(it.meta.get(f"{it.status}_at") or it.meta.get("updated") or it.meta.get("raised"))
                 if closed is not None and now - closed > timedelta(days=TIDY_DAYS):
                     try:
@@ -353,7 +357,34 @@ def tidy(home: Home, *, now: datetime | None = None) -> int:
     return gone
 
 
-# -- the whole Inbox --------------------------------------------------------------------
+# -- starred, and approvals taken off the list ------------------------------------------------
+
+
+def _marks_path(home: Home) -> Path:
+    return home.hub_dir / ".marks.json"
+
+
+def _marks(home: Home) -> dict[str, list[str]]:
+    try:
+        data = json.loads(_marks_path(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    return {k: [str(r) for r in data.get(k) or []] for k in ("starred", "removed")}
+
+
+def _mark(home: Home, which: str, ref: str, on: bool) -> None:
+    with _lock(home):
+        marks = _marks(home)
+        marks[which] = [r for r in marks[which] if r != ref] + ([ref] if on else [])
+        mdfile.write_atomic(_marks_path(home), json.dumps(marks))
+
+
+def starred_refs(home: Home) -> set[str]:
+    return set(_marks(home)["starred"])
+
+
+# -- the whole Hub --------------------------------------------------------------------
 
 
 def feed(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -423,6 +454,158 @@ def feed(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
     return needs + rest
 
 
+# The argument that shows best what an approval would send: its words before its subject.
+_SAYS = ("body", "text", "message", "content", "description", "summary", "subject", "title")
+_previews: dict[str, tuple[float, str]] = {}  # a handover's first words, by its path, while it's unchanged
+
+
+def _first_words(text: Any) -> str:
+    """The first line that says something, without its Markdown."""
+    for line in str(text or "").splitlines():
+        line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)+", "", line)
+        line = re.sub(r"(\*\*|__|`)", "", line).strip()
+        if re.search(r"\w", line):
+            return _short(line, PREVIEW_CHARS)
+    return ""
+
+
+def _job_preview(job_dir: Path, meta: dict[str, Any]) -> str:
+    """The start of the handover's summary; a job without one shows its brief."""
+    from ombro.report import summary_of
+
+    path = job_dir / "report.md"
+    try:
+        stamp = path.stat().st_mtime
+        kept = _previews.get(str(path))
+        if kept is None or kept[0] != stamp:
+            kept = (stamp, _first_words(summary_of(path.read_text(encoding="utf-8", errors="replace"))))
+            _previews[str(path)] = kept
+        if kept[1]:
+            return kept[1]
+    except OSError:
+        pass
+    return _first_words(meta.get("brief"))
+
+
+def _approval_preview(args: Any, reason: str) -> str:
+    if isinstance(args, dict):
+        for key in _SAYS:
+            if isinstance(args.get(key), str) and (said := _first_words(args[key])):
+                return said
+    return _first_words(reason)
+
+
+def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Everything the Hub lists, newest first: jobs, approvals and alerts, each `running`, `new` or
+    `completed`, with whether it is starred.
+
+    New is what hasn't been dealt with: a finished job whose handover nobody has opened, an approval
+    still to decide, an alert not yet opened. Completed is the rest. Not listed: what was removed
+    (cleared jobs, removed approvals, dismissed alerts) and alerts snoozed for later."""
+    from ombro import jobs, outbox, views
+
+    now = now or _now()
+    marks = _marks(home)
+    starred, removed = set(marks["starred"]), set(marks["removed"])
+    rows: list[dict[str, Any]] = []
+
+    def add(ref: str, **row: Any) -> None:
+        base = {"preview": "", "body": "", "source": "", "job_id": "", "approval": "", "tool": ""}
+        rows.append({**base, **row, "ref": ref, "starred": ref in starred})
+
+    for d in jobs.all_jobs(home):
+        try:
+            j = views.job_row(d)
+            meta, _ = jobs.read_job(d)
+        except (OSError, mdfile.FrontMatterError):
+            continue
+        running = bool(j["active"])
+        if not j.get("cleared_at"):
+            add(
+                f"j:{d.name}",
+                type="job",
+                state="running" if running else "new" if views.is_unseen(j) else "completed",
+                title=j["name"],
+                preview="" if running else _job_preview(d, meta),
+                when=str((j["started_at"] if running else j["finished_at"]) or j["created_at"] or ""),
+                status=str(j["status"] or ""),
+                source=str(j["source"] or ""),
+                job_id=d.name,
+                removable=not running,
+            )
+        for a in outbox.actions(d):
+            ref = f"a:{a.long_ref}"
+            if ref in removed:
+                continue
+            waiting = a.status in outbox.WAITING
+            add(
+                ref,
+                type="approval",
+                state="new" if waiting else "completed",
+                title=a.summary(TITLE_CHARS),
+                preview=_approval_preview(a.arguments, str(a.meta.get("reason") or "")),
+                when=str(a.meta.get("staged_at") or ""),
+                status=a.status,
+                source=f"job:{a.job_id}",
+                job_id=a.job_id,
+                approval=a.long_ref,
+                tool=a.tool,
+                removable=not waiting,  # one still to decide is declined, not hidden
+            )
+    for it in _all(home):
+        if it.status == "dismissed" or (it.status == "snoozed" and not it.is_open(now) and not _expired(it, now)):
+            continue
+        fresh = it.status in ("new", "snoozed") and it.is_open(now)
+        add(
+            f"i:{it.ref}",
+            type="alert",
+            state="new" if fresh else "completed",
+            title=it.title,
+            preview=_first_words(it.body),
+            body=it.body,
+            when=str(it.meta.get("updated") or it.meta.get("raised") or ""),
+            status="new" if fresh else it.status,
+            source=str(it.meta.get("source") or ""),
+            job_id=str(it.meta.get("job_id") or ""),
+            removable=True,
+            **(
+                {"action": str(it.meta["action"]), "site": str(it.meta.get("site") or "")}
+                if it.meta.get("action")
+                else {}
+            ),
+        )
+    return sorted(rows, key=lambda r: r["when"], reverse=True)
+
+
+def _expired(it: Item, now: datetime) -> bool:
+    expires = parse_time(it.meta.get("expires"))
+    return expires is not None and expires <= now
+
+
+def _remove(home: Home, ref: str, now: datetime) -> dict[str, Any]:
+    """Take one item off the list. Nothing is deleted: a job's handover and files stay, as do an
+    approval's record and what it did."""
+    from ombro import jobs, outbox
+
+    if ref.startswith("j:"):
+        try:
+            jobs.clear_job(jobs.find_job(home, ref[2:]))
+        except jobs.StillRunning as e:
+            raise HubError(str(e)) from None
+    elif ref.startswith("a:"):
+        if outbox.find(home, ref[2:]).status in outbox.WAITING:
+            raise HubError("It still waits for you: approve or decline it.")
+        _mark(home, "removed", ref, True)
+    else:
+        with _lock(home):
+            item = find(home, ref)
+            item.meta.update({"status": "dismissed", "dismissed_at": _stamp(now), "was": item.status})
+            _save(item)
+    _mark(home, "starred", ref, False)
+    return {"ref": ref, "status": "removed"}
+
+
 def counts(home: Home, *, now: datetime | None = None) -> dict[str, int]:
     """Open items by kind, and `new`: what you haven't seen yet (approvals and unread jobs count)."""
     now = now or _now()
@@ -440,19 +623,44 @@ def counts(home: Home, *, now: datetime | None = None) -> dict[str, int]:
 
 
 def act(home: Home, ref: str, action: str, *, until: str = "", now: datetime | None = None) -> dict[str, Any]:
-    """Do one of an item's actions: seen, done, dismiss, not_this_kind, snooze.
+    """Do one of an item's actions: star, unstar, remove and restore, for any item; seen, done, dismiss,
+    not_this_kind, snooze.
 
     Approvals are decided on the approvals routes, not here. For a finished job, seen, done and
     dismiss all mark its report seen."""
-    from ombro import jobs
+    from ombro import jobs, outbox
 
     now = now or _now()
     ref = str(ref or "").strip()
+    if not re.match(r"^[aji]:.", ref):
+        ref = f"i:{ref}"
+    if action in ("star", "unstar"):
+        if ref.startswith("i:"):
+            find(home, ref)
+        elif ref.startswith("j:"):
+            jobs.find_job(home, ref[2:])
+        else:
+            outbox.find(home, ref[2:])
+        _mark(home, "starred", ref, action == "star")
+        return {"ref": ref, "status": "starred" if action == "star" else "not starred"}
+    if action == "remove":
+        return _remove(home, ref, now)
+    if action == "restore":  # back on the list, after Remove
+        if ref.startswith("j:"):
+            jobs.restore_job(jobs.find_job(home, ref[2:]))
+        elif ref.startswith("a:"):
+            _mark(home, "removed", ref, False)
+        else:
+            with _lock(home):
+                item = find(home, ref)
+                item.meta["status"] = item.meta.pop("was", "seen")
+                _save(item)
+        return {"ref": ref, "status": "restored"}
     if ref.startswith("a:"):
-        raise InboxError("Approve or decline it: approvals are decided on their own.")
+        raise HubError("Approve or decline it: approvals are decided on their own.")
     if ref.startswith("j:"):
         if action not in ("seen", "done", "dismiss"):
-            raise InboxError("A finished job can be marked seen.")
+            raise HubError("A finished job can be marked seen.")
         job_dir = jobs.find_job(home, ref[2:])
         return {"ref": ref, "seen": jobs.mark_seen(job_dir)}
     if action == "snooze":
@@ -464,5 +672,5 @@ def act(home: Home, ref: str, action: str, *, until: str = "", now: datetime | N
     elif action == "dismiss":
         item = set_status(home, ref, "dismissed", now=now)
     else:
-        raise InboxError("The actions are: seen, done, dismiss, not_this_kind, snooze.")
+        raise HubError("The actions are: star, unstar, remove, restore, seen, done, dismiss, not_this_kind, snooze.")
     return {"ref": f"i:{item.ref}", "status": item.status}

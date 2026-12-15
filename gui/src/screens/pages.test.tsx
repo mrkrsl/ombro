@@ -1,14 +1,17 @@
-// The pages' own rules: cron from a choice of when, a report's two parts, and how a job's status reads.
-import { render, screen, within } from "@testing-library/react";
+// The pages' own rules: cron from a choice of when, a report's two parts, and the Hub: its list and its items' pages.
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ApprovalRow, JobRow } from "../api/types";
+import type { ApprovalDetail, HubItem, Report } from "../api/types";
 import { approvalTitle, argumentLines } from "../store/approvals";
 import { splitReport } from "../store/conversation";
+import { hubDate, hubSections } from "../store/hub";
 import { useStore } from "../store/store";
-import { Approvals } from "./Approvals";
+import { AlertPage } from "./AlertPage";
+import { ApprovalPage } from "./ApprovalPage";
 import { BriefPage } from "./BriefPage";
-import { Jobs, statusText } from "./Jobs";
+import { Hub } from "./Hub";
+import { ReportPage } from "./ReportPage";
 import { cronFor, timingFor, whenFields } from "./Scheduled";
 
 describe("the pages", () => {
@@ -56,30 +59,17 @@ describe("the pages", () => {
     expect(splitReport("Only a report.").record).toBe("");
   });
 
-  it("says how a job stands", () => {
-    expect(statusText("running", true, null)).toBe("Running");
-    expect(statusText("stopped_by_limit", false, null)).toBe("Stopped by limit");
-  });
-
   it("keeps a page's notice on that page only", () => {
-    useStore.setState({ api: null, screen: "jobs", toasts: [] });
+    useStore.setState({ api: null, screen: "hub", toasts: [] });
     useStore.getState().say("That job made no files.");
-    useStore.getState().show("jobs");
+    useStore.getState().show("hub");
     expect(useStore.getState().toasts.map((t) => t.text)).toEqual(["That job made no files."]);
-    useStore.getState().show("approvals");
+    useStore.getState().show("scheduled");
     expect(useStore.getState().toasts).toEqual([]);
   });
 });
 
-describe("approvals", () => {
-  const row: ApprovalRow = { ref: "ab12-1", crews: ["Default Crew"], long_ref: "invented-20261114-1200-1", job_id: "invented-20261114-1200",
-    job_name: "Invented", status: "pending", tool: "mcp.fake.post_message", summary: "text: invented",
-    role: "poster", reason: "The spec asks.", class: "external", edited: false,
-    arguments: { channel: "news", text: "invented" } };
-
-  beforeEach(() => useStore.setState({ approvals: [row, { ...row, ref: "ab12-2", long_ref: "invented-20261114-1200-2", summary: "text: another",
-    arguments: { channel: "news", text: "another" } }] }));
-
+describe("approvals, in words", () => {
   it("says what an approval will do, in words", () => {
     expect(approvalTitle("mcp.sheets.post_message", { channel: "news", text: "The reservoir is full" }))
       .toBe("Post message in Sheets: “The reservoir is full”");
@@ -94,199 +84,151 @@ describe("approvals", () => {
     expect(argumentLines(form, "browser.submit")).toEqual([
       ["Page", "https://bakery.example/order"], ["Your name", "Ada"], ["Button", "Place order"]]);
   });
+});
 
-  it("approves only what is ticked", async () => {
-    const seen: string[][] = [];
-    useStore.setState({ decide: async (_approve: boolean, refs: string[]) => { seen.push(refs); return []; } });
-    render(<Approvals />);
-    const approve = screen.getByRole("button", { name: /Approve/ });
-    expect(approve).toBeDisabled();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Choose Post message in Fake: “another”" }));
-    expect(approve).toHaveTextContent("Approve (1)");
-    await userEvent.click(approve);
-    expect(seen).toEqual([["invented-20261114-1200-2"]]);
+const item = (over: Partial<HubItem>): HubItem => ({
+  ref: "j:digest-1", type: "job", state: "completed", starred: false, removable: true, title: "Email digest", preview: "23 kept.",
+  body: "", when: "2026-12-14T12:16:00Z", status: "completed", source: "", job_id: "digest-1", approval: "", tool: "", ...over,
+});
+const running = item({ ref: "j:busy", title: "Teapot prices", state: "running", preview: "", removable: false, job_id: "busy" });
+const fresh = item({ ref: "j:fresh", title: "Fresh", state: "new", job_id: "fresh" });
+const asks = item({ ref: "a:fresh-1", type: "approval", state: "new", title: "to: rosi", tool: "composio.gmail.CREATE_EMAIL_DRAFT",
+  preview: "Hi Rosi, thanks.", removable: false, approval: "fresh-1", starred: true });
+const alert = item({ ref: "i:trains", type: "alert", state: "new", title: "Trains to Manchester", body: "The **09:36**.", preview: "The 09:36.", job_id: "" });
+const done = item({});
+const ALL = { narrow: false, running: true, completed: true, summary: true };
+
+describe("the Hub", () => {
+  beforeEach(() => useStore.setState({ hub: [running, fresh, asks, alert, done], hubFilter: "all", hubPrefs: ALL, api: null, remote: false }));
+  const sections = () => screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  const line = (title: string, within_ = "New") =>
+    within(screen.getByRole("region", { name: within_ })).getByText(title).closest("li") as HTMLElement;
+
+  it("lists running, new, starred and completed, a starred item in both its places", () => {
+    render(<Hub />);
+    expect(sections()).toEqual(["Running (1)", "New (3)", "Starred (1)", "Completed (1)"]);
+    expect(screen.getAllByText("Create email draft in Gmail (via Composio)")).toHaveLength(2);
+    expect(within(line("Trains to Manchester")).getByText("The 09:36.")).toBeInTheDocument();
+    expect(within(line("Fresh")).getByText(hubDate(fresh.when))).toBeInTheDocument();
   });
 
-  it("shows an opened skill as formatted Markdown, with its own Approve and Decline", async () => {
-    const seen: [boolean, string[]][] = [];
-    const detail = { ...row, ref: "ab12-2", tool: "skills.propose", arguments: { name: "invented" },
-      skill: { name: "invented", text: "---\nname: invented\n---\n# Invented skill\n\nDo **this** first.",
-        adds: "Every invented job follows it without its brief repeating it.",
-        jobs: ["invented-survey-20261101-0900"] } };
+  it("filters by type, and to the starred alone", () => {
+    const shown = (f: Parameters<typeof hubSections>[1]) => hubSections([running, fresh, asks, alert, done], f, ALL).map((s) => `${s.id} ${s.items.length}`);
+    expect(shown("jobs")).toEqual(["running 1", "new 1", "completed 1"]);
+    expect(shown("approvals")).toEqual(["new 1", "starred 1"]);
+    expect(shown("alerts")).toEqual(["new 1"]);
+    expect(shown("starred")).toEqual(["starred 1"]);
+  });
+
+  it("counts what's new in the menu, shows no nought, and folds to its icons", async () => {
+    useStore.setState({ hub: [fresh, done] });
+    render(<Hub />);
+    const menu = screen.getByRole("navigation", { name: "Hub" });
+    const names = () => within(menu).getAllByRole("button").slice(1).map((b) => b.textContent?.trim());
+    expect(names()).toEqual(["All (1)", "Approvals", "Jobs (1)", "Alerts", "Starred"]);
+    await userEvent.click(within(menu).getByRole("button", { name: "Hide the menu's names" }));
+    expect(names()).toEqual(["", "", "", "", ""]);
+    expect(within(menu).getByRole("button", { name: "Jobs (1)" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("ombro.hub")!).narrow).toBe(true);
+  });
+
+  it("hides running and completed items from the menu's switches, and remembers", async () => {
+    render(<Hub />);
+    await userEvent.click(screen.getByRole("switch", { name: "Running (1)" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Completed (1)" }));
+    expect(sections()).toEqual(["New (3)", "Starred (1)"]);
+    expect(screen.getByRole("switch", { name: "Completed (1)" })).not.toBeChecked();
+    expect(JSON.parse(localStorage.getItem("ombro.hub")!)).toMatchObject({ running: false, completed: false });
+  });
+
+  it("opens a line by its type, stars it and removes it; a running job only stars and stops", async () => {
+    const did: string[] = [];
     useStore.setState({
-      approvals: [row, { ...row, ref: "ab12-2", long_ref: "invented-20261114-1200-2", tool: "skills.propose",
-        arguments: { name: "invented" } }],
-      call: (async () => detail) as never,
-      decide: async (approve: boolean, refs: string[]) => { seen.push([approve, refs]); return []; },
+      openItem: (i) => { did.push(`open ${i.ref}`); },
+      hubAct: async (ref, action) => { did.push(`${action} ${ref}`); },
+      removeItem: async (i) => { did.push(`remove ${i.ref}`); },
+      stopJob: async (id) => { did.push(`stop ${id}`); },
     });
-    render(<Approvals />);
-    await userEvent.click(screen.getAllByRole("button", { name: "Show the detail" })[1]);
-    expect(await screen.findByRole("heading", { name: "Invented skill" })).toBeInTheDocument();
-    expect(screen.getByText("this").tagName).toBe("STRONG");
-    expect(screen.getByText("What it adds over a brief:")).toBeInTheDocument();
-    expect(screen.getByText(/Every invented job follows it/)).toBeInTheDocument();
-    expect(screen.getByText("Earlier jobs of its kind:")).toBeInTheDocument();
-    expect(screen.getByText(/invented-survey-20261101-0900/)).toBeInTheDocument();
-    expect(screen.getByText("If you decline it, Ombro won't suggest it again.")).toBeInTheDocument();
-    // Nothing ticked: the opened one's own buttons work all the same.
-    const opened = within(document.querySelector(".approval-open") as HTMLElement);
-    expect(opened.getByRole("button", { name: "Approve" })).toBeEnabled();
-    await userEvent.click(opened.getByRole("button", { name: "Decline" }));
-    expect(seen).toEqual([[false, ["invented-20261114-1200-2"]]]);
+    render(<Hub />);
+    await userEvent.click(screen.getByRole("button", { name: "Fresh" }));
+    await userEvent.click(within(line("Fresh")).getByRole("button", { name: "Star it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Fresh from the Hub" }));
+    // An approval still to decide is declined, not hidden.
+    expect(screen.queryByRole("button", { name: /Remove Create email/ })).toBeNull();
+    const busy = line("Teapot prices", "Running");
+    expect(screen.queryByRole("button", { name: "Teapot prices" })).toBeNull();
+    await userEvent.click(within(busy).getByRole("button", { name: "Star it" }));
+    await userEvent.click(within(busy).getByRole("button", { name: "Stop" }));
+    await userEvent.click(within(busy).getByRole("button", { name: "Yes" }));
+    expect(did).toEqual(["open j:fresh", "star j:fresh", "remove j:fresh", "star j:busy", "stop busy"]);
   });
 
-  it("tells apart two jobs' approvals with the same short reference", async () => {
-    // Two jobs started in the same minute: both actions are `1015-1`.
+  it("says when the rest is only hidden", () => {
+    useStore.setState({ hub: [done], hubPrefs: { ...ALL, completed: false } });
+    render(<Hub />);
+    expect(screen.getByText(/Nothing new\. Running or completed items are hidden/)).toBeInTheDocument();
+  });
+});
+
+describe("the Hub's item pages", () => {
+  const report = { job_id: "digest-1", name: "Email digest", finished_at: done.when, created_at: null, chat: null, deliverables: [],
+    report: "# Handover\n\n## Summary\n\nThe digest is ready.\n\n## What was done\n\nI read the mail.\n" } as unknown as Report;
+
+  beforeEach(() => useStore.setState({ hub: [asks, alert, done], hubPrefs: ALL, api: null, remote: false }));
+
+  it("shows a job's handover under its title, and folds the summary for the next one too", async () => {
+    useStore.setState({ report, screen: "report" });
+    const { unmount } = render(<ReportPage />);
+    expect(screen.getByRole("heading", { level: 1, name: "Email digest" })).toBeInTheDocument();
+    expect(screen.getByText("The digest is ready.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Summary" }));
+    expect(screen.queryByText("The digest is ready.")).toBeNull();
+    expect(screen.queryByText("I read the mail.")).toBeNull();
+    unmount();
+    render(<ReportPage />);
+    expect(screen.getByRole("button", { name: "Summary" })).toHaveAttribute("aria-expanded", "false");
+    for (const name of ["Back to the Hub", "Star it", "Job details", "Open its files", "Remove it from the Hub"])
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  });
+
+  it("decides an approval on its page, by its long reference", async () => {
+    const decided: [boolean, string[]][] = [];
+    const detail = { ref: "1", long_ref: "fresh-1", status: "pending", tool: asks.tool, role: "assistant", reason: "The brief asks.",
+      arguments: { to: "rosi", body: "Hi Rosi, thanks." }, job_name: "Fresh", edited: false, skill: null } as unknown as ApprovalDetail;
     const asked: string[] = [];
-    const seen: string[][] = [];
     useStore.setState({
-      approvals: [{ ...row, ref: "1015-1", long_ref: "gophers-20261117-1015-1" },
-        { ...row, ref: "1015-1", long_ref: "reservoir-20261117-1015-1", arguments: { channel: "news", text: "another" } }],
-      call: (async (fn: (api: { get: (path: string) => Promise<unknown> }) => Promise<unknown>) =>
-        fn({ get: async (path: string) => { asked.push(path); return { ...row, skill: null }; } })) as never,
-      decide: async (_approve: boolean, refs: string[]) => { seen.push(refs); return []; },
+      screenArgs: asks.ref,
+      call: (async (fn: (api: unknown) => unknown) => fn({ get: async (p: string) => { asked.push(p); return detail; } })) as never,
+      decide: async (approve, refs) => { decided.push([approve, refs]); return []; },
     });
-    render(<Approvals />);
-    await userEvent.click(screen.getAllByRole("button", { name: "Show the detail" })[1]);
-    expect(asked).toEqual(["/approvals/reservoir-20261117-1015-1"]);
-    await userEvent.click(within(document.querySelector(".approval-open") as HTMLElement).getByRole("button", { name: "Approve" }));
-    expect(seen).toEqual([["reservoir-20261117-1015-1"]]);
+    render(<ApprovalPage />);
+    expect(await screen.findByText("Hi Rosi, thanks.")).toBeInTheDocument();
+    expect(asked).toEqual(["/approvals/fresh-1"]);
+    expect(screen.queryByRole("button", { name: "Remove it from the Hub" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(decided).toEqual([[true, ["fresh-1"]]]);
   });
 
-  it("closes an approval that can't be opened, rather than leaving it opening", async () => {
-    useStore.setState({ call: (async () => undefined) as never });
-    render(<Approvals />);
-    await userEvent.click(screen.getAllByRole("button", { name: "Show the detail" })[0]);
-    expect(screen.queryByText("Opening…")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Show the detail" })).toHaveLength(2);
-  });
-});
-
-describe("the Inbox's alerts", () => {
-  const alert = { ref: "i:2026-12-14-0930-clash", kind: "heads-up", title: "Thursday's 10:00 clashes with the dentist",
-    body: "Move one of them?", when: "2026-12-14T09:30:00Z", urgency: "now", status: "new", source: "watch:calendar",
-    job_id: "", approval: "" };
-
-  it("lists alerts under the approvals, each with its actions", async () => {
-    const done: [string, string, string | undefined][] = [];
-    useStore.setState({ approvals: [], alerts: [alert],
-      inboxAct: async (ref: string, action: string, until?: string) => { done.push([ref, action, until]); } });
-    render(<Approvals />);
-    expect(screen.getByRole("heading", { name: "Inbox" })).toBeInTheDocument();
-    expect(screen.getByText("Nothing is waiting for your approval.")).toBeInTheDocument();
-    expect(screen.getByText(/clashes with the dentist/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Snooze till tomorrow" }));
+  it("gives an alert its text, a reminder and Not this kind", async () => {
+    const did: [string, string, string | undefined][] = [];
+    useStore.setState({ screenArgs: alert.ref, hubAct: async (ref, action, until) => { did.push([ref, action, until]); } });
+    render(<AlertPage />);
+    expect(screen.getByText("09:36")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+    expect(useStore.getState().screen).toBe("hub"); // dealt with: back to the list
+    act(() => useStore.setState({ screenArgs: alert.ref }));
     await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
-    expect(done).toEqual([[alert.ref, "snooze", "tomorrow"], [alert.ref, "not_this_kind", undefined]]);
-  });
-
-  it("shows no alerts section when there are none", () => {
-    useStore.setState({ approvals: [], alerts: [] });
-    render(<Approvals />);
-    expect(screen.queryByRole("heading", { name: "Heads-up and ideas" })).not.toBeInTheDocument();
-  });
-});
-
-describe("the Jobs page", () => {
-  const job: JobRow = { job_id: "invented-20261117-0900", name: "Invented", crews: ["default"], status: "completed",
-    active: false, brief: "An invented brief", source: "chat", created_at: null, started_at: null,
-    finished_at: "2026-11-17T09:10:00Z", limit_hit: null, total_tokens: 10, waiting: 0, seen_at: "2026-11-17T09:11:00Z",
-    has_report: true, path: "/jobs/invented-20261117-0900", chat: null, cleared_at: null };
-  const running: JobRow = { ...job, job_id: "busy-20261117-0930", name: "Busy", status: "running", active: true,
-    finished_at: null, seen_at: null, has_report: false };
-  const fresh: JobRow = { ...job, job_id: "fresh-20261117-1000", name: "Fresh", seen_at: null };
-  const failed: JobRow = { ...job, job_id: "failed-20261117-1005", name: "Failed", status: "failed", seen_at: null,
-    has_report: false };
-  const gone: JobRow = { ...job, job_id: "old-20261116-0800", name: "Old", cleared_at: "2026-11-17T10:00:00Z" };
-
-  it("offers Job details for running jobs too, and the handover and Clear only for finished ones", async () => {
-    const briefs: string[] = [];
-    const cleared: (string | undefined)[] = [];
-    useStore.setState({
-      jobs: [running, job],
-      readBrief: async (id: string) => { briefs.push(id); },
-      clearJobs: async (id?: string) => { cleared.push(id); },
-    });
-    render(<Jobs />);
-    const busy = screen.getByText("Busy").closest(".item") as HTMLElement;
-    expect(within(busy).queryByRole("button", { name: "Clear" })).toBeNull();
-    await userEvent.click(within(busy).getByRole("button", { name: "Job details" }));
-    const done = screen.getByText("Invented").closest(".item") as HTMLElement;
-    const names = within(done).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names).toEqual(["Invented", "View", "Job details", "Files", "Clear"]);
-    await userEvent.click(within(done).getByRole("button", { name: "Clear" }));
-    expect(briefs).toEqual(["busy-20261117-0930"]);
-    expect(cleared).toEqual(["invented-20261117-0900"]);
-  });
-
-  it("lists newly completed, running and past jobs under their own headings", () => {
-    useStore.setState({ jobs: [fresh, running, job, failed] });
-    render(<Jobs />);
-    const lists = screen.getAllByRole("heading", { level: 2 }).map((h) => [
-      h.textContent,
-      within(h.parentElement as HTMLElement).getAllByText(/^(Fresh|Busy|Invented|Failed)$/).map((n) => n.textContent),
-    ]);
-    // A job that ended without a handover has nothing to see, so it goes straight to Past Jobs.
-    expect(lists).toEqual([
-      ["Newly completed", ["Fresh"]],
-      ["Running", ["Busy"]],
-      ["Past Jobs", ["Invented", "Failed"]],
-    ]);
-  });
-
-  it("opens a finished job's handover from its name, as View does", async () => {
-    const read: string[] = [];
-    useStore.setState({ jobs: [running, job], readHandover: async (id: string) => { read.push(id); } });
-    render(<Jobs />);
-    await userEvent.click(screen.getByRole("button", { name: "Invented" }));
-    await userEvent.click(screen.getByRole("button", { name: "View" }));
-    expect(read).toEqual(["invented-20261117-0900", "invented-20261117-0900"]);
-    expect(screen.queryByRole("button", { name: "Busy" })).toBeNull();
-  });
-
-  it("hides a list with no jobs", () => {
-    useStore.setState({ jobs: [job] });
-    render(<Jobs />);
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Past Jobs"]);
-  });
-
-  it("says Save to this computer on a remote server", () => {
-    useStore.setState({ jobs: [job], remote: true });
-    render(<Jobs />);
-    expect(screen.getByRole("button", { name: "Save to this computer" })).toBeInTheDocument();
-    useStore.setState({ remote: false });
+    expect(did).toEqual([[alert.ref, "snooze", "tomorrow"], [alert.ref, "not_this_kind", undefined]]);
   });
 
   it("offers to discuss a brief in a new chat", async () => {
     const discussed: string[] = [];
     useStore.setState({
-      brief: { ...job, spec: "# Invented\n\nCount the invented teapots." },
+      brief: { ...report, spec: "# Invented\n\nCount the invented teapots." } as never,
       discussBrief: async (id: string) => { discussed.push(id); },
     });
     render(<BriefPage />);
     await userEvent.click(screen.getByRole("button", { name: "Discuss this brief" }));
-    expect(discussed).toEqual(["invented-20261117-0900"]);
-  });
-
-  it("asks before clearing all finished jobs", async () => {
-    const cleared: (string | undefined)[] = [];
-    useStore.setState({ jobs: [running, job], clearJobs: async (id?: string) => { cleared.push(id); } });
-    render(<Jobs />);
-    await userEvent.click(screen.getByRole("button", { name: "Clear all finished" }));
-    expect(cleared).toEqual([]);
-    expect(screen.getByText(/Clear 1 finished job from this list\?/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
-    expect(cleared).toEqual([undefined]);
-  });
-
-  it("hides cleared jobs until asked, and can put one back", async () => {
-    const back: string[] = [];
-    useStore.setState({ jobs: [job, gone], restoreJob: async (id: string) => { back.push(id); } });
-    render(<Jobs />);
-    expect(screen.queryByText("Old")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Show cleared jobs (1)" }));
-    const old = screen.getByText("Old").closest(".item") as HTMLElement;
-    await userEvent.click(within(old).getByRole("button", { name: "Put back" }));
-    expect(back).toEqual(["old-20261116-0800"]);
+    expect(discussed).toEqual(["digest-1"]);
   });
 });

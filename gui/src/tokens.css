@@ -5,6 +5,13 @@
 :root {
   --alert: #ffae00; /* the dot beside something new, and a notice's action */
   --alert-red: #c60000; /* the dot beside a problem */
+  /* What an item of the Hub is: its badge there, its dot on the home screen. */
+  --job: #0069a6;
+  --approval: #87a558;
+  --alerted: #d79300;
+  --star: #ffd400;
+  --star-off: #c4c4c4;
+  --hub-running: #1a1a1a; /* a job at work: a dark bar in the list */
 
   --bg: #ffffff;
   --text: #000000;
@@ -79,6 +86,8 @@
 }
 
 :root[data-theme="dark"] {
+  --star-off: #6e6e6e;
+  --hub-running: #000000;
   --bg: #1e1e1e;
   --text: #ffffff;
   --strong: #ffffff;
