@@ -1,5 +1,5 @@
 // The Settings pages against a fake serve: what each shows, and what it sends. All data is invented.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Client } from "../../api/serve";
@@ -13,6 +13,7 @@ import { approvalTitle } from "../../store/approvals";
 import { sendKey, signInText } from "./Tools";
 import { shortPath } from "./common";
 import { folderSlug } from "./Circle";
+import { everyWords } from "./Watching";
 
 const readSkillFolder = vi.hoisted(() => vi.fn());
 vi.mock("../../platform", async (original) => ({ ...(await original<typeof import("../../platform")>()), readSkillFolder }));
@@ -87,6 +88,10 @@ function fakeApi(): Client {
 
 function sent(method: string, path: string): unknown {
   return calls.find(([m, p]) => m === method && p === path)?.[2];
+}
+/** The same, of the last such call. */
+function lastSent(method: string, path: string): unknown {
+  return calls.filter(([m, p]) => m === method && p === path).at(-1)?.[2];
 }
 
 const browser = { choice: "auto", using: "Google Chrome", endpoint: null, problem: null,
@@ -1062,25 +1067,26 @@ describe("Settings › Your circle", () => {
 
 describe("Settings › Watching", () => {
   const watching = {
-    watches: [{ name: "calendar", title: "Calendar", source: "calendar", every: "15m", calendars: ["google"],
+    watches: [{ name: "calendar", title: "Calendar", source: "calendar", every: "15m 00s", calendars: ["google-2"],
       folder: "", rules_note: "", sites: [], rule: "Clashes and travel.", enabled: true, catch_up: true, problem: null,
       looked: null }],
-    calendars: [{ name: "google", host: "calendar.google.com" }],
+    calendars: [{ name: "google", title: "Mark", host: "calendar.google.com" },
+      { name: "google-2", title: "Linda and Mark", host: "calendar.google.com" }],
     tokens_today: 14000, allowance: 60000,
-    upcoming: [], upcoming_text: "- 2026-12-18 10:00 · Meeting in Manchester (from chat, 14 Dec)",
-    not_interested: ["2026-12-14: Alert: Standing 1:1 moved"], composio: false, folders: ["vault"],
+    upcoming: [{ key: "2026-12-18T1000:meeting", day: "2026-12-18", time: "10:00", text: "Meeting in Manchester", source: "from chat, 14 Dec" }],
+    not_interested: ["2026-12-14: Alert: Standing 1:1 moved"], composio: false, folders: [{ name: "vault", path: "/Users/ada/Documents/notes" }],
   };
 
   beforeEach(() => {
     replies["/watches"] = watching;
-    replies["/preferences"] = { ...prefs, proactivity: "standard", quiet_hours: "22:00-07:30", digest_at: "07:30" };
+    replies["/preferences"] = { ...prefs, proactivity: "attentive", quiet_hours: "22:00-07:30", digest_at: "07:30" };
     useStore.setState({ settingsPage: "watching" });
   });
 
   it("shows the level, the digest, quiet hours and today's tokens, and saves a new level", async () => {
     render(<Settings />);
     const level = await screen.findByLabelText("Proactivity");
-    expect([...(level as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Off", "Standard", "Keen"]);
+    expect([...(level as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Off", "Attentive (default)", "Keen"]);
     expect(screen.getByLabelText("Morning digest time")).toHaveValue("07:30");
     expect(screen.getByLabelText("Quiet from")).toHaveValue("22:00");
     expect(screen.getByText("Watches used 14k of 60k tokens today.")).toBeInTheDocument();
@@ -1089,27 +1095,61 @@ describe("Settings › Watching", () => {
     expect(sent("PUT", "/preferences")).toEqual({ proactivity: "keen" });
   });
 
-  it("lists calendars by host and adds one from its link", async () => {
+  it("lists calendars by their own titles and adds one from its link", async () => {
     render(<Settings />);
-    expect(await screen.findByText("calendar.google.com")).toBeInTheDocument();
-    replies["POST /calendars"] = { ...watching, name: "outlook", events: 12 };
+    expect((await screen.findAllByText("Linda and Mark"))[0]).toHaveClass("item-name");
+    expect(screen.getAllByText("calendar.google.com")).toHaveLength(2);
+    replies["POST /calendars"] = { ...watching, name: "family", title: "Family", events: 12 };
     await userEvent.type(screen.getByLabelText("Calendar link"), "webcal://outlook.invalid/x.ics");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(sent("POST", "/calendars")).toEqual({ url: "webcal://outlook.invalid/x.ics" });
-    expect(await screen.findByText("Added outlook: 12 events in the next two weeks.")).toBeInTheDocument();
+    expect(await screen.findByText("Added Family: 12 events in the next two weeks.")).toBeInTheDocument();
   });
 
-  it("adds a web watch", async () => {
+  it("says what a watch looks at and how often, in words", async () => {
     render(<Settings />);
-    await userEvent.click(await screen.findByRole("button", { name: "New watch" }));
-    await userEvent.selectOptions(screen.getByLabelText("What to watch"), "web");
-    await userEvent.type(screen.getByLabelText("What to tell you about"), "Under £120");
-    await userEvent.type(screen.getByLabelText("Pages"), "https://shop.invalid/dress");
+    const row = (await screen.findByRole("switch", { name: "Calendar on" })).closest(".item") as HTMLElement;
+    expect(row).toHaveTextContent("Linda and Mark·every 15 minutes·Clashes and travel.");
+    expect([everyWords("6h 00m"), everyWords("1h 30m"), everyWords("1m 00s")]).toEqual(["6 hours", "1 hour 30 minutes", "1 minute"]);
+  });
+
+  it("adds a calendar watch: every calendar ticked to begin with, and named only when some are left out", async () => {
+    render(<Settings />);
     replies["POST /watches"] = watching;
-    const adds = screen.getAllByRole("button", { name: "Add" });
-    await userEvent.click(adds[adds.length - 1]);
-    expect(sent("POST", "/watches")).toEqual({ source: "web",
-      rule: "Under £120", calendars: [], folder: "", rules_note: "", sites: ["https://shop.invalid/dress"] });
+    const add = async () => userEvent.click(await screen.findByRole("button", { name: "Add new" }));
+    const save = async () => userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await add();
+    await userEvent.type(screen.getByLabelText("What to watch for"), "Birthdays");
+    await save();
+    expect(lastSent("POST", "/watches")).toEqual({ source: "calendar", rule: "Birthdays", calendars: [], folder: "", sites: [] });
+    await add();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Mark" }));
+    await save();
+    expect(lastSent("POST", "/watches")).toMatchObject({ calendars: ["google-2"] });
+    await add();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Mark" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Linda and Mark" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("adds a web watch and a folder watch", async () => {
+    render(<Settings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add new" }));
+    await userEvent.selectOptions(screen.getByLabelText("What to watch"), "web");
+    await userEvent.type(screen.getByLabelText("What to watch for"), "Under £120");
+    await userEvent.type(screen.getByLabelText("Which pages?"), "https://shop.invalid/dress");
+    replies["POST /watches"] = watching;
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(lastSent("POST", "/watches")).toEqual({ source: "web", rule: "Under £120", calendars: [], folder: "", sites: ["https://shop.invalid/dress"] });
+    await userEvent.click(await screen.findByRole("button", { name: "Add new" }));
+    await userEvent.selectOptions(screen.getByLabelText("What to watch"), "folder");
+    expect(screen.getByRole("option", { name: "~/Documents/notes" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(lastSent("POST", "/watches")).toMatchObject({ source: "folder", folder: "vault" });
+    await userEvent.click(await screen.findByRole("button", { name: "Add new" }));
+    await userEvent.selectOptions(screen.getByLabelText("What to watch"), "folder");
+    await userEvent.click(screen.getByRole("button", { name: "added as a Connected folder" }));
+    expect(useStore.getState().settingsPage).toBe("folders");
   });
 
   it("checks a watch now and says what it found", async () => {
@@ -1119,14 +1159,24 @@ describe("Settings › Watching", () => {
     expect(await screen.findByText("1 new in the Hub")).toBeInTheDocument();
   });
 
-  it("saves what's coming up as changed, and forgets a not-interested line", async () => {
+  it("adds, changes and removes what's coming up, and forgets a not-interested line", async () => {
     render(<Settings />);
-    const box = await screen.findByLabelText("Coming up");
-    await userEvent.clear(box);
-    await userEvent.type(box, "- 2026-12-20 · Lunch with Sam");
-    replies["PUT /upcoming"] = watching;
-    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
-    expect(sent("PUT", "/upcoming")).toEqual({ text: "- 2026-12-20 · Lunch with Sam" });
+    expect(await screen.findByText(/^Fri 18 Dec 2026, 10:00/)).toBeInTheDocument();
+    replies["POST /upcoming"] = watching;
+    await userEvent.click(screen.getByRole("button", { name: "Edit Meeting in Manchester" }));
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-12-18");
+    fireEvent.change(screen.getByLabelText("Time (optional)"), { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(lastSent("POST", "/upcoming")).toEqual({ key: "2026-12-18T1000:meeting", day: "2026-12-18", time: "", text: "Meeting in Manchester" });
+    await userEvent.click(await screen.findByRole("button", { name: "Add something" }));
+    await userEvent.type(screen.getByLabelText("What is it?"), "Half day at school");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled(); // no date yet
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-16" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(lastSent("POST", "/upcoming")).toEqual({ key: "", day: "2026-12-16", time: "", text: "Half day at school" });
+    replies["DELETE /upcoming/2026-12-18T1000%3Ameeting"] = { ...watching, upcoming: [] };
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Meeting in Manchester" }));
+    expect(screen.queryByText("Meeting in Manchester")).toBeNull();
     replies["PUT /not-interested"] = { ...watching, not_interested: [] };
     const forget = screen.getByText("2026-12-14: Alert: Standing 1:1 moved").closest("li") as HTMLElement;
     await userEvent.click(within(forget).getByRole("button", { name: "Remove" }));

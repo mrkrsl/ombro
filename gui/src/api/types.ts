@@ -1537,11 +1537,12 @@ export interface WatchList {
     [k: string]: string;
   }[];
   composio: boolean;
-  folders: string[];
+  folders: {
+    [k: string]: string;
+  }[];
   not_interested: string[];
   tokens_today: number;
   upcoming: UpcomingRow[];
-  upcoming_text: string;
   watches: WatchRow[];
 }
 /**

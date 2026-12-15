@@ -2520,6 +2520,12 @@ input[type="checkbox"]:not([role="switch"]) {
   padding-left: 14px; /* under the heading's words */
 }
 
+.hub-none {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--muted);
+}
+
 .hub-empty b {
   font-weight: 600;
 }
@@ -3103,6 +3109,70 @@ input[type="checkbox"]:not([role="switch"]) {
 
 .form-row select {
   min-width: 260px;
+}
+
+/* Settings › Watching: a new watch's questions, and the form for something coming up. */
+.settings-section h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--strong);
+  margin: 36px 0 14px;
+}
+
+.new-watch .form-row {
+  margin: 0 0 22px;
+}
+
+.new-watch .text-area {
+  min-height: 88px;
+}
+
+.new-watch fieldset {
+  border: 0;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.new-watch legend {
+  padding: 0;
+  margin-bottom: 12px;
+}
+
+.tick-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  color: var(--text);
+}
+
+.tick-line + .tick-line {
+  margin-top: 12px;
+}
+
+.row-block > .coming-up {
+  padding-bottom: 20px;
+}
+
+.coming-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 14px 0 8px;
+}
+
+.coming-form .field {
+  margin: 0;
+}
+
+.coming-form .field.grow {
+  flex: 1 1 260px;
+}
+
+.coming-form .text-input[type="date"],
+.coming-form .text-input[type="time"] {
+  width: auto;
 }
 
 /* Settings › You › What's on your plate: one card for each thing you have on. */

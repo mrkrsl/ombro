@@ -1,12 +1,13 @@
 """Initiative: Ombro suggesting things you might want done.
 
 Ideas go in the Hub (kind idea), each with its reason in one line. Nothing starts from one: you take
-it up (it becomes a brief, a schedule or a watch, in a chat) or you don't. Four come from the idea
+it up (it becomes a brief, a schedule or a watch, in a chat) or you don't. Five come from the idea
 pass, one model call that reads what Ombro already knows:
 
 - prepare: something dated is coming and needs work first;
 - habit: work you've asked for more than once, that could be a schedule;
 - watch: something you keep checking, that Ombro could keep an eye on;
+- fix: a job whose results you keep having to put right, so its brief needs changing;
 - quiet: work that was going on and has stopped.
 
 Two more come without it: the next task after a job started from a chat (raised by the job itself,
@@ -18,7 +19,7 @@ rests on, and `supported` checks that those lines are real and enough for its ki
 isn't backed is dropped, however good it sounds. With too little to go on, no model is called.
 
 When: once a day at the digest's time, and after a job ends; never more than PASSES a day, and not
-at all when no idea could be raised anyway (`room`). Standard raises one idea a day, and none while
+at all when no idea could be raised anyway (`room`). Attentive raises one idea a day, and none while
 one is still unread; Keen up to three. Tokens count against the watches' allowance for the day.
 """
 
@@ -33,9 +34,10 @@ from typing import Any, Callable
 
 from ombro import hub, mdfile
 from ombro.home import Home
+from ombro.watches import CAN_SEE
 
-PER_DAY = {"off": 0, "standard": 1, "keen": 3}  # new ideas
-PASSES = {"standard": 3, "keen": 6}  # model calls looking for them
+PER_DAY = {"off": 0, "attentive": 1, "keen": 3}  # new ideas
+PASSES = {"attentive": 3, "keen": 6}  # model calls looking for them
 DEFAULT_AT = "07:30"  # the daily pass, when there's no digest time
 RETRY = timedelta(hours=1)  # after a model problem
 LOOK_AHEAD_DAYS = 14
@@ -54,7 +56,7 @@ MAX_OUTPUT = 3_000
 TIMEOUT = 120
 
 # What taking an idea up starts, by its kind.
-ACTIONS = {"prepare": "brief", "habit": "schedule", "watch": "watch", "quiet": "brief"}
+ACTIONS = {"prepare": "brief", "habit": "schedule", "watch": "watch", "fix": "fix", "quiet": "brief"}
 
 
 @dataclass
@@ -105,7 +107,7 @@ def room(home: Home, now: datetime | None = None) -> int:
         return 0
     found = hub.items(home, now=now, include_closed=True)
     ideas = [it for it in found if it.kind == "idea" and not follow_up(it)]
-    if level == "standard" and any(it.status == "new" and it.is_open(now) for it in ideas):
+    if level == "attentive" and any(it.status == "new" and it.is_open(now) for it in ideas):
         return 0
     today = now.astimezone().date()
     raised = [hub.parse_time(it.meta.get("raised")) for it in ideas]
@@ -272,7 +274,7 @@ def supported(kind: str, cited: list[Evidence], today: date) -> bool:
         return bool(dated) or any(e.ref[0] == "c" for e in cited)
     if kind == "habit":  # the same work, at least twice, that no schedule runs yet
         return len([e for e in past if not e.scheduled]) >= 2
-    if kind == "watch":
+    if kind in ("watch", "fix"):
         return len(past) >= 2 or any(e.ref[0] == "c" for e in cited)
     if kind == "quiet":  # at least two, and nothing lately
         days = [e.day for e in past if e.day]
@@ -333,7 +335,10 @@ a weak idea costs more goodwill than a missed one.
 Kinds of idea:
 - prepare: something dated is coming and plainly needs work first that a job could do.
 - habit: they've asked for the same work at least twice, with no schedule for it. Offer one.
-- watch: something they keep checking or asking about, that you could keep an eye on.
+- watch: something they keep checking or asking about, that you could keep an eye on. Mind that
+  {can_see}.
+- fix: they've had to put a job's results right, or doubted them, more than once. Offer to change
+  that job's brief, and say what would change. Never offer a watch on a job instead.
 - quiet: work that was going on has stopped, and it looks forgotten rather than finished.
 
 Rules:
@@ -373,7 +378,7 @@ def _prompt(home: Home, evidence: list[Evidence], most: int, now: datetime) -> l
         ]
     )
     return [
-        {"role": "system", "content": RULES.format(name=name, most=most, s="" if most == 1 else "s")},
+        {"role": "system", "content": RULES.format(name=name, most=most, s="" if most == 1 else "s", can_see=CAN_SEE)},
         {"role": "user", "content": user},
     ]
 

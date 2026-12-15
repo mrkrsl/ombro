@@ -1,25 +1,33 @@
-// Settings › Watching: what Ombro keeps an eye on. How proactive it is (Off, Standard, Keen), the
+// Settings › Watching: what Ombro keeps an eye on. How proactive it is (Off, Attentive, Keen), the
 // morning digest and quiet hours, how alerts reach you; the calendars it can read; the watches; what
 // it has heard is coming (upcoming.md); and what you've said you're not interested in.
-// An interim layout: Mark's design pass will arrange it.
 
 import { useState } from "react";
-import type { Preferences, WatchList, WatchRow } from "../../api/types";
+import type { Preferences, UpcomingRow, WatchList, WatchRow } from "../../api/types";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { openLink } from "../../platform";
 import { useStore } from "../../store/store";
-import { Field, Info, Item, Problem, Saved, useAction, useView } from "./common";
+import { Field, Info, Item, Problem, Saved, shortPath, useAction, useView } from "./common";
 
 export const LEVELS: [string, string, string][] = [
   ["off", "Off", "Ombro doesn't look ahead or keep an eye on anything by itself."],
-  ["standard", "Standard", "Tells you when something needs you, and looks things up for what's coming. Looks two days ahead."],
+  ["attentive", "Attentive (default)", "Tells you when something needs you, and looks things up for what's coming. Looks two days ahead."],
   ["keen", "Keen", "Looks a week ahead, does more homework, and tells you more."],
 ];
 
 const KINDS: [string, string][] = [
-  ["calendar", "A calendar"],
-  ["folder", "A notes folder"],
-  ["web", "Web pages"],
+  ["calendar", "Something in a calendar"],
+  ["web", "Something on the web"],
+  ["folder", "In a notes folder"],
 ];
+
+const RULE_EXAMPLES: Record<string, string> = {
+  calendar: "e.g. Clashes, prep I need to do, travel I should book. Ignore my standing 1:1s.",
+  web: "e.g. The green dress in size 12, under £120",
+  folder: "e.g. Deadlines for clients, anything overdue",
+};
+
+const COMPOSIO = "composio:googlecalendar";
 
 const CALENDAR_GUIDE = "https://ombro.app/docs/watching/calendars/";
 
@@ -27,13 +35,25 @@ function thousands(n: number): string {
   return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
 }
 
+/** A calendar as you know it: by its own title, not the name its link is kept under. */
+function calendarTitle(name: string, calendars: WatchList["calendars"]): string {
+  if (name === COMPOSIO) return "Google Calendar (Composio)";
+  return calendars.find((c) => c.name === name)?.title ?? name;
+}
+
 /** What a watch looks at, in a few words. */
-export function watchSource(w: WatchRow): string {
+export function watchSource(w: WatchRow, calendars: WatchList["calendars"]): string {
   if (w.source === "folder") return `The ${w.folder ?? ""} folder`;
   if (w.source === "web") return (w.sites ?? []).map((s) => s.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]).join(", ");
   if (w.source === "upcoming") return "What you've mentioned";
-  const cals = w.calendars.map((c) => (c === "composio:googlecalendar" ? "Google Calendar (Composio)" : c));
-  return cals.length ? cals.join(", ") : "Every calendar";
+  return w.calendars.map((c) => calendarTitle(c, calendars)).join(", ") || "All calendars";
+}
+
+/** "15m 00s" → "15 minutes", "6h 00m" → "6 hours", "1h 30m" → "1 hour 30 minutes" */
+export function everyWords(every: string): string {
+  const units: Record<string, string> = { h: "hour", m: "minute", s: "second" };
+  const parts = [...every.matchAll(/(\d+)([hms])/g)].filter((m) => Number(m[1]) > 0);
+  return parts.map((m) => `${Number(m[1])} ${units[m[2]]}${Number(m[1]) === 1 ? "" : "s"}`).join(" ") || every;
 }
 
 export function Watching() {
@@ -46,7 +66,7 @@ export function Watching() {
   if (!view.data || !prefs.data) return <Problem text={view.problem || prefs.problem} />;
   const w = view.data;
   const p = prefs.data;
-  const level = p.proactivity ?? "standard";
+  const level = p.proactivity ?? "attentive";
 
   async function setPref(key: string, value: string | boolean) {
     const next = await run((api) => api.put<Preferences>("/preferences", { [key]: value }));
@@ -161,7 +181,7 @@ function Calendars({ view, onChange }: { view: WatchList; onChange: (v: WatchLis
             keys and never shown again.
           </p>
           <p>
-            <a href={CALENDAR_GUIDE} target="_blank" rel="noreferrer">
+            <a href={CALENDAR_GUIDE} onClick={(e) => { e.preventDefault(); void openLink(CALENDAR_GUIDE); }}>
               How to find your calendar's link
             </a>
           </p>
@@ -172,7 +192,7 @@ function Calendars({ view, onChange }: { view: WatchList; onChange: (v: WatchLis
         {view.calendars.map((c) => (
           <Item
             key={c.name}
-            name={c.name}
+            name={c.title}
             details={[c.host]}
             actions={
               <ConfirmButton
@@ -201,11 +221,11 @@ function Calendars({ view, onChange }: { view: WatchList; onChange: (v: WatchLis
             className="primary small"
             disabled={!link.trim()}
             onClick={async () => {
-              const v = await run((api) => api.post<WatchList & { name: string; events: number }>("/calendars", { url: link.trim() }));
+              const v = await run((api) => api.post<WatchList & { title: string; events: number }>("/calendars", { url: link.trim() }));
               if (v) {
                 onChange(v);
                 setLink("");
-                setAdded(`Added ${v.name}: ${v.events} event${v.events === 1 ? "" : "s"} in the next two weeks.`);
+                setAdded(`Added ${v.title}: ${v.events} event${v.events === 1 ? "" : "s"} in the next two weeks.`);
               }
             }}
           >
@@ -238,13 +258,11 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
   const [checked, setChecked] = useState<Record<string, string>>({});
   return (
     <section className="settings-section">
-      <h2>Watches</h2>
-      {view.watches.length === 0 && (
-        <p className="field-hint">
-          No watches yet. Even so, Ombro looks ahead at what you've mentioned to it (below). Add one, or ask in a chat:
-          "keep an eye on my calendar".
-        </p>
-      )}
+      <h2>What Ombro watches</h2>
+      <p className="lede">
+        Define things that you want Ombro to regularly watch for here. These could be changes on websites, something
+        specific in one of your calendars, or tasks coming due in a folder of notes.
+      </p>
       <div className="rows">
         {view.watches.map((w) => (
           <div key={w.name} className="row-block">
@@ -252,8 +270,8 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
               name={w.title}
               title={w.rule}
               details={[
-                watchSource(w) === w.title ? "" : watchSource(w), // named after what it looks at: said once
-                `every ${w.every}`,
+                watchSource(w, view.calendars) === w.title ? "" : watchSource(w, view.calendars), // said once
+                `every ${everyWords(w.every)}`,
                 w.problem ? <span className="problem-inline">Problem: {w.problem}</span> : w.rule,
                 checked[w.name],
               ]}
@@ -312,14 +330,13 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
           </div>
         ))}
       </div>
+      <h3>Add a new watch</h3>
       {adding ? (
         <NewWatch view={view} onCancel={() => setAdding(false)} onAdded={(v) => { onChange(v); setAdding(false); }} />
       ) : (
-        <div className="actions">
-          <button className="primary" onClick={() => setAdding(true)}>
-            New watch
-          </button>
-        </div>
+        <button className="primary" onClick={() => setAdding(true)}>
+          Add new
+        </button>
       )}
       <Problem text={problem} />
     </section>
@@ -327,17 +344,20 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
 }
 
 function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () => void; onAdded: (v: WatchList) => void }) {
-  const { run, problem } = useAction();
+  const { run, problem, busy } = useAction();
+  const showSettings = useStore((s) => s.showSettings);
   const [kind, setKind] = useState("calendar");
   const [rule, setRule] = useState("");
-  const [cals, setCals] = useState<string[]>([]);
-  const [folder, setFolder] = useState(view.folders[0] ?? "");
-  const [rulesNote, setRulesNote] = useState("");
+  const links = view.calendars.map((c) => c.name);
+  // Every link is ticked to begin with. Composio's is only when there's no link: both may be the same calendar.
+  const [cals, setCals] = useState<string[]>(links.length > 0 || !view.composio ? links : [COMPOSIO]);
+  const [folder, setFolder] = useState(view.folders[0]?.name ?? "");
   const [sites, setSites] = useState("");
-  const calendars = [...view.calendars.map((c) => c.name), ...(view.composio ? ["composio:googlecalendar"] : [])];
-  const ready = kind === "calendar" ? calendars.length > 0 : kind === "folder" ? !!folder : !!sites.trim();
+  const calendars = [...links, ...(view.composio ? [COMPOSIO] : [])];
+  const everyLink = links.length > 0 && cals.length === links.length && links.every((c) => cals.includes(c));
+  const ready = kind === "calendar" ? cals.length > 0 : kind === "folder" ? !!folder : !!sites.trim();
   return (
-    <div className="new-schedule">
+    <div className="new-watch">
       <div className="form-row">
         <select aria-label="What to watch" value={kind} onChange={(e) => setKind(e.target.value)}>
           {KINDS.map(([v, label]) => (
@@ -347,83 +367,92 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
           ))}
         </select>
       </div>
-      <Field label="What to tell you about" hint="In your words. Ombro tells you only what this says matters.">
+      <Field label="What to watch for">
         <textarea
           className="text-area"
-          aria-label="What to tell you about"
-          rows={2}
-          placeholder={
-            kind === "web"
-              ? "The green dress in a size 12, under £120"
-              : kind === "folder"
-                ? "Deadlines for clients, and anything overdue"
-                : "Clashes, prep I haven't done, travel to book. Ignore my standing 1:1s."
-          }
+          aria-label="What to watch for"
+          rows={3}
+          placeholder={RULE_EXAMPLES[kind]}
           value={rule}
           onChange={(e) => setRule(e.target.value)}
         />
       </Field>
-      {kind === "calendar" && calendars.length > 0 && (
-        <Field label="Calendars" hint="None chosen: every calendar link.">
-          <span className="form-row">
+      {kind === "calendar" &&
+        (calendars.length > 0 ? (
+          <fieldset>
+            <legend className="field-label">Which calendar?</legend>
             {calendars.map((c) => (
-              <label key={c} className="muted">
+              <label key={c} className="tick-line">
                 <input
                   type="checkbox"
                   checked={cals.includes(c)}
                   onChange={(e) => setCals(e.target.checked ? [...cals, c] : cals.filter((x) => x !== c))}
-                />{" "}
-                {c === "composio:googlecalendar" ? "Google Calendar (Composio)" : c}
+                />
+                {calendarTitle(c, view.calendars)}
               </label>
             ))}
-          </span>
-        </Field>
-      )}
-      {kind === "calendar" && calendars.length === 0 && (
-        <p className="field-hint">Add a calendar above first.</p>
+          </fieldset>
+        ) : (
+          <p className="field-hint">Add a calendar first, under Calendars above.</p>
+        ))}
+      {kind === "web" && (
+        <div className="field">
+          <span className="field-label">Which pages?</span>
+          <span className="field-hint">Add up to 5 pages, one on each line. Each one gets read every 6 hours.</span>
+          <textarea
+            className="text-area"
+            aria-label="Which pages?"
+            rows={4}
+            placeholder="e.g. https://example.com"
+            value={sites}
+            onChange={(e) => setSites(e.target.value)}
+          />
+        </div>
       )}
       {kind === "folder" && (
-        <>
-          <Field label="Folder" hint={view.folders.length ? "One of your shared folders. Ombro only reads it." : "Share a folder first, in Folders."}>
-            <select aria-label="Folder" value={folder} onChange={(e) => setFolder(e.target.value)}>
-              {view.folders.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Rules note (optional)" hint="A note in that folder whose words Ombro adds to the rule, like Ombro rules.md.">
-            <input className="text-input" aria-label="Rules note" value={rulesNote} onChange={(e) => setRulesNote(e.target.value)} />
-          </Field>
-        </>
+        <div className="field">
+          <span className="field-label">Which folder?</span>
+          <span className="field-hint">
+            Ombro can use any folder you have already{" "}
+            <button className="link-button" onClick={() => showSettings("folders")}>
+              added as a Connected folder
+            </button>
+            .
+          </span>
+          {view.folders.length > 0 && (
+            <span className="form-row tight">
+              <select aria-label="Which folder?" value={folder} onChange={(e) => setFolder(e.target.value)}>
+                {view.folders.map((f) => (
+                  <option key={f.name} value={f.name}>
+                    {shortPath(f.path)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
+        </div>
       )}
-      {kind === "web" && (
-        <Field label="Pages" hint="Up to five web addresses, one a line. Read every six hours.">
-          <textarea className="text-area" aria-label="Pages" rows={3} value={sites} onChange={(e) => setSites(e.target.value)} />
-        </Field>
-      )}
-      <div className="actions">
+      <div className="form-actions">
         <button
           className="primary"
-          disabled={!ready}
+          disabled={!ready || busy}
           onClick={async () => {
             const v = await run((api) =>
               api.post<WatchList>("/watches", {
                 source: kind,
-                rule,
-                calendars: kind === "calendar" ? cals : [],
+                rule: rule.trim(),
+                // Every link: none named, so one added later is watched too.
+                calendars: kind === "calendar" && !everyLink ? cals : [],
                 folder: kind === "folder" ? folder : "",
-                rules_note: kind === "folder" ? rulesNote : "",
                 sites: kind === "web" ? sites.split("\n").map((s) => s.trim()).filter(Boolean) : [],
               }),
             );
             if (v) onAdded(v);
           }}
         >
-          Add
+          Save
         </button>
-        <button className="text-button" onClick={onCancel}>
+        <button className="text-button strong" onClick={onCancel}>
           Cancel
         </button>
       </div>
@@ -432,50 +461,116 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
   );
 }
 
+/** "Fri 18 Dec 2026, 10:00" */
+export function comingWhen(row: Pick<UpcomingRow, "day" | "time">): string {
+  const day = new Date(`${row.day}T12:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  return row.time ? `${day.replace(",", "")}, ${row.time}` : day.replace(",", "");
+}
+
 function Upcoming({ view, onChange }: { view: WatchList; onChange: (v: WatchList) => void }) {
-  const { run, problem, busy } = useAction();
-  const [text, setText] = useState<string | null>(null);
-  const [saved, setSaved] = useState(0);
-  const shown = text ?? view.upcoming_text;
+  const { run, problem } = useAction();
+  const [open, setOpen] = useState<string | null>(null); // the row being changed, by key; "" a new one
+  const done = (v: WatchList) => {
+    onChange(v);
+    setOpen(null);
+  };
   return (
     <section className="settings-section">
       <h2>Coming up</h2>
-      <p className="field-hint">
-        Dates Ombro has heard about, from your chats and jobs, so it can look ahead for you. Add your own, one a
-        line: the date, the time if there is one, and what it is. Change or take out any line.
+      <p className="lede">
+        When Ombro learns from your chats and jobs that something is coming up, it notes it here, so it can look ahead
+        for you. Change or remove anything it has noted, or add your own. There's no need to add what's already in your
+        calendars.
       </p>
-      <textarea
-        className="text-area"
-        aria-label="Coming up"
-        placeholder="18 Dec 10:00 Meeting in Manchester"
-        rows={Math.min(12, Math.max(3, shown.split("\n").length + 1))}
-        value={shown}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <div className="form-actions">
-        <button
-          className="primary"
-          disabled={busy || text === null || text === view.upcoming_text}
-          onClick={async () => {
-            const v = await run((api) => api.put<WatchList>("/upcoming", { text: shown }));
-            if (v) {
-              onChange(v);
-              setText(null);
-              setSaved(Date.now());
-            }
-          }}
-        >
-          Save
-        </button>
-        {text !== null && text !== view.upcoming_text && (
-          <button className="secondary" onClick={() => setText(null)}>
-            Cancel
-          </button>
-        )}
-        <Saved when={saved} />
+      <div className="rows">
+        {view.upcoming.map((u) => (
+          <div key={u.key} className="row-block">
+            {open === u.key ? (
+              <ComingForm row={u} onCancel={() => setOpen(null)} onSaved={done} />
+            ) : (
+              <Item
+                name={u.text}
+                details={[comingWhen(u), u.source]}
+                actions={
+                  <>
+                    <button className="text-button strong" aria-label={`Edit ${u.text}`} onClick={() => setOpen(u.key)}>
+                      Edit
+                    </button>
+                    <button
+                      className="text-button strong"
+                      aria-label={`Remove ${u.text}`}
+                      onClick={async () => {
+                        const v = await run((api) => api.del<WatchList>(`/upcoming/${encodeURIComponent(u.key)}`));
+                        if (v) onChange(v);
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </>
+                }
+              />
+            )}
+          </div>
+        ))}
       </div>
+      {open === "" ? (
+        <ComingForm onCancel={() => setOpen(null)} onSaved={done} />
+      ) : (
+        <div className="form-actions">
+          <button className="primary" onClick={() => setOpen("")}>
+            Add something
+          </button>
+        </div>
+      )}
       <Problem text={problem} />
     </section>
+  );
+}
+
+/** Something coming up: its day, its time if it has one, and what it is. With `row`, that one changed. */
+function ComingForm({ row, onCancel, onSaved }: { row?: UpcomingRow; onCancel: () => void; onSaved: (v: WatchList) => void }) {
+  const { run, problem, busy } = useAction();
+  const [day, setDay] = useState(row?.day ?? "");
+  const [time, setTime] = useState(row?.time ?? "");
+  const [text, setText] = useState(row?.text ?? "");
+  return (
+    <form
+      className="coming-up"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const v = await run((api) => api.post<WatchList>("/upcoming", { key: row?.key ?? "", day, time, text: text.trim() }));
+        if (v) onSaved(v);
+      }}
+    >
+      <div className="coming-form">
+        <Field label="Date">
+          <input className="text-input" type="date" aria-label="Date" value={day} onChange={(e) => setDay(e.target.value)} />
+        </Field>
+        <Field label="Time (optional)">
+          <input className="text-input" type="time" aria-label="Time (optional)" value={time} onChange={(e) => setTime(e.target.value)} />
+        </Field>
+        <label className="field grow">
+          <span className="field-label">What is it?</span>
+          <input
+            className="text-input"
+            aria-label="What is it?"
+            placeholder="e.g. Meeting in Manchester"
+            maxLength={200}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="form-actions">
+        <button className="primary" type="submit" disabled={busy || !day || !text.trim()}>
+          Save
+        </button>
+        <button className="text-button strong" type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <Problem text={problem} />
+    </form>
   );
 }
 

@@ -5,7 +5,7 @@ import { MarkdownFile } from "../components/Markdown";
 import type { HubItem } from "../api/types";
 import { useStore } from "../store/store";
 
-const TAKE_UP: Record<string, string> = { brief: "Brief it", schedule: "Schedule it", watch: "Keep an eye on it" };
+const TAKE_UP: Record<string, string> = { brief: "Brief it", schedule: "Schedule it", watch: "Keep an eye on it", fix: "Fix the brief" };
 
 /** The button that takes an item up in a new chat: what an idea offers, or a brief from an alert.
  * None for Ombro's own notes (the morning digest, the watches' tokens) and those with another way on. */

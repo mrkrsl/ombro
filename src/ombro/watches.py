@@ -6,7 +6,7 @@ and its rule, in your words, in the body:
     ---
     source: calendar        # calendar (more to come: folder, web, upcoming)
     every: 15m
-    look_ahead: 2d          # empty: from Proactivity (standard 2 days, keen 7)
+    look_ahead: 2d          # empty: from Proactivity (attentive 2 days, keen 7)
     lead: {meeting: 1d, travel: 2d}
     calendars: [google]     # ICS links by name (secrets/calendars.env), or composio:googlecalendar
     catch_up: true          # after the machine was asleep, look at what came due meanwhile
@@ -63,7 +63,7 @@ WEB_READ_CHARS = 40_000  # of a page, read each look, and kept to compare with n
 WEB_FINDING_CHARS = 4_000  # of what changed, given to the judge
 WEB_TIMEOUT = 90
 MIN_EVERY = 5 * 60
-LOOK_AHEAD = {"standard": 2 * 86400, "keen": 7 * 86400}
+LOOK_AHEAD = {"attentive": 2 * 86400, "keen": 7 * 86400}
 DEFAULT_LEAD = {"meeting": 86400, "travel": 2 * 86400, "all_day": 86400, "deadline": 3 * 86400}
 FOLDER_SUFFIXES = (".md", ".markdown", ".txt")
 FOLDER_MAX_FILES = 5_000
@@ -74,9 +74,9 @@ UPCOMING_RULE = (
     "These are things the person mentioned to Ombro. Tell them in good time about anything they may need to "
     "prepare for, travel to or not forget."
 )
-ALLOWANCE = {"off": 0, "standard": 60_000, "keen": 200_000}  # watch tokens a day, look-ups included
-LOOKUP_CAP = {"standard": 30_000, "keen": 100_000}  # tokens for one look-up job
-LOOKUPS_PER_DAY = {"standard": 3, "keen": 10}
+ALLOWANCE = {"off": 0, "attentive": 60_000, "keen": 200_000}  # watch tokens a day, look-ups included
+LOOKUP_CAP = {"attentive": 30_000, "keen": 100_000}  # tokens for one look-up job
+LOOKUPS_PER_DAY = {"attentive": 3, "keen": 10}
 LOOKUP_SPEC = """\
 A quick look-up Ombro started by itself, for the watch "{watch}". Nobody asked for this job: keep
 it small.
@@ -877,7 +877,7 @@ def check(
     state = read_state(home, w.name)
     last = hub.parse_time(state.get("looked"))
     slept = last is not None and (now - last).total_seconds() > SLEPT * w.every
-    look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["standard"])
+    look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["attentive"])
     kw: dict[str, Any] = {"composio_read": composio_read} if composio_read else {}
     if read_page:
         kw["read_page"] = read_page
@@ -891,7 +891,7 @@ def check(
     if fresh and w.source == "folder":
         w.notes = rules_note_text(home, w)
     if fresh:
-        allowance = ALLOWANCE.get(prefs.proactivity, ALLOWANCE["standard"])
+        allowance = ALLOWANCE.get(prefs.proactivity, ALLOWANCE["attentive"])
         if used_today(home, now) >= allowance:
             out.skipped = "the watches' tokens for today are used up"
             _say_used_up(home, now)
@@ -930,6 +930,13 @@ def check(
     new_state["judged"] = judged
     write_state(home, w.name, new_state)
     return out
+
+
+# For Ombro, wherever it might suggest or offer one: the whole of what a watch can look at.
+CAN_SEE = (
+    "a watch can look only at their calendars, at up to five web pages, or at the due dates of tasks and notes in "
+    "a folder they've shared. It can't see Ombro's own jobs, schedules or handovers, nor other changes to files"
+)
 
 
 def title_for(source: str, sites: list[str], folder: str) -> str:

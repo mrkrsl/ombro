@@ -69,21 +69,21 @@ export function keepClosedCard(refs: string[], ref: string): string[] {
 
 export type Section = { id: "running" | "new" | "starred" | "completed"; title: string; items: HubItem[] };
 
-/** The list's sections in order, empty ones left out. A starred item is in Starred as well as where
- * it belongs; the Starred filter shows that section alone. */
+/** The list's sections in order. New, Starred and Completed are always there, empty or not, unless the
+ * filter holds nothing at all; Running only while something runs. A starred item is in Starred as well
+ * as where it belongs; the Starred filter shows that section alone. */
 export function hubSections(items: HubItem[], filter: HubFilter, show: Pick<HubPrefs, "running" | "completed">): Section[] {
   const here = ofFilter(items, filter);
+  if (here.length === 0 && filter !== "all") return [];
   const starred: Section = { id: "starred", title: "Starred", items: here.filter((i) => i.starred) };
-  const all: Section[] =
-    filter === "starred"
-      ? [starred]
-      : [
-          { id: "running", title: "Running", items: show.running ? here.filter((i) => i.state === "running") : [] },
-          { id: "new", title: "New", items: here.filter((i) => i.state === "new") },
-          starred,
-          { id: "completed", title: "Completed", items: show.completed ? here.filter((i) => i.state === "completed") : [] },
-        ];
-  return all.filter((s) => s.items.length > 0);
+  if (filter === "starred") return starred.items.length > 0 ? [starred] : [];
+  const running = here.filter((i) => i.state === "running");
+  return [
+    ...(show.running && running.length > 0 ? [{ id: "running", title: "Running", items: running } as const] : []),
+    { id: "new", title: "New", items: here.filter((i) => i.state === "new") },
+    starred,
+    ...(show.completed ? [{ id: "completed", title: "Completed", items: here.filter((i) => i.state === "completed") } as const] : []),
+  ];
 }
 
 /** A count after a name, in brackets: nothing at all for none. */

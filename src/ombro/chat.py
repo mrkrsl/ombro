@@ -406,8 +406,9 @@ class BriefModeUI(UI):
     """The chat's interface while a brief is held inside it: every question is
     asked in Brief mode, and /chat leaves the brief with nothing written."""
 
-    def __init__(self, inner: UI):
+    def __init__(self, inner: UI, said: Callable[[str], None] = lambda text: None):
         self.inner = inner
+        self.said = said  # told each answer in your own words
 
     def show(self, event) -> None:
         self.inner.show(event)
@@ -424,6 +425,8 @@ class BriefModeUI(UI):
         answer = self.inner.ask(replace(f, mode="Brief"))
         if isinstance(answer, str) and answer.strip().lower() == "/chat":
             raise KeyboardInterrupt
+        if f.kind == "text" and isinstance(answer, str) and answer.strip() and not answer.startswith("/"):
+            self.said(answer)
         return answer
 
     def edit(self, paths: list[Path]) -> None:
@@ -589,6 +592,11 @@ class Chat:
         self._save()
         return True
 
+    def _stand_in_title(self, text: str) -> None:
+        """A title for a chat that has none yet, until a better one comes (the model's, or the brief's)."""
+        if not self.title:
+            self.set_title(words_title(text), "first words")
+
     def _auto_title(self) -> None:
         """After the first exchange: a title of a few words, from one small model call.
         Its tokens count as the chat's. If it fails, the chat goes untitled for now."""
@@ -623,8 +631,8 @@ class Chat:
             title = (reply.content or "").strip().splitlines()[0] if (reply.content or "").strip() else ""
         except (ModelError, LimitReached, OSError):
             title = ""
-        if not self.set_title(title, "model") and not self.title:
-            self.set_title(words_title(first), "first words")  # the model is tried again after the next exchange
+        if not self.set_title(title, "model"):
+            self._stand_in_title(first)  # the model is tried again after the next exchange
 
     # -- past chats --------------------------------------------------------
 
@@ -1469,8 +1477,8 @@ class Chat:
             self.transcript.user(text, self.mode)
             # On record before any reply: a chat whose Lead is still answering, or asking a
             # question, is in the list of chats, so clicking away or quitting never loses it.
-            if not self.title and self.mode == "Chat":
-                self.set_title(words_title(text), "first words")  # a model title follows after the reply
+            if self.mode == "Chat":
+                self._stand_in_title(text)  # a model title follows after the reply
         self._save()
         allowed, made = self.limits.chat_calls_per_message, 0
         while True:
@@ -2775,17 +2783,13 @@ class Chat:
             self.transcript.note(f"Noted in upcoming.md: {item.line()}")
         return {"status": "noted" if new else "already noted"}
 
-    def _offer_web_watch(self, name: str, rule: str, sites: list[str]) -> dict[str, Any]:
-        """A watch on a few web pages: read every six hours, told only when something matters changes."""
+    def _offer_other_watch(self, name: str, rule: str, where: str, how: str, **source: Any) -> dict[str, Any]:
+        """A watch on something other than a calendar (web pages, a folder of notes): what it will do, in
+        Ombro's voice, and made on a yes."""
         from ombro import watches
-        from ombro.carry import site_of
 
-        where = ", ".join(dict.fromkeys(site_of(x) for x in sites))
-        self._lead_says(
-            f"I can keep an eye on {where} and tell you about {rule or 'anything you would want to know'}. I'll "
-            "read it every six hours and only say something when it matters.",
-            lead_in=True,
-        )
+        about = f"tell you about {rule or 'anything you would want to know'}. {how}"
+        self._lead_says(f"I can keep an eye on {where} and {about}", lead_in=True)
         answer = self.ui.ask(
             Field(
                 "watch",
@@ -2795,20 +2799,19 @@ class Chat:
                 mode="Chat",
                 aside=True,
                 title=f"Keep an eye on {where}?",
-                about=f"I'll tell you about {rule or 'anything you would want to know'}. I'll read it every six "
-                "hours and only say something when it matters.",
+                about=f"I'll {about}",
             )
         )
         if not answer:
             self.transcript.note("You said no: no watch was made.")
             return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
         try:
-            watches.write(self.home, name, source="web", rule=rule, sites=sites)
+            watches.write(self.home, name, rule=rule, **source)
         except watches.WatchError as e:
             return {"error": str(e)}
         self.transcript.note(f"Watch made: {name}, on {where}.")
         self.ui.say(f"Watching {where}. It's in Settings › Watching, where you can change or pause it.", level="done")
-        return {"status": "made", "watch": name, "sites": sites}
+        return {"status": "made", "watch": name}
 
     def _offer_watch(self, args: dict) -> dict[str, Any]:
         """Ombro offers to keep an eye on the calendar: says what the watch will tell them about, and
@@ -2824,11 +2827,26 @@ class Chat:
         if (watches.watches_dir(self.home) / f"{name}.md").exists():
             return {"error": f"there is already a watch called {name}. Give another name, or tell the user."}
         if sites:
-            return self._offer_web_watch(name, rule, sites)
-        found = ""
+            from ombro.carry import site_of
+
+            where = ", ".join(dict.fromkeys(site_of(x) for x in sites))
+            how = "I'll read it every six hours and only say something when it matters."
+            return self._offer_other_watch(name, rule, where, how, source="web", sites=sites)
+        if folder := str(args.get("folder") or "").strip():
+            from ombro import folders
+
+            shared = sorted(folders.load(self.home)[0])
+            if folder not in shared:
+                return {"error": f"there is no shared folder called {folder!r}. Shared: {', '.join(shared) or 'none'}."}
+            how = "I'll look for tasks and notes coming due, and only say something when it matters."
+            title = watches.title_for("folder", [], folder)
+            return self._offer_other_watch(
+                name, rule, f"the {folder} folder", how, source="folder", folder=folder, title=title
+            )
+        found = title = ""
         if link:
             try:
-                n = calendars.try_link(link, watches.state_dir(self.home))
+                n, title = calendars.try_link(link, watches.state_dir(self.home))
             except calendars.CalendarError as e:
                 return {"error": f"the calendar link didn't work: {e} Tell the user, in a sentence."}
             found = f" I can read your calendar: {n} event{'s' if n != 1 else ''} in the next two weeks."
@@ -2862,7 +2880,7 @@ class Chat:
         try:
             names: list[str] = []
             if link:
-                names = [calendars.add_link(self.home, link)]
+                names = [calendars.add_link(self.home, link, title=title)]
             elif use_composio:
                 names = [calendars.COMPOSIO_PREFIX + "googlecalendar"]
             watches.write(self.home, name, rule=rule, calendars=names)
@@ -3226,6 +3244,7 @@ class Chat:
         """/take-up <ref>: the button on an idea or an alert in the Hub. An idea becomes what it offers
         (a brief, a schedule or a watch), here in the chat; an alert becomes a brief."""
         from ombro import hub
+        from ombro.watches import CAN_SEE
 
         try:
             item = hub.find(self.home, rest.strip())
@@ -3237,6 +3256,8 @@ class Chat:
         task = str(item.meta.get("task") or item.title).strip()
         what = "idea" if item.kind == "idea" else "alert"
         self.transcript.note(f"You took up this {what} from the Hub: {_short(item.title, 300)}")
+        if not self.title:  # this chat may have no words of yours to be named after
+            self.set_title(item.title, "first words")
         about = f"the {what} from the Hub {item.title!r}. What it would be: {task!r}. The reason given: {why!r}."
         if action == "schedule":
             self.app_turn(
@@ -3247,7 +3268,14 @@ class Chat:
         elif action == "watch":
             self.app_turn(
                 f"the user took up {about} Set it up as a watch with offer_watch. Ask first only for what you "
-                "need and don't know, such as which pages."
+                f"need and don't know, such as which pages. Mind that {CAN_SEE}. If this needs more than that, say "
+                "so in a sentence and offer what would do it, such as changing a job's brief."
+            )
+        elif action == "fix":
+            self.app_turn(
+                f"the user took up {about} Read the saved spec that job runs from, say in a sentence or two what you "
+                "would change in it, and call offer_brief with `revise` set to its name. If no saved spec does this "
+                "work, say so and ask what they'd like."
             )
         else:
             job_id = str(item.meta.get("job_id") or "")
@@ -3559,7 +3587,7 @@ class Chat:
                 BriefPurpose(self.home, self.crew, self.base_limits, opening, crews=crews, revise=revise),
                 self.crew,
                 self.base_limits,
-                ui=BriefModeUI(self.ui),
+                ui=BriefModeUI(self.ui, self._stand_in_title),  # a chat can be a brief from its first words
                 client_factory=self._client_factory,
                 today=self.today_date,
                 lookups=BriefLookups(self),

@@ -59,7 +59,7 @@ def test_a_watch_starts_a_read_only_look_up_instead_of_an_alert(meeting):
     [job_dir] = started
     meta, _ = jobs.read_job(job_dir)
     assert meta["outward"]["preset"] == "manual"
-    assert meta["limits"]["max_tokens"] == watches.LOOKUP_CAP["standard"]
+    assert meta["limits"]["max_tokens"] == watches.LOOKUP_CAP["attentive"]
     assert meta["lookup"]["title"] == "Manchester tomorrow" and meta["lookup"]["key"].startswith("watch:upcoming:")
     spec = (job_dir / "spec.md").read_text()
     assert "What to find out: Trains to arrive in Manchester by 12:00 tomorrow" in spec
@@ -76,7 +76,7 @@ def test_keen_look_ups_are_bigger(meeting):
 
 
 def test_with_no_look_ups_left_the_alert_goes_out_without_one(meeting):
-    for _ in range(watches.LOOKUPS_PER_DAY["standard"]):
+    for _ in range(watches.LOOKUPS_PER_DAY["attentive"]):
         watches.add_usage(meeting, NOW, 0, lookups=1)
     started = []
     watches.run_due(meeting, NOW, client_factory=LookingUp(), starter=lambda h, d: started.append(d))
@@ -209,7 +209,7 @@ def test_reach_sends_the_digest_to_the_chat_app_and_bannered_only_when_keen(home
         now=MORNING,
         extra={"digest": True},
     )
-    p = reach.plan(item, proactivity="standard", banners=True, quiet_hours="", now=MORNING)
+    p = reach.plan(item, proactivity="attentive", banners=True, quiet_hours="", now=MORNING)
     assert (p.banner, p.chat) == (False, True)
     p = reach.plan(item, proactivity="keen", banners=True, quiet_hours="", now=MORNING)
     assert (p.banner, p.chat) == (True, True)

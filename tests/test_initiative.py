@@ -114,6 +114,18 @@ def test_the_pass_is_told_what_is_already_set_up(board):
     assert "switched-off" not in told and "Clashes and travel." in told
 
 
+def test_a_job_that_keeps_needing_correction_is_an_idea_to_fix_its_brief(quiet):
+    past_job(quiet, "check-2", 1, "Cofounder check")
+    past_job(quiet, "check-1", 2, "Cofounder check")
+    model = Thinker(idea("fix", "j1", "j2", title="Change the cofounder brief?"))
+    initiative.run_due(quiet, NOW, client_factory=model)
+    [it] = ideas(quiet)
+    assert it.meta["action"] == "fix"
+    rules = model.calls[0][0]["content"]
+    assert watches.CAN_SEE in rules and "Never offer a watch on a job" in rules
+    assert not initiative.supported("fix", [e for e in initiative.gather(quiet, NOW) if e.ref == "j1"], TODAY)
+
+
 @pytest.mark.parametrize("cited", [[], ["d9"], ["nonsense"], "d1"])
 def test_an_idea_that_cites_nothing_real_is_dropped(board, cited):
     model = Thinker({**idea("prepare"), "evidence": cited})
@@ -209,10 +221,10 @@ def test_it_thinks_once_a_day_and_again_after_a_job(board):
 def test_passes_a_day_are_capped_and_the_allowance_holds(board):
     today = TODAY.isoformat()
     model = Thinker()
-    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["standard"]}})
+    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["attentive"]}})
     assert initiative.run_due(board, NOW, client_factory=model) == []
     initiative._write_state(board, {"began": NOW.isoformat()})
-    watches.add_usage(board, NOW, watches.ALLOWANCE["standard"])
+    watches.add_usage(board, NOW, watches.ALLOWANCE["attentive"])
     assert initiative.run_due(board, NOW, client_factory=model) == [] and model.calls == []
 
 
@@ -322,8 +334,8 @@ def test_an_alert_can_be_briefed_too(home, monkeypatch):
     assert "Proposal due Friday" in briefed[0] and "Nothing's drafted." in briefed[0]
 
 
-@pytest.mark.parametrize("action,tool", [("schedule", "offer_schedule"), ("watch", "offer_watch")])
-def test_a_schedule_or_a_watch_is_set_up_in_the_chat(home, action, tool):
+@pytest.mark.parametrize("action,tool", [("schedule", "offer_schedule"), ("watch", "offer_watch"), ("fix", "revise")])
+def test_a_schedule_a_watch_or_a_fix_is_set_up_in_the_chat(home, action, tool):
     it = raised(home, action)
     chat = ChatSession(home)
     chat([fake.say("Fridays at nine, as before?")], [f"/take-up {it.ref}"])
