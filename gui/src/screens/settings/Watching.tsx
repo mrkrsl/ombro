@@ -1,4 +1,4 @@
-// Settings › Watching: what Ombro keeps an eye on. How proactive it is (Off, Normal, Keen), the
+// Settings › Watching: what Ombro keeps an eye on. How proactive it is (Off, Standard, Keen), the
 // morning digest and quiet hours, how alerts reach you; the calendars it can read; the watches; what
 // it has heard is coming (upcoming.md); and what you've said you're not interested in.
 // An interim layout: Mark's design pass will arrange it.
@@ -7,12 +7,11 @@ import { useState } from "react";
 import type { Preferences, WatchList, WatchRow } from "../../api/types";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { useStore } from "../../store/store";
-import { slugFor } from "../Scheduled";
 import { Field, Info, Item, Problem, Saved, useAction, useView } from "./common";
 
 export const LEVELS: [string, string, string][] = [
   ["off", "Off", "Ombro doesn't look ahead or keep an eye on anything by itself."],
-  ["normal", "Normal", "Tells you when something needs you, and looks things up for what's coming. Looks two days ahead."],
+  ["standard", "Standard", "Tells you when something needs you, and looks things up for what's coming. Looks two days ahead."],
   ["keen", "Keen", "Looks a week ahead, does more homework, and tells you more."],
 ];
 
@@ -31,7 +30,7 @@ function thousands(n: number): string {
 /** What a watch looks at, in a few words. */
 export function watchSource(w: WatchRow): string {
   if (w.source === "folder") return `The ${w.folder ?? ""} folder`;
-  if (w.source === "web") return (w.sites ?? []).map((s) => s.replace(/^https?:\/\//, "").split("/")[0]).join(", ");
+  if (w.source === "web") return (w.sites ?? []).map((s) => s.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]).join(", ");
   if (w.source === "upcoming") return "What you've mentioned";
   const cals = w.calendars.map((c) => (c === "composio:googlecalendar" ? "Google Calendar (Composio)" : c));
   return cals.length ? cals.join(", ") : "Every calendar";
@@ -47,7 +46,7 @@ export function Watching() {
   if (!view.data || !prefs.data) return <Problem text={view.problem || prefs.problem} />;
   const w = view.data;
   const p = prefs.data;
-  const level = p.proactivity ?? "normal";
+  const level = p.proactivity ?? "standard";
 
   async function setPref(key: string, value: string | boolean) {
     const next = await run((api) => api.put<Preferences>("/preferences", { [key]: value }));
@@ -158,9 +157,8 @@ function Calendars({ view, onChange }: { view: WatchList; onChange: (v: WatchLis
         Calendars{" "}
         <Info label="About calendar links">
           <p>
-            Your calendar's secret link (iCal or ICS) lets Ombro read it without signing in. Google Calendar: Settings,
-            your calendar, "Secret address in iCal format". Outlook: Settings, Calendar, Shared calendars, Publish a
-            calendar. iCloud: share the calendar as a public calendar. The link is kept with your keys, never shown again.
+            Your calendar's secret link (iCal or ICS) lets Ombro read it without signing in. It's kept with your
+            keys and never shown again.
           </p>
           <p>
             <a href={CALENDAR_GUIDE} target="_blank" rel="noreferrer">
@@ -254,7 +252,7 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
               name={w.title}
               title={w.rule}
               details={[
-                watchSource(w),
+                watchSource(w) === w.title ? "" : watchSource(w), // named after what it looks at: said once
                 `every ${w.every}`,
                 w.problem ? <span className="problem-inline">Problem: {w.problem}</span> : w.rule,
                 checked[w.name],
@@ -331,15 +329,13 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
 function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () => void; onAdded: (v: WatchList) => void }) {
   const { run, problem } = useAction();
   const [kind, setKind] = useState("calendar");
-  const [title, setTitle] = useState("");
   const [rule, setRule] = useState("");
   const [cals, setCals] = useState<string[]>([]);
   const [folder, setFolder] = useState(view.folders[0] ?? "");
   const [rulesNote, setRulesNote] = useState("");
   const [sites, setSites] = useState("");
   const calendars = [...view.calendars.map((c) => c.name), ...(view.composio ? ["composio:googlecalendar"] : [])];
-  const ready =
-    !!slugFor(title) && (kind !== "folder" || !!folder) && (kind !== "web" || !!sites.trim());
+  const ready = kind === "calendar" ? calendars.length > 0 : kind === "folder" ? !!folder : !!sites.trim();
   return (
     <div className="new-schedule">
       <div className="form-row">
@@ -350,7 +346,6 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
             </option>
           ))}
         </select>
-        <input className="text-input" aria-label="Title" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
       </div>
       <Field label="What to tell you about" hint="In your words. Ombro tells you only what this says matters.">
         <textarea
@@ -415,8 +410,6 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
           onClick={async () => {
             const v = await run((api) =>
               api.post<WatchList>("/watches", {
-                name: slugFor(title),
-                title,
                 source: kind,
                 rule,
                 calendars: kind === "calendar" ? cals : [],
@@ -448,12 +441,13 @@ function Upcoming({ view, onChange }: { view: WatchList; onChange: (v: WatchList
     <section className="settings-section">
       <h2>Coming up</h2>
       <p className="field-hint">
-        Dates Ombro has heard about, from your chats and jobs, so it can look ahead for you. One a line, like{" "}
-        <code>- 2026-12-18 10:00 · Meeting in Manchester</code>. Change or take out any line.
+        Dates Ombro has heard about, from your chats and jobs, so it can look ahead for you. Add your own, one a
+        line: the date, the time if there is one, and what it is. Change or take out any line.
       </p>
       <textarea
         className="text-area"
         aria-label="Coming up"
+        placeholder="18 Dec 10:00 Meeting in Manchester"
         rows={Math.min(12, Math.max(3, shown.split("\n").length + 1))}
         value={shown}
         onChange={(e) => setText(e.target.value)}

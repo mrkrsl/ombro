@@ -32,6 +32,18 @@ BODY = (
 )
 LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))? · (.+?)(?: \((from [^)]*)\))?\s*$")
 
+MONTHS = (
+    "january february march april may june july august september october november december".split()
+)  # or their first three letters or more
+# A line as someone might type it: "18 Dec 10:00 Meeting", "Fri 18th December 2026: Meeting", "18/12/2026 Meeting".
+TYPED = re.compile(
+    r"^(?:[-*•]\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
+    r"(?:(?P<iso>\d{4}-\d{1,2}-\d{1,2})|(?P<d>\d{1,2})/(?P<m>\d{1,2})/(?P<y>\d{4})"
+    r"|(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[a-z]{3,9})\.?(?:,?\s+(?P<year>\d{4}))?)"
+    r"(?:[T,]?\s*(?:at\s+)?(?P<at>\d{1,2}:\d{2}))?(?:\s*[·:,–—-]\s*|\s+)(?P<text>\S.*)$",
+    re.IGNORECASE,
+)
+
 
 class UpcomingError(ValueError):
     """Shown to the user as it is."""
@@ -79,6 +91,30 @@ def parse(text: str) -> list[Item]:
             continue
         out.append(Item(day, at, m.group(3).strip(), (m.group(4) or "").strip()))
     return out
+
+
+def typed(line: str, today: date) -> Item | None:
+    """One line written by hand: as Ombro writes them, or with the date as people do. With no year,
+    it's the next such day. None if there's no date and words in it."""
+    if found := parse("- " + line.strip().lstrip("-*•").strip()):
+        return found[0]
+    m = TYPED.match(line.strip())
+    if not m:
+        return None
+    try:
+        if m["iso"]:
+            day = date(*(int(x) for x in m["iso"].split("-")))
+        elif m["y"]:
+            day = date(int(m["y"]), int(m["m"]), int(m["d"]))
+        else:
+            month = next(n for n, name in enumerate(MONTHS, 1) if name.startswith(m["month"].lower()))
+            day = date(int(m["year"] or today.year), month, int(m["day"]))
+            if not m["year"] and day < today:
+                day = day.replace(year=today.year + 1)
+        at = datetime.strptime(m["at"], "%H:%M").time() if m["at"] else None
+    except (ValueError, StopIteration):
+        return None
+    return Item(day, at, " ".join(m["text"].split())[:TEXT_CHARS].replace("·", "-"))
 
 
 def items(home: Home) -> list[Item]:
@@ -134,16 +170,22 @@ def remove(home: Home, key: str) -> bool:
     return True
 
 
-def set_text(home: Home, text: str) -> list[Item]:
-    """The whole list as edited by hand: lines that can't be read are refused, with which."""
-    bad = [
-        ln.strip() for ln in str(text or "").splitlines() if ln.strip().startswith("- ") and not LINE.match(ln.strip())
-    ]
-    if bad:
-        raise UpcomingError(f"This line can't be read: {bad[0]!r}. Write '- YYYY-MM-DD [HH:MM] · what it is'.")
-    found = parse(text)
+def set_text(home: Home, text: str, today: date | None = None) -> list[Item]:
+    """The whole list as edited by hand. A line that can't be read is refused, with which: nothing
+    written there is ever dropped without a word."""
+    found = []
+    for line in str(text or "").splitlines():
+        if not line.strip():
+            continue
+        item = typed(line, today or date.today())
+        if item is None:
+            raise UpcomingError(
+                f"I can't find a date in “{line.strip()[:80]}”. Start the line with one, like “18 Dec 10:00 "
+                "Meeting in Manchester”. Nothing was saved."
+            )
+        found.append(item)
     _write(home, found)
-    return found
+    return sorted(found, key=lambda i: (i.day, i.at or time()))
 
 
 def tidy(home: Home, today: date | None = None) -> int:

@@ -150,7 +150,7 @@ def test_chats_give_your_words_only(quiet):
 # -- limits -----------------------------------------------------------------------------------
 
 
-def test_normal_raises_one_a_day_and_none_while_one_is_unread(board):
+def test_standard_raises_one_a_day_and_none_while_one_is_unread(board):
     model = Thinker(idea("prepare", "d1"), idea("prepare", "d1", title="Book the room?"))
     initiative.run_due(board, NOW, client_factory=model)
     [it] = ideas(board)
@@ -197,10 +197,10 @@ def test_it_thinks_once_a_day_and_again_after_a_job(board):
 def test_passes_a_day_are_capped_and_the_allowance_holds(board):
     today = TODAY.isoformat()
     model = Thinker()
-    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["normal"]}})
+    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["standard"]}})
     assert initiative.run_due(board, NOW, client_factory=model) == []
     initiative._write_state(board, {"began": NOW.isoformat()})
-    watches.add_usage(board, NOW, watches.ALLOWANCE["normal"])
+    watches.add_usage(board, NOW, watches.ALLOWANCE["standard"])
     assert initiative.run_due(board, NOW, client_factory=model) == [] and model.calls == []
 
 

@@ -44,6 +44,15 @@ def test_a_next_task_is_outside_the_days_ideas(job, home):
     assert "next_idea" in job.meta
 
 
+def test_a_next_task_comes_round_again_with_its_job_unless_you_said_no(job, home):
+    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
+    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")  # the same work, the week after
+    assert len(hub.items(home)) == 2 and "next_idea" in job.meta
+    hub.not_this_kind(home, job.meta["next_idea"]["ref"])
+    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
+    assert "next_idea" not in job.meta
+
+
 def test_a_next_task_takes_none_of_the_days_room(job, home):
     job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
     assert "next_idea" in job.meta and initiative.room(home) == 1

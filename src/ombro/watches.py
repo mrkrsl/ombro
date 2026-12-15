@@ -6,7 +6,7 @@ and its rule, in your words, in the body:
     ---
     source: calendar        # calendar (more to come: folder, web, upcoming)
     every: 15m
-    look_ahead: 2d          # empty: from Proactivity (normal 2 days, keen 7)
+    look_ahead: 2d          # empty: from Proactivity (standard 2 days, keen 7)
     lead: {meeting: 1d, travel: 2d}
     calendars: [google]     # ICS links by name (secrets/calendars.env), or composio:googlecalendar
     catch_up: true          # after the machine was asleep, look at what came due meanwhile
@@ -59,12 +59,11 @@ FIELDS = (
 DEFAULT_EVERY = {"calendar": 15 * 60, "folder": 30 * 60, "upcoming": 15 * 60, "web": 6 * 3600}
 MIN_EVERY_WEB = 3600  # pages are read in the browser or by a service: never more than hourly
 WEB_SITES_MAX = 5
-WEB_READ_CHARS = 40_000  # of a page, read each look
-WEB_KEEP_CHARS = 20_000  # of a page, kept to compare with next time
+WEB_READ_CHARS = 40_000  # of a page, read each look, and kept to compare with next time
 WEB_FINDING_CHARS = 4_000  # of what changed, given to the judge
 WEB_TIMEOUT = 90
 MIN_EVERY = 5 * 60
-LOOK_AHEAD = {"normal": 2 * 86400, "keen": 7 * 86400}
+LOOK_AHEAD = {"standard": 2 * 86400, "keen": 7 * 86400}
 DEFAULT_LEAD = {"meeting": 86400, "travel": 2 * 86400, "all_day": 86400, "deadline": 3 * 86400}
 FOLDER_SUFFIXES = (".md", ".markdown", ".txt")
 FOLDER_MAX_FILES = 5_000
@@ -75,9 +74,9 @@ UPCOMING_RULE = (
     "These are things the person mentioned to Ombro. Tell them in good time about anything they may need to "
     "prepare for, travel to or not forget."
 )
-ALLOWANCE = {"off": 0, "normal": 60_000, "keen": 200_000}  # watch tokens a day, look-ups included
-LOOKUP_CAP = {"normal": 30_000, "keen": 100_000}  # tokens for one look-up job
-LOOKUPS_PER_DAY = {"normal": 3, "keen": 10}
+ALLOWANCE = {"off": 0, "standard": 60_000, "keen": 200_000}  # watch tokens a day, look-ups included
+LOOKUP_CAP = {"standard": 30_000, "keen": 100_000}  # tokens for one look-up job
+LOOKUPS_PER_DAY = {"standard": 3, "keen": 10}
 LOOKUP_SPEC = """\
 A quick look-up Ombro started by itself, for the watch "{watch}". Nobody asked for this job: keep
 it small.
@@ -647,16 +646,20 @@ def _plain(text: str) -> list[str]:
     return [ln for ln in (" ".join(x.split()) for x in str(text).splitlines()) if ln]
 
 
-def _added(before: list[str], after: list[str]) -> str:
-    """The lines that are new on the page (and, briefly, what went), for the judge."""
+def _added(before: list[str], after: list[str], cut: bool = False) -> str:
+    """The lines that are new on the page (and, briefly, what went), for the judge; "" if none are.
+    `cut`: the page is longer than what's read. Then what follows the last line both have isn't a change:
+    something higher up grew or shrank, and the end of what's read moved."""
     import difflib
 
-    plus, minus = [], []
-    for ln in difflib.ndiff(before, after):
-        if ln.startswith("+ "):
-            plus.append(ln[2:])
-        elif ln.startswith("- "):
-            minus.append(ln[2:])
+    diff = [ln for ln in difflib.ndiff(before, after) if ln[:2] in ("+ ", "- ", "  ")]
+    if cut:
+        last = max((n for n, ln in enumerate(diff) if ln.startswith("  ")), default=len(diff) - 1)
+        diff = diff[: last + 1]
+    plus = [ln[2:] for ln in diff if ln.startswith("+ ")]
+    minus = [ln[2:] for ln in diff if ln.startswith("- ")]
+    if not (plus or minus):
+        return ""
     text = "New on the page:\n" + "\n".join(plus)
     if minus:
         text += "\n\nNo longer there:\n" + "\n".join(minus[:20])
@@ -695,20 +698,17 @@ def look_web(
         lines = _plain(text)
         digest = hashlib.sha256("\n".join(lines).encode()).hexdigest()
         old = pages.get(url) or {}
+        cut = len(text) >= WEB_READ_CHARS
         if old.get("hash") == digest:
             continue
         if old.get("lines") is None:
             body = f"First look at {url}:\n" + "\n".join(lines)[:WEB_FINDING_CHARS]
         else:
-            body = f"{url} has changed. " + _added(old["lines"], lines)
-        findings.append(Finding(f"page:{site}:{digest[:16]}", "changed", body, now + timedelta(days=1), now))
-        kept, n = [], 0
-        for ln in lines:
-            n += len(ln) + 1
-            if n > WEB_KEEP_CHARS:
-                break
-            kept.append(ln)
-        pages[url] = {"hash": digest, "lines": kept, "at": now.isoformat()}
+            change = _added(old["lines"], lines, cut or bool(old.get("cut")))
+            body = f"{url} has changed. {change}" if change else ""
+        if body:
+            findings.append(Finding(f"page:{site}:{digest[:16]}", "changed", body, now + timedelta(days=1), now))
+        pages[url] = {"hash": digest, "lines": lines, "cut": cut, "at": now.isoformat()}
     return findings, problems, {**state, "pages": pages, "looked": now.isoformat()}
 
 
@@ -877,7 +877,7 @@ def check(
     state = read_state(home, w.name)
     last = hub.parse_time(state.get("looked"))
     slept = last is not None and (now - last).total_seconds() > SLEPT * w.every
-    look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["normal"])
+    look_ahead = w.look_ahead or LOOK_AHEAD.get(prefs.proactivity, LOOK_AHEAD["standard"])
     kw: dict[str, Any] = {"composio_read": composio_read} if composio_read else {}
     if read_page:
         kw["read_page"] = read_page
@@ -891,7 +891,7 @@ def check(
     if fresh and w.source == "folder":
         w.notes = rules_note_text(home, w)
     if fresh:
-        allowance = ALLOWANCE.get(prefs.proactivity, ALLOWANCE["normal"])
+        allowance = ALLOWANCE.get(prefs.proactivity, ALLOWANCE["standard"])
         if used_today(home, now) >= allowance:
             out.skipped = "the watches' tokens for today are used up"
             _say_used_up(home, now)
@@ -930,6 +930,16 @@ def check(
     new_state["judged"] = judged
     write_state(home, w.name, new_state)
     return out
+
+
+def title_for(source: str, sites: list[str], folder: str) -> str:
+    """What a watch is called when nobody named it: what it looks at."""
+    if source == "web" and sites:
+        hosts = (re.sub(r"^https?://(www\.)?", "", s).split("/", 1)[0] for s in sites)
+        return ", ".join(dict.fromkeys(hosts))[:60]
+    if source == "folder" and folder:
+        return f"The {folder} folder"
+    return source.capitalize()
 
 
 def free_name(home: Home, title: str) -> str:

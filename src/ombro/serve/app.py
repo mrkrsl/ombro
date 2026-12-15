@@ -707,18 +707,20 @@ def _action_routes(s: Serve) -> list[Route]:
     def add_watch(r: Request, data: dict[str, Any]) -> Any:
         from ombro import watches
 
+        sites, folder = [str(x) for x in data.get("sites") or []], str(data.get("folder") or "")
+        title = str(data.get("title") or "") or watches.title_for(str(data.get("source") or "calendar"), sites, folder)
         try:
             watches.write(
                 home,
-                _need(data, "name"),
+                str(data.get("name") or "") or watches.free_name(home, title),
                 source=str(data.get("source") or "calendar"),
                 rule=str(data.get("rule") or ""),
                 every=data.get("every") or None,
                 calendars=[str(c) for c in data.get("calendars") or []],
-                folder=str(data.get("folder") or ""),
+                folder=folder,
                 rules_note=str(data.get("rules_note") or ""),
-                sites=[str(x) for x in data.get("sites") or []],
-                title=str(data.get("title") or ""),
+                sites=sites,
+                title=title,
             )
         except watches.WatchError as e:
             raise HttpError(400, str(e)) from None

@@ -18,7 +18,7 @@ rests on, and `supported` checks that those lines are real and enough for its ki
 isn't backed is dropped, however good it sounds. With too little to go on, no model is called.
 
 When: once a day at the digest's time, and after a job ends; never more than PASSES a day, and not
-at all when no idea could be raised anyway (`room`). Normal raises one idea a day, and none while
+at all when no idea could be raised anyway (`room`). Standard raises one idea a day, and none while
 one is still unread; Keen up to three. Tokens count against the watches' allowance for the day.
 """
 
@@ -34,8 +34,8 @@ from typing import Any, Callable
 from ombro import hub, mdfile
 from ombro.home import Home
 
-PER_DAY = {"off": 0, "normal": 1, "keen": 3}  # new ideas
-PASSES = {"normal": 3, "keen": 6}  # model calls looking for them
+PER_DAY = {"off": 0, "standard": 1, "keen": 3}  # new ideas
+PASSES = {"standard": 3, "keen": 6}  # model calls looking for them
 DEFAULT_AT = "07:30"  # the daily pass, when there's no digest time
 RETRY = timedelta(hours=1)  # after a model problem
 LOOK_AHEAD_DAYS = 14
@@ -105,7 +105,7 @@ def room(home: Home, now: datetime | None = None) -> int:
         return 0
     found = hub.items(home, now=now, include_closed=True)
     ideas = [it for it in found if it.kind == "idea" and not follow_up(it)]
-    if level == "normal" and any(it.status == "new" and it.is_open(now) for it in ideas):
+    if level == "standard" and any(it.status == "new" and it.is_open(now) for it in ideas):
         return 0
     today = now.astimezone().date()
     raised = [hub.parse_time(it.meta.get("raised")) for it in ideas]
@@ -129,13 +129,15 @@ def raise_idea(
     job_id: str = "",
     now: datetime | None = None,
 ) -> hub.Item | None:
-    """Put one idea in the Hub, its reason as its text. None if it was raised before."""
+    """Put one idea in the Hub, its reason as its text. None if you said no to it, or it was raised
+    before; a job's next task may come round again, as the job does."""
     from ombro import followups
 
     said_no = {_same(ln.split(": ", 2)[-1]) for ln in followups.lines(home)}
     state = read_state(home)
     earlier = [str(t) for t in state.get("raised") or []]
-    if _same(title) in said_no | {_same(t) for t in earlier}:
+    before = set() if source.startswith("job:") else {_same(t) for t in earlier}
+    if _same(title) in said_no | before:
         return None
     item, new = hub.raise_item(
         home,
@@ -151,7 +153,7 @@ def raise_idea(
     )
     if not new:
         return None
-    _write_state(home, {**state, "raised": [*earlier, item.title][-EARLIER_KEPT:]})
+    _write_state(home, {**state, "raised": [*(t for t in earlier if t != item.title), item.title][-EARLIER_KEPT:]})
     return item
 
 
