@@ -641,3 +641,127 @@ def test_watching_page_routes(home):
     keep = [ln for ln in v["not_interested"] if "Tidy" in ln]
     v = c.put("/not-interested", headers=headers, json={"lines": keep}).json()
     assert v["not_interested"] == keep and "Standing" not in followups.declined_text(home)
+
+
+# -- the question at set-up ------------------------------------------------------------------
+
+
+class Asked:
+    """An interface that answers the set-up step's questions from a script, and keeps what was said."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.asked: list = []
+        self.said: list[str] = []
+
+    def ask(self, f):
+        self.asked.append(f)
+        return self.answers.pop(0)
+
+    def text(self, name, label, **kw):
+        from ombro.ui import Field
+
+        return str(self.ask(Field(name, label, "text", **kw)) or "")
+
+    def yes(self, name, label, default=False, **kw):
+        from ombro.ui import Field
+
+        return bool(self.ask(Field(name, label, "yesno", default=default, **kw)))
+
+    def say(self, text, **kw):
+        self.said.append(text)
+
+
+class Drafts:
+    """The model, drafting a watch from what they said."""
+
+    def __init__(self, **draft):
+        self.draft = draft
+
+    def __call__(self, spec):
+        return self
+
+    def complete(self, messages, **kw):
+        return ModelReply(None, [ToolCall("d", "draft_watch", self.draft)], Usage(400, 60))
+
+
+def test_set_up_connects_a_calendar_and_shows_the_first_look(home, feed):
+    from ombro.init_cmd import _watching_step
+
+    when = datetime.now(timezone.utc) + timedelta(hours=5)
+    feed.body = ics(
+        vevent(
+            "a1",
+            when.strftime("%Y%m%dT%H%M00Z"),
+            (when + timedelta(hours=1)).strftime("%Y%m%dT%H%M00Z"),
+            "Board meeting",
+            "Manchester",
+        )
+    )
+    calendars.remove_link(home, "personal")
+    ui = Asked("c", "webcal://calendar.example/mine.ics")
+    _watching_step(home, ui, client_factory=Judge(urgency="now"))
+    assert ui.asked[0].label.startswith("Is there anything you'd like me to keep an eye on")
+    assert [o.label for o in ui.asked[0].options] == ["Connect my calendar", "Something else", "Not now"]
+    assert watches.find(home, "calendar").calendars == ["calendar"]
+    assert any(s.startswith("I can read your calendar: 1 event") for s in ui.said)
+    first = next(s for s in ui.said if s.startswith("Here's what I'd have told you this morning"))
+    assert "Board meeting, Manchester" in first
+    assert inbox.items(home)  # and the alert is in the Inbox
+
+
+def test_set_up_says_when_a_link_doesnt_work_and_lets_them_leave_it(home, monkeypatch):
+    from ombro.init_cmd import _watching_step
+
+    monkeypatch.setattr(calendars, "_http_get", lambda url, h: (404, b"", {}))
+    ui = Asked("c", "https://calendar.example/wrong.ics", "")
+    _watching_step(home, ui)
+    assert any("That didn't work" in s for s in ui.said)
+    assert watches.all_watches(home) == [] and calendars.links(home) == {}
+
+
+def test_set_up_not_now_makes_nothing_and_a_calendar_already_there_skips_it(home, feed):
+    from ombro.init_cmd import _watching_step
+
+    link = calendars.links(home)["personal"]
+    calendars.remove_link(home, "personal")
+    ui = Asked("n")
+    _watching_step(home, ui)
+    assert watches.all_watches(home) == [] and "Settings › Watching" in ui.said[-1]
+    calendars.add_link(home, link, "personal")
+    again = Asked()
+    _watching_step(home, again)
+    assert again.asked == []
+
+
+def test_set_up_something_else_becomes_a_web_watch_on_a_yes(home):
+    from ombro.init_cmd import _watching_step
+
+    ui = Asked("s", "The green dress at shop.example under £120", True)
+    _watching_step(
+        home,
+        ui,
+        client_factory=Drafts(
+            kind="web", title="Green dress", rule="the green dress under £120", sites=["https://shop.example/dress"]
+        ),
+    )
+    w = watches.find(home, "green-dress")
+    assert (w.source, w.sites) == ("web", ["https://shop.example/dress"])
+    assert "I'll read shop.example every six hours" in ui.asked[-1].label
+
+
+def test_set_up_something_dated_goes_to_upcoming(home):
+    from ombro import upcoming
+    from ombro.init_cmd import _watching_step
+
+    ui = Asked("s", "Remind me about my MOT on 3 March")
+    _watching_step(home, ui, client_factory=Drafts(kind="dated", title="MOT", rule="remind me", when="2099-03-03"))
+    assert [i.text for i in upcoming.items(home)] == ["MOT"]
+
+
+def test_set_up_a_search_is_pointed_to_a_brief(home):
+    from ombro.init_cmd import _watching_step
+
+    ui = Asked("s", "Find me product design jobs in Bristol")
+    _watching_step(home, ui, client_factory=Drafts(kind="search", title="Jobs", rule="design jobs"))
+    assert "brief it as a task" in ui.said[-1] and watches.all_watches(home) == []

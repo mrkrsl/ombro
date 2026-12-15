@@ -934,6 +934,73 @@ def check(
     return out
 
 
+def free_name(home: Home, title: str) -> str:
+    """A watch's file name from its title: unused, lower-case with -."""
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:36] or "watch"
+    name, n = base, 2
+    while (watches_dir(home) / f"{name}.md").exists():
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
+DRAFT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "draft_watch",
+        "description": "What kind of thing the person wants kept an eye on.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["web", "calendar", "folder", "dated", "search", "other"],
+                    "description": "web: a page or a few to watch for a change (give sites); calendar: their "
+                    "calendar; folder: a folder of their notes or files; dated: one dated thing to remind them of "
+                    "(give when); search: finding things across many sites, like a job search; other: anything else.",
+                },
+                "title": {"type": "string", "description": "A few words naming it."},
+                "rule": {"type": "string", "description": "What to tell them about, in their words."},
+                "sites": {"type": "array", "items": {"type": "string"}, "description": "For web: https:// pages."},
+                "when": {"type": "string", "description": "For dated: YYYY-MM-DD, or YYYY-MM-DD HH:MM."},
+            },
+            "required": ["kind", "title", "rule"],
+        },
+    },
+}
+
+
+def draft(home: Home, said: str, client_factory: Callable | None = None) -> dict[str, Any] | None:
+    """One small model call: what kind of watch these words ask for. None if it couldn't be worked out."""
+    from ombro.client import make_client
+    from ombro.settings import load_models
+
+    try:
+        models = load_models(home)
+        spec = models.get("cheap") or models["default"]
+        client = (client_factory or (lambda s: make_client(s, home)))(spec)
+        today = datetime.now().astimezone()
+        reply = client.complete(
+            [
+                {
+                    "role": "system",
+                    "content": "Someone setting up Ombro, their assistant, says what they'd like kept an eye on. "
+                    f"Call draft_watch once. Today is {today.strftime('%A %d %B %Y')}. Only give sites they named "
+                    "or that are certain to be right (a named shop's own address).",
+                },
+                {"role": "user", "content": said[:2000]},
+            ],
+            tools=[DRAFT_TOOL],
+            max_output_tokens=600,
+            timeout=60,
+        )
+    except Exception:  # noqa: BLE001 - no draft: the step says so and goes on
+        return None
+    for tc in reply.tool_calls:
+        if tc.name == "draft_watch" and isinstance(tc.arguments, dict):
+            return tc.arguments
+    return None
+
+
 def lookups_today(home: Home, now: datetime) -> int:
     try:
         data = json.loads(_usage_path(home).read_text())
