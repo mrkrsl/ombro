@@ -2,7 +2,7 @@
 
 It gathers what Ombro already knows, without asking a model (so it costs nothing): today and
 tomorrow from the calendars the watches read and from upcoming.md, tasks due from notes folders,
-what waits for your approval, what scheduled jobs did overnight, and alerts still open. On Keen,
+what waits for your approval, what scheduled jobs did overnight, and alerts and ideas still open. On Keen,
 Monday's digest covers the week.
 
 It's raised once a day at the digest time (preference digest_at, default 07:30), or when the
@@ -58,7 +58,7 @@ def _day_word(d: date, today: date) -> str:
     return d.strftime("%A")
 
 
-def _things(home: Home, start: date, end: date) -> list[tuple[datetime, str]]:
+def things(home: Home, start: date, end: date) -> list[tuple[datetime, str]]:
     """Dated things between two days: calendar events the watches have seen, upcoming.md, and tasks
     due in notes folders. (when, line)."""
     from ombro import upcoming, watches
@@ -106,7 +106,7 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
     parts: list[str] = []
 
     by_day: dict[date, list[str]] = {}
-    for when, line in _things(home, today, end):
+    for when, line in things(home, today, end):
         by_day.setdefault(when.astimezone().date(), []).append(line)
     for d in sorted(by_day):
         lines = by_day[d][:MAX_LINES]
@@ -129,9 +129,11 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
     if overnight:
         parts.append("**Done overnight**\n" + "\n".join(f"- {x}" for x in overnight[:MAX_LINES]))
 
-    open_alerts = [it.title for it in hub.items(home, now=now) if not it.meta.get("digest")]
-    if open_alerts:
-        parts.append("**Still open**\n" + "\n".join(f"- {t}" for t in open_alerts[:MAX_LINES]))
+    still = [it for it in hub.items(home, now=now) if not it.meta.get("digest")]
+    for head, kind in (("Still open", "heads-up"), ("An idea", "idea")):
+        titles = [it.title for it in still if it.kind == kind]
+        if titles:
+            parts.append(f"**{head}**\n" + "\n".join(f"- {t}" for t in titles[:MAX_LINES]))
 
     title = ("Your week" if week else "Your day") + f": {local.strftime('%a %d %b').replace(' 0', ' ')}"
     return title, "\n\n".join(parts)

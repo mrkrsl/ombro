@@ -25,7 +25,7 @@ describe("the home screen", () => {
   it("says how things stand, noughts included, and names the crews without their roles", () => {
     render(<Home />);
     const facts = within(screen.getByRole("region", { name: "How things stand" })).getAllByRole("button");
-    expect(facts.map((f) => f.textContent?.trim())).toEqual(["1 crew ready to work", "1 active job", "2 scheduled jobs", "0 approvals", "0 alerts"]);
+    expect(facts.map((f) => f.textContent?.trim())).toEqual(["1 crew ready to work", "1 active job", "2 scheduled jobs", "0 approvals", "0 alerts", "0 ideas"]);
     expect(screen.getByRole("heading", { name: "Ombro (lead) +" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Default Crew" })).toBeInTheDocument();
     expect(screen.queryByText("General Assistant")).toBeNull();

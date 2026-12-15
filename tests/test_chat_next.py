@@ -1,14 +1,15 @@
-"""After a job: the next task Ombro may suggest (jobs started from a chat only), offered once with Brief
-it / Not now; and the end of a brief, which asks now, on a schedule or later. No network."""
+"""After a job: the next task Ombro may suggest (jobs started from a chat only), an idea in the Hub; the
+offer in the chat that jobs from before 0.12.0 still have, with Brief it / Not now; and the end of a brief, which asks now, on a schedule or later. No network."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 from conftest import LEAD_REPORT
-from ombro import fake, followups, jobs
+from ombro import fake, followups, hub, initiative, jobs
 from ombro.chat import Chat
 from ombro.session import Session, job_ended, next_offer
+from ombro.settings import set_proactivity
 from test_chat import ChatSession
 
 NEXT = fake.call(
@@ -23,11 +24,47 @@ def next_calls(job) -> list[dict]:
 
 def test_a_job_from_a_chat_may_suggest_a_next_task(job, home):
     assert job([fake.finish(), NEXT, LEAD_REPORT], chat="20261207-0900-abc123") == "completed"
-    assert job.meta["next_suggestion"] == {
-        "task": "Draft replies to the three supplier emails",
-        "why": "Three need an answer by Friday.",
-    }
-    job_id = job.meta["job_id"]
+    [it] = hub.items(home)
+    assert (it.kind, it.title) == ("idea", "Draft replies to the three supplier emails")
+    assert it.body == "Three need an answer by Friday." and it.meta["action"] == "brief"
+    assert it.meta["job_id"] == job.meta["job_id"] and it.meta["source"] == f"job:{job.meta['job_id']}"
+    assert job.meta["next_idea"] == {"ref": it.ref, "task": it.title}
+    e = job_ended(home, job.meta["job_id"])
+    assert (e.idea.ref, e.idea.title, e.idea.why) == (f"i:{it.ref}", it.title, it.body)
+    assert [(o.label, o.command) for o in e.next_offers] == [("Brief it", f"/take-up i:{it.ref}")]
+    hub.set_status(home, it.ref, "done")
+    e = job_ended(home, job.meta["job_id"])
+    assert e.idea is None and e.next_offers == []  # taken up: not offered again
+
+
+def test_a_next_task_is_outside_the_days_ideas(job, home):
+    hub.raise_item(home, kind="idea", title="An idea nobody has read yet", source="initiative")
+    assert initiative.room(home) == 0
+    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
+    assert "next_idea" in job.meta
+
+
+def test_a_next_task_takes_none_of_the_days_room(job, home):
+    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
+    assert "next_idea" in job.meta and initiative.room(home) == 1
+
+
+def test_proactivity_off_suggests_no_next_task(job, home):
+    set_proactivity(home, "off")
+    job([fake.finish(), LEAD_REPORT], chat="c1")
+    assert next_calls(job) == []
+
+
+def old_offer(job):
+    """A job from before 0.12.0, whose next task is offered in its chat."""
+    job([fake.finish(), LEAD_REPORT])
+    s = {"task": "Draft replies to the three supplier emails", "why": "Three need an answer by Friday."}
+    jobs.update_job(job.job_dir, next_suggestion=s)
+    return job.meta["job_id"]
+
+
+def test_a_job_from_before_still_offers_its_next_task_in_the_chat(job, home):
+    job_id = old_offer(job)
     e = job_ended(home, job_id)
     assert e.next_text.startswith("A next step, if you'd like it: Draft replies to the three supplier emails.")
     assert [(o.label, o.command) for o in e.next_offers] == [
@@ -38,12 +75,12 @@ def test_a_job_from_a_chat_may_suggest_a_next_task(job, home):
 
 def test_scheduled_and_other_jobs_with_no_chat_are_not_asked(job):
     job([fake.finish(), LEAD_REPORT])
-    assert next_calls(job) == [] and "next_suggestion" not in job.meta
+    assert next_calls(job) == [] and "next_idea" not in job.meta
 
 
 def test_no_next_task_records_nothing(job):
     job([fake.finish(), fake.call("no_next", {"reason": "routine"}), LEAD_REPORT], chat="c1")
-    assert len(next_calls(job)) == 1 and "next_suggestion" not in job.meta
+    assert len(next_calls(job)) == 1 and "next_idea" not in job.meta
 
 
 def test_what_was_declined_before_is_given_to_the_call(job, home):
@@ -54,8 +91,7 @@ def test_what_was_declined_before_is_given_to_the_call(job, home):
 
 
 def test_not_now_is_kept_and_answered_once(job, home):
-    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
-    job_id = job.meta["job_id"]
+    job_id = old_offer(job)
     chat = ChatSession(home)
     chat([], [f"/next {job_id} no", f"/next {job_id}"])
     assert "Fine, I'll leave it." in chat.output and "already answered" in chat.output
@@ -64,8 +100,7 @@ def test_not_now_is_kept_and_answered_once(job, home):
 
 
 def test_brief_it_starts_the_brief_from_the_suggestion(job, home, monkeypatch):
-    job([fake.finish(), NEXT, LEAD_REPORT], chat="c1")
-    job_id = job.meta["job_id"]
+    job_id = old_offer(job)
     briefed = []
     monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None: briefed.append(opening))
     ChatSession(home)([], [f"/next {job_id}"])

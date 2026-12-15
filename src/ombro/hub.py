@@ -20,7 +20,9 @@ ideas are files of their own in <home>/hub/, one Markdown file each:
     status: new               # new | seen | done | snoozed | dismissed | expired
     snoozed_until: ...        # with status snoozed
     job_id: ...               # optional: a job it is about, or the look-up that answered it
-    action: sign_in           # optional: what the app offers besides Done (with site: …)
+    action: sign_in           # optional: what the app offers besides Done (with site: …); an idea's
+                              # is what it becomes: brief, schedule, watch or calendar
+    task: ...                 # an idea: what would be done, as a brief starts from it
     ---
     The body, in Ombro's words.
 
@@ -497,7 +499,7 @@ def _approval_preview(args: Any, reason: str) -> str:
 
 
 def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Everything the Hub lists, newest first: jobs, approvals and alerts, each `running`, `new` or
+    """Everything the Hub lists, newest first: jobs, approvals, alerts and ideas, each `running`, `new` or
     `completed`, with whether it is starred.
 
     New is what hasn't been dealt with: a finished job whose handover nobody has opened, an approval
@@ -559,7 +561,7 @@ def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
         fresh = it.status in ("new", "snoozed") and it.is_open(now)
         add(
             f"i:{it.ref}",
-            type="alert",
+            type="idea" if it.kind == "idea" else "alert",
             state="new" if fresh else "completed",
             title=it.title,
             preview=_first_words(it.body),

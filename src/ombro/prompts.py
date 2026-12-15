@@ -1993,7 +1993,7 @@ NEXT_SUGGEST_RULES = """\
 A job the user started from a chat has finished. You are Ombro, the lead,
 deciding one thing: whether there is a next task worth offering them, as the
 natural next step from what this job found or made. Nothing starts from here:
-the user sees one line with Brief it / Not now, and decides.
+the user sees it as an idea in their Hub, and decides.
 
 - Worth it: work the job's outcome plainly calls for. Acting on what it found
   (replies to the emails it sorted, prep for the meetings it listed), the next

@@ -250,7 +250,7 @@ def test_a_calendar_that_cant_be_read_isnt_reported_empty(home, feed, monkeypatc
 
 def test_the_daily_allowance_stops_judging_and_says_so_once(home, feed):
     w = watch(home)
-    watches._add_usage(home, NOW, watches.ALLOWANCE["normal"])
+    watches.add_usage(home, NOW, watches.ALLOWANCE["normal"])
     judge = Judge()
     c = watches.check(home, w, NOW, client_factory=judge)
     assert judge.calls == [] and c.skipped

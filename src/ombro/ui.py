@@ -200,6 +200,15 @@ class JobOffer:
 
 
 @dataclass
+class JobIdea:
+    """The next task Ombro suggests after a job: an idea in the Hub, shown in the job's chat as a card."""
+
+    ref: str  # the Hub's, i:<item>
+    title: str
+    why: str
+
+
+@dataclass
 class JobEnded(Event):
     """A job has ended: how, what it made, what waits for approval. Written by Ombro, not the model."""
 
@@ -219,7 +228,8 @@ class JobEnded(Event):
     pass_on_text: str = ""  # something in the job someone in your circle may want to know, and the offer
     pass_on: list[JobOffer] = field(default_factory=list)  # Tell them / Not now
     next_text: str = ""  # Ombro's suggestion of a next task, for a job started from a chat
-    next_offers: list[JobOffer] = field(default_factory=list)  # Brief it / Not now
+    next_offers: list[JobOffer] = field(default_factory=list)  # Brief it (and Not now, before 0.12.0)
+    idea: JobIdea | None = None  # the same, for an interface that shows it as a card instead
     quiet: bool = False  # a scheduled run that found nothing new: listed, but nobody is told
 
 

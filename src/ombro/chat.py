@@ -817,9 +817,16 @@ class Chat:
                 f"with buttons: {s['text']!r}. Don't offer it again yourself.]\n"
             )
         try:
-            n = jobs.read_job(jobs.find_job(self.home, job_id))[0].get("next_suggestion")
+            meta = jobs.read_job(jobs.find_job(self.home, job_id))[0]
+            n, idea = meta.get("next_suggestion"), meta.get("next_idea")
         except (jobs.JobNotFound, LookupError, OSError):
-            n = None
+            n = idea = None
+        if isinstance(idea, dict) and idea.get("task"):
+            self.transcript.notice(f"A next step: {idea['task']} (an idea in the Hub)")
+            self.pending_note += (
+                f"[App note: you suggested a next task after the job, and the user has it as a card here and an idea in the Hub: "
+                f"{idea['task']!r}. Don't offer it again yourself.]\n"
+            )
         if isinstance(n, dict) and n.get("task") and not n.get("answered"):
             self.transcript.notice(f"A next step: {n['task']} (offered with Brief it / Not now)")
             self.pending_note += (
@@ -1258,6 +1265,13 @@ class Chat:
         ):
             self._auto_title()
         self._save()  # the reply and the title are on record before any brief or job begins
+        self._go_on(request)
+        self.ask_consult_questions()
+        self._save()
+        return True
+
+    def _go_on(self, request: tuple | None) -> None:
+        """What a turn ended in: the brief or the role interview the user said yes to, if any."""
         try:
             if request and request[0] == "role":
                 self._role(*request[1:])
@@ -1267,9 +1281,6 @@ class Chat:
                 self._brief(request[0], self.brief_opening("", request[1], task), revise=revise)
         except SetAside as e:  # a question asked as a brief or role interview starts
             self.set_aside(e)
-        self.ask_consult_questions()
-        self._save()
-        return True
 
     def app_turn(self, note: str) -> None:
         """A turn Ombro takes on the app's word, with no message from you (the schedule offer after a
@@ -1279,8 +1290,9 @@ class Chat:
         self._take_landed()
         self.exchanges.append([{"role": "user", "content": f"{self.pending_note}[App note: {note}]"}])
         self.pending_note = ""
+        request = None
         try:
-            self._answer_turn(None)
+            request = self._answer_turn(None)
         except LimitReached as e:
             self.ended = f"stopped by the chat limit {e.limit}: {e.detail}"
             self.transcript.note(f"The chat stopped: {e.detail}")
@@ -1295,6 +1307,7 @@ class Chat:
             self._end_watch()
         self._usage_line()
         self._save()
+        self._go_on(request)
 
     def set_aside(self, e: SetAside) -> None:
         """The user sent a new message instead of answering a question: it goes unanswered, and
@@ -1357,6 +1370,8 @@ class Chat:
             self._pass_on(rest)
         elif word == "/next":
             self._next(rest)
+        elif word == "/take-up":
+            self._take_up(rest)
         elif word == "/remember":
             crew, rest = self._crew_arg(rest)
             if crew:
@@ -3110,8 +3125,8 @@ class Chat:
             )
 
     def _next(self, rest: str) -> None:
-        """/next <job> [no]: the buttons on a job's end, offering the next task Ombro suggested. Answered
-        once: Brief it starts the task interview from the suggestion; Not now is kept, so later
+        """/next <job> [no]: the buttons on the end of a job from before 0.12.0, offering the next task
+        Ombro suggested (later ones are ideas in the Hub: /take-up). Answered once: Brief it starts the task interview from the suggestion; Not now is kept, so later
         suggestions aren't like it."""
         from ombro import followups
 
@@ -3149,6 +3164,39 @@ class Chat:
                 f"jobs/{job_id}/report.md)." + (f" Why: {why}" if why else ""),
             ),
         )
+
+    def _take_up(self, rest: str) -> None:
+        """/take-up <ref>: the button on an idea or an alert in the Hub. An idea becomes what it offers
+        (a brief, a schedule or a watch), here in the chat; an alert becomes a brief."""
+        from ombro import hub
+
+        try:
+            item = hub.find(self.home, rest.strip())
+            hub.set_status(self.home, item.ref, "done")
+        except hub.HubError as e:
+            self.ui.say(str(e))
+            return
+        action, why = str(item.meta.get("action") or "brief"), item.body.strip()
+        task = str(item.meta.get("task") or item.title).strip()
+        what = "idea" if item.kind == "idea" else "alert"
+        self.transcript.note(f"You took up this {what} from the Hub: {_short(item.title, 300)}")
+        about = f"the {what} from the Hub {item.title!r}. What it would be: {task!r}. The reason given: {why!r}."
+        if action == "schedule":
+            self.app_turn(
+                f"the user took up {about} Set it up as a schedule: if a saved spec already does this work, call "
+                "offer_schedule with it; if none does, call offer_brief, with when it should run in `schedule`. Ask "
+                "first only if you can't tell when it should run."
+            )
+        elif action == "watch":
+            self.app_turn(
+                f"the user took up {about} Set it up as a watch with offer_watch. Ask first only for what you "
+                "need and don't know, such as which pages."
+            )
+        else:
+            job_id = str(item.meta.get("job_id") or "")
+            came = f" It comes from job {job_id} (its handover is jobs/{job_id}/report.md)." if job_id else ""
+            opening = f"{task}\n\nThe user took this up from the Hub.{came}" + (f" Why: {why}" if why else "")
+            self._brief([], self.brief_opening("", item.title, opening))
 
     def _pass_on(self, rest: str) -> None:
         """/pass-on <job> [no]: the buttons on a job's end, offering what its Lead thought someone in your

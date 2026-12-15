@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ombro import fake, mdfile, jobs
+from ombro import fake, initiative, jobs, mdfile
 from ombro.engine import Engine
 from ombro.fake import FakeClock, ScriptedClient
 from ombro.home import Home, ensure_home
@@ -169,6 +169,8 @@ def home(tmp_path, monkeypatch) -> Home:
     write_role(h, "researcher", max_steps=10)
     # A short, fixed Lead soul, so token-budget tests do not depend on the length of the default one.
     (h.lead_dir / "soul.md").write_text(TEST_LEAD_SOUL)
+    # The idea pass depends on the hour and calls a model: only test_initiative.py has it.
+    monkeypatch.setattr(initiative, "run_due", lambda *a, **k: [])
     return h
 
 

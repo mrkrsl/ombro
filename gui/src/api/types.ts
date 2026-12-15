@@ -458,7 +458,7 @@ export interface HubPage {
   items: HubItem[];
 }
 /**
- * One line of the app's Hub: a job, an approval or an alert. `ref` as in HubRow.
+ * One line of the app's Hub: a job, an approval, an alert or an idea. `ref` as in HubRow.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "HubItem".
@@ -478,7 +478,7 @@ export interface HubItem {
   status: string;
   title: string;
   tool: string;
-  type: "job" | "approval" | "alert";
+  type: "job" | "approval" | "alert" | "idea";
   when: string;
 }
 /**
@@ -1006,6 +1006,7 @@ export interface JobEnded {
   again_text?: string;
   brief?: string;
   files?: JobFile[];
+  idea?: JobIdea | null;
   job_id: string;
   limit_hit?: string | null;
   name: string;
@@ -1030,6 +1031,17 @@ export interface JobFile {
   name: string;
   path: string;
   url: string;
+}
+/**
+ * The next task Ombro suggests after a job: an idea in the Hub, shown in the job's chat as a card.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "JobIdea".
+ */
+export interface JobIdea {
+  ref: string;
+  title: string;
+  why: string;
 }
 /**
  * A way to carry on with a job that didn't finish: a button's words and the chat command it sends.
@@ -1271,6 +1283,7 @@ export interface CountsMessage {
   active: number;
   alerts?: number;
   crews_ready: number;
+  ideas?: number;
   running: string[];
   scheduled: number;
   type: "counts";
@@ -1398,6 +1411,7 @@ export interface Counts {
   alerts?: number;
   crews: number;
   crews_ready: number;
+  ideas?: number;
   scheduled_jobs: number;
   unseen_jobs: number;
   waiting: number;

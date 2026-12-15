@@ -471,7 +471,8 @@ class Counts(TypedDict):
     scheduled_jobs: int
     waiting: int
     unseen_jobs: int
-    alerts: NotRequired[int]  # alerts and ideas in the Hub not yet seen; an older server has none
+    alerts: NotRequired[int]  # alerts in the Hub not yet seen; an older server has none
+    ideas: NotRequired[int]  # ideas, likewise
 
 
 class UnseenJob(TypedDict):
@@ -522,10 +523,10 @@ class HubRow(TypedDict):
 
 
 class HubItem(TypedDict):
-    """One line of the app's Hub: a job, an approval or an alert. `ref` as in HubRow."""
+    """One line of the app's Hub: a job, an approval, an alert or an idea. `ref` as in HubRow."""
 
     ref: str
-    type: Literal["job", "approval", "alert"]
+    type: Literal["job", "approval", "alert", "idea"]
     state: Literal["running", "new", "completed"]
     starred: bool
     removable: bool  # it can be taken off the list; not a running job, nor an approval still to decide
@@ -538,7 +539,7 @@ class HubItem(TypedDict):
     job_id: str
     approval: str  # an approval's long ref
     tool: str  # an approval's tool, to say what it does in words
-    action: NotRequired[str]  # what an alert offers: sign_in (with site)
+    action: NotRequired[str]  # what an alert offers: sign_in (with site); an idea: brief, schedule, watch, calendar
     site: NotRequired[str]
 
 

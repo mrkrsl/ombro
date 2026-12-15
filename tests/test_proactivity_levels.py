@@ -77,7 +77,7 @@ def test_keen_look_ups_are_bigger(meeting):
 
 def test_with_no_look_ups_left_the_alert_goes_out_without_one(meeting):
     for _ in range(watches.LOOKUPS_PER_DAY["normal"]):
-        watches._add_usage(meeting, NOW, 0, lookups=1)
+        watches.add_usage(meeting, NOW, 0, lookups=1)
     started = []
     watches.run_due(meeting, NOW, client_factory=LookingUp(), starter=lambda h, d: started.append(d))
     assert started == []

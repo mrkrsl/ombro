@@ -888,7 +888,8 @@ def summary(home: Home) -> vt.Summary:
             "scheduled_jobs": enabled,
             "waiting": sum(r["waiting"] for r in job_rows),
             "unseen_jobs": len(unseen := [r for r in job_rows if is_unseen(r)]),
-            "alerts": _new_alerts(home),
+            "alerts": _unseen(home, "heads-up"),
+            "ideas": _unseen(home, "idea"),
         },
         "active_ids": [r["job_id"] for r in job_rows if r["active"]],
         "unseen": [
@@ -904,11 +905,11 @@ def summary(home: Home) -> vt.Summary:
     }
 
 
-def _new_alerts(home: Home) -> int:
-    """Alerts and ideas in the Hub you haven't seen yet."""
+def _unseen(home: Home, kind: str) -> int:
+    """Alerts (heads-up) or ideas in the Hub you haven't seen yet."""
     from ombro import hub
 
-    return sum(1 for it in hub.items(home) if it.status in ("new", "snoozed"))
+    return sum(1 for it in hub.items(home) if it.kind == kind and it.status in ("new", "snoozed"))
 
 
 def is_unseen(row: vt.JobRow) -> bool:

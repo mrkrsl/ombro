@@ -42,11 +42,12 @@ export function Sidebar({ cog = true }: { cog?: boolean }) {
         scheduled: summary.counts.scheduled_jobs,
         unseen: summary.counts.unseen_jobs,
         alerts: summary.counts.alerts ?? 0,
+        ideas: summary.counts.ideas ?? 0,
       }
     : null);
   // What's new in the Hub: handovers not opened yet, approvals to decide, alerts not seen. The dot
   // shows while there are any.
-  const fresh = c ? c.unseen + c.waiting + (c.alerts ?? 0) : 0;
+  const fresh = c ? c.unseen + c.waiting + (c.alerts ?? 0) + (c.ideas ?? 0) : 0;
   const onHub = screen === "hub" || HUB_ITEM_SCREENS.includes(screen);
   return (
     <nav className="sidebar" aria-label="Ombro">

@@ -86,6 +86,7 @@ def test_the_summary_counts_what_is_going_on(home):
         "waiting": 0,
         "unseen_jobs": 0,
         "alerts": 0,
+        "ideas": 0,
     }
     cli.main(["crew", "add", "legal", "--title", "Legal Team"])  # no roles yet: not ready
     assert views.summary(home)["counts"]["crews_ready"] == 1

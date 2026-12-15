@@ -41,7 +41,7 @@ COMMANDS = [
     Command("/start", "start a saved spec again", "session"),
     Command("/restart", "restart a job that ran out of tokens, building on what it did", "chat"),
     Command("/resume", "resume a job that stopped or failed, from where it got to", "chat"),
-    Command("/hub", "everything in one place: jobs, approvals and alerts", "screen", "hub"),
+    Command("/hub", "everything in one place: jobs, approvals, alerts and ideas", "screen", "hub"),
     Command("/jobs", "jobs and their status", "screen", "jobs"),
     Command("/handover", "a job's handover and its deliverables", "screen", "report"),
     Command("/stop", "stop a job; it writes its handover first", "session"),
@@ -80,6 +80,7 @@ UNLISTED = [
     Command("/setup", "set Ombro up again", "flow"),
     Command("/pass-on", "pass on an update a job suggested (its buttons send this)", "chat"),
     Command("/next", "brief the next task a job suggested (its buttons send this)", "chat"),
+    Command("/take-up", "take up an idea or an alert from the Hub (its button sends this)", "chat"),
 ]
 
 _BY_NAME = {c.name: c for c in COMMANDS + UNLISTED}

@@ -12,14 +12,17 @@ import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { blocks, inlineParts } from "../typing";
 import { ReplyAvatar } from "./Avatar";
+import { IdeaCard } from "./FlowCard";
 import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
 
 /** The Lead's own words: what gets an avatar beside it. */
-const spoken = (l: Line | undefined) => l?.kind === "lead" || l?.kind === "again";
+const spoken = (l: Line | undefined) => l?.kind === "lead" || l?.kind === "again" || l?.kind === "idea";
 
 /** The lines of a conversation. `chat` names it (so a reply's avatar knows it has played its intro
  * when you come back); `busy`: the Lead is working, and the thinking avatar is the one moving. */
-export function Lines({ lines, chat = "", busy = false }: { lines: Line[]; chat?: string; busy?: boolean }) {
+export function Lines({ lines: all, chat = "", busy = false }: { lines: Line[]; chat?: string; busy?: boolean }) {
+  const closed = useStore((s) => s.closedCards);
+  const lines = all.filter((l) => l.kind !== "idea" || !closed.includes(l.idea)); // a closed card takes its avatar too
   // One avatar per turn of the Lead's: on the first of its lines in a row.
   const turns = lines.map((l, i) => spoken(l) && !spoken(lines[i - 1]));
   // The newest turn may move, unless it came back from a reopened chat's past.
@@ -41,7 +44,7 @@ export function Lines({ lines, chat = "", busy = false }: { lines: Line[]; chat?
       {lines.map((l, i) =>
         turns[i] ? (
           <div key={l.key} className="turn">
-            <ReplyAvatar id={`${chat}:${l.key}`} seed={l.kind === "lead" || l.kind === "again" ? l.text : l.key} moving={i === newest && !busy} quiet={busy} />
+            <ReplyAvatar id={`${chat}:${l.key}`} seed={l.kind === "lead" || l.kind === "again" ? l.text : l.kind === "idea" ? l.title : l.key} moving={i === newest && !busy} quiet={busy} />
             <LineView line={l} typing={typing(l) ? `${chat}:${l.key}` : ""} />
           </div>
         ) : (
@@ -114,6 +117,8 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
       );
     case "again":
       return <AgainOffer text={line.text} offers={line.offers} />;
+    case "idea":
+      return <IdeaCard idea={line.idea} title={line.title} why={line.why} />;
     case "needs":
       return <NeedsYou line={line} />;
     case "consult":

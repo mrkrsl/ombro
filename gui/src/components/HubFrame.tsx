@@ -2,7 +2,7 @@
 // the badge saying what an item is, its star, and the head of an item's page.
 
 import type { ReactElement, ReactNode } from "react";
-import { ArrowLeft, Bell, Check, Layers, Menu, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, Layers, Lightbulb, Menu, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { counted, hubDate, ofFilter, type HubFilter } from "../store/hub";
 import { useStore } from "../store/store";
@@ -12,6 +12,7 @@ const PARTS: [HubFilter, string, ReactElement][] = [
   ["approvals", "Approvals", <Check key="p" size={22} />],
   ["jobs", "Jobs", <SquarePlay key="j" size={22} />],
   ["alerts", "Alerts", <Bell key="l" size={22} />],
+  ["ideas", "Ideas", <Lightbulb key="i" size={22} />],
 ];
 
 /** The Hub's menu. Its counts are of what's new; on the list, two switches under a rule hide the
@@ -87,7 +88,7 @@ export function HubFrame({ list = false, children }: { list?: boolean; children:
   );
 }
 
-const TYPES: Record<HubItem["type"], string> = { job: "Job", approval: "Approval", alert: "Alert" };
+const TYPES: Record<HubItem["type"], string> = { job: "Job", approval: "Approval", alert: "Alert", idea: "Idea" };
 
 export function Badge({ type }: { type: HubItem["type"] }) {
   return <span className={`hub-badge ${type}`}>{TYPES[type]}</span>;

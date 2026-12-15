@@ -1,9 +1,6 @@
-"""Follow-up tasks: when a job started from a chat ends, Ombro may suggest one next task, offered in
-that chat with Brief it / Not now.
-
-What you said no to is kept in lead/not-interested.md (the last KEPT lines), together with the
-alerts and ideas you told Ombro you don't want more of (ombro.hub), so later suggestions aren't
-like them. Before 0.12.0 the next tasks alone were kept in lead/declined-next.md: it is moved
+"""What you don't want suggested, kept in lead/not-interested.md (the last KEPT lines): the alerts and
+ideas you marked "not this kind" in the Hub (ombro.hub), and next tasks you said no to. Ombro reads it
+before it suggests anything. Before 0.12.0 the next tasks alone were kept in lead/declined-next.md: it is moved
 across the first time either is written or read."""
 
 from __future__ import annotations

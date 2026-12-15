@@ -139,7 +139,8 @@ class CountsMessage(TypedDict):
     scheduled: int
     waiting: int
     unseen: int
-    alerts: NotRequired[int]  # alerts and ideas in the Hub not yet seen; an older server sends none
+    alerts: NotRequired[int]  # alerts in the Hub not yet seen; an older server sends none
+    ideas: NotRequired[int]  # ideas, likewise
     crews_ready: int
 
 

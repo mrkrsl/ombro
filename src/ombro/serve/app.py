@@ -327,6 +327,7 @@ class Serve:
             "waiting": c["waiting"],
             "unseen": c["unseen_jobs"],
             "alerts": c.get("alerts", 0),
+            "ideas": c.get("ideas", 0),
             "crews_ready": c["crews_ready"],
         }
 

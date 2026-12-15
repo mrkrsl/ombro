@@ -136,6 +136,15 @@ describe("jobs in the chat", () => {
     expect(c.lines[1]).toMatchObject({ offers: [{ label: "Tell Bob" }, { label: "Not now" }] });
   });
 
+  it("shows a job's next task as a card, after its report, rather than in words", () => {
+    const c = run([ev(1, { type: "job_ended", job_id: "x", name: "X", status: "completed", text: "Done.", brief: "",
+      limit_hit: null, files: [], waiting: 0, next_text: "A next step, if you'd like it: Draft replies.",
+      next_offers: [{ label: "Brief it", command: "/take-up i:replies" }],
+      idea: { ref: "i:replies", title: "Draft replies", why: "Three need an answer." } })]);
+    expect(c.lines.map((l) => l.kind)).toEqual(["livereport", "idea"]);
+    expect(c.lines[1]).toMatchObject({ idea: "i:replies", title: "Draft replies", why: "Three need an answer." });
+  });
+
   it("finds a report's summary", () => {
     const head = "# Briefing\n\n**Completed.** 2026-11-17\n\n## Summary\n\nToday's report is ready.\n\n## Deliverables\n\n- It";
     expect(reportSummary(head)).toBe("Today's report is ready.");
