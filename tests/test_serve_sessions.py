@@ -187,6 +187,7 @@ def test_a_question_survives_a_reconnect_and_a_bad_answer(serve):
     serve.post(f"/sessions/{sid}/input", {"text": "/start old-task"})
     q = ws.until(question(sid))
     assert q["field"]["kind"] == "yesno" and q["field"]["name"] == "start_now"
+    assert q["field"]["title"] == "Start it now?" and "background" in q["field"]["about"]
     ws.close()
 
     # A window that comes back is sent what it missed, the open question included.
@@ -199,7 +200,8 @@ def test_a_question_survives_a_reconnect_and_a_bad_answer(serve):
     assert bad["ok"] is False and "y or n" in bad["problem"]
     assert serve.get(f"/sessions/{sid}")["question"]["id"] == q["id"]  # still open
     assert serve.post(f"/sessions/{sid}/answer", {"id": q["id"], "value": "n"})["ok"] is True
-    again.until(lambda m: m.get("type") == "question_closed" and m["id"] == q["id"])
+    closed = again.until(lambda m: m.get("type") == "question_closed" and m["id"] == q["id"])
+    assert closed["answer"] is False and closed["aside"] is False  # what the question's card then shows
     said = again.until(lambda m: m.get("type") == "event" and "Start it later" in (m["event"].get("text") or ""))
     assert "ombro start --spec old-task" in said["event"]["text"]
     assert serve.http.post(f"/sessions/{sid}/answer", json={"id": q["id"], "value": "y"}).status_code == 404
@@ -221,6 +223,8 @@ def test_interrupting_a_question_stops_the_work(serve):
     ws.until(question(sid))
     assert serve.http.post(f"/sessions/{sid}/input", json={"text": "Hello"}).status_code == 409  # busy
     serve.post(f"/sessions/{sid}/interrupt")
+    closed = ws.until(lambda m: m.get("type") == "question_closed")
+    assert closed["answer"] is None and closed["aside"] is False
     ws.until(lambda m: m.get("type") == "event" and m["event"].get("text") == "Stopped.")
     ws.until(state("idle", sid))
     assert serve.http.delete(f"/sessions/{sid}").status_code == 200
@@ -652,12 +656,17 @@ def test_a_new_message_sets_the_open_question_aside(serve):
     sid = serve.post("/sessions", status=201)["session"]["id"]
     ws.send({"type": "subscribe", "sessions": {sid: 0}})
     serve.post(f"/sessions/{sid}/input", {"text": "Find me bakeries in Lowtown."})
+    # What leads up to the question says so, for the question's card to take in; it's shown either way.
+    lead = ws.until(event("note", sid))
+    assert lead["event"]["lead_in"] is True and "Three invented bakeries" in lead["event"]["text"]
     how = ws.until(question(sid))
     assert how["field"]["name"] == "how" and how["field"]["aside"] is True
+    assert how["field"]["title"] == "How would you like to do this?"
 
     # The app sends what is typed mid-question as an answer; one that isn't an answer sets it aside.
     assert serve.post(f"/sessions/{sid}/answer", {"id": how["id"], "value": "What's the weather like?"})["ok"]
-    ws.until(lambda m: m.get("type") == "question_closed" and m["id"] == how["id"])
+    closed = ws.until(lambda m: m.get("type") == "question_closed" and m["id"] == how["id"])
+    assert closed["answer"] is None and closed["aside"] is True
     ws.until(lambda m: m.get("type") == "event" and "set aside" in (m["event"].get("text") or ""))
     said = ws.until(event("lead", sid))
     assert said["event"]["text"].startswith("Of course")
@@ -693,6 +702,7 @@ def test_an_answer_to_the_open_question_still_answers_it(serve):
     serve.post(f"/sessions/{sid}/input", {"text": "Do some invented work."})
     how = ws.until(question(sid))
     assert serve.post(f"/sessions/{sid}/answer", {"id": how["id"], "value": "Not now"})["ok"]
+    assert ws.until(lambda m: m.get("type") == "question_closed")["answer"] == "Not now"
     assert ws.until(event("lead", sid))["event"]["text"] == "Fine, another time."
     ws.until(state("idle", sid))
     tool = next(m for m in serve.client.calls[-1]["messages"] if m["role"] == "tool")
@@ -815,3 +825,19 @@ def test_a_pinned_chat_stays_at_the_top_whatever_its_file_does(serve, home, caps
     unpinned = serve.http.put("/chats/no-id/pin", json={"pinned": False}).json()["chats"]
     assert not any(c["pinned"] for c in unpinned)
     assert serve.http.put("/chats/no-such-chat/pin", json={"pinned": True}).status_code == 404
+
+
+def test_what_was_typed_to_an_open_question_or_a_secret_never_goes_out_with_its_closing(home):
+    """Only a yes or no, or a choice, says how it was answered as it closes: never a key."""
+    from types import SimpleNamespace
+
+    from ombro.serve import live
+    from ombro.ui import Field
+
+    for kind in ("secret", "text"):
+        sent: list[dict] = []
+        me = SimpleNamespace(question=None, closed=True, emit=sent.append)
+        q = live.Question("q1", "question", {"field": Field("key", "Your key", kind).to_dict(), "prompt": ""})
+        q.value = "sk-invented"
+        live.LiveSession.close_question(me, q)
+        assert sent == [{"type": "question_closed", "id": "q1", "answer": None, "aside": False}]

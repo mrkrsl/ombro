@@ -192,7 +192,12 @@ class Flows:
             jobs.reap_dead_jobs(self.home)
             self.say(f"Job {job_dir.name} had no live process; it is marked failed and its handover written.")
             return
-        if not self.ui.yes("stop", f"Stop job {job_dir.name}? It finishes its current call, then writes its handover."):
+        if not self.ui.yes(
+            "stop",
+            f"Stop job {job_dir.name}? It finishes its current call, then writes its handover.",
+            title=f"Stop job {job_dir.name}?",
+            about="It finishes its current call, then writes its handover.",
+        ):
             self.say("Nothing changed.")
             return
         os.kill(int(pid), signal.SIGTERM)
@@ -308,9 +313,8 @@ class Flows:
                 tail = "" if action == "approve" else " They will never run."
                 for a in items:
                     self.say(f"{a.ref}: {a.tool}  {a.summary(80)}")
-                if not self.ui.yes(
-                    "confirm", f"{verb} {'this action' if len(items) == 1 else f'these {len(items)} actions'}?{tail}"
-                ):
+                ask = f"{verb} {'this action' if len(items) == 1 else f'these {len(items)} actions'}?"
+                if not self.ui.yes("confirm", ask + tail, title=ask, about=tail.strip()):
                     self.say("Nothing was done.")
                     return
                 for a in items:
@@ -384,6 +388,8 @@ class Flows:
                     "confirm",
                     "Add it to your library? Roles that use it will follow it as your own instructions.",
                     default=False,
+                    title="Add it to your library?",
+                    about="Roles that use it will follow it as your own instructions.",
                 ):
                     self.say("Nothing was added.")
                     return
@@ -683,7 +689,12 @@ class Flows:
             try:
                 if action == "remove":
                     if name and name in load_tool_settings(self.home).apis:
-                        if self.ui.yes("confirm", f"Remove the API {name}? Its key is kept."):
+                        if self.ui.yes(
+                            "confirm",
+                            f"Remove the API {name}? Its key is kept.",
+                            title=f"Remove the API {name}?",
+                            about="Its key is kept.",
+                        ):
                             apitool.remove_api(self.home, name)
                             self.say(f"Removed the API {name}.", level="done")
                         return

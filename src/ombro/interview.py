@@ -536,7 +536,7 @@ class Interview:
         self.ui.say(self.purpose.proposal_intro, spaced=True, level="lead")
         while True:
             self._show(proposal)
-            self.ui.say("Choose one of these options:")
+            self.ui.say("Choose one of these options:", lead_in=True)
             choice = self.ui.ask(
                 Field(
                     "decision",
@@ -549,6 +549,8 @@ class Interview:
                         Option("q", "quit", QUIT_WORDS),
                     ],
                     invalid="Type a, c, e or q.",
+                    title="Does this look right?",
+                    about="Accept it, ask for a change, or edit it by hand.",
                 )
             )
             if choice == "a":

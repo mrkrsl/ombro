@@ -1,7 +1,7 @@
 // The conversation, built from messages as serve sends them (recorded from a real session).
 import { describe, expect, it } from "vitest";
 import type { QuestionMessage, ServerMessage } from "../api/types";
-import { addLocal, apply, greeting, HOW_IT_WORKS, newConversation, opening, quickAnswers, reportSummary, usageText } from "./conversation";
+import { addLocal, apply, greeting, HOW_IT_WORKS, newConversation, opening, pick, quickAnswers, reportSummary, usageText } from "./conversation";
 
 const S = "a1b2c3";
 const ev = (seq: number, event: object) => ({ type: "event", session: S, seq, event }) as ServerMessage;
@@ -60,24 +60,86 @@ describe("a conversation", () => {
   it("opens and closes a question, offering yes and no", () => {
     const c = run([yesNo]);
     expect(c.question?.id).toBe("q1");
-    expect(c.lines.at(-1)).toMatchObject({ kind: "lead", text: "Start it now?" });
+    expect(c.lines).toMatchObject([{ kind: "question", id: "q1", title: "Start it now?", text: "" }]);
     expect(quickAnswers(c.question).map((a) => a.label)).toEqual(["Yes", "No"]);
-    const closed = apply(c, { type: "question_closed", session: S, seq: 5, id: "q1" });
+    const closed = apply(c, { type: "question_closed", session: S, seq: 5, id: "q1", answer: false, aside: false });
     expect(closed.question).toBeNull();
+    expect(closed.lines).toMatchObject([{ kind: "question", closed: "No" }]); // the card stays, with the answer
   });
 
   it("waits for files edited by hand until the question closes", () => {
     const c = run([{ type: "edit_files", session: S, seq: 1, id: "e1", paths: ["/tmp/invented.md"] } as ServerMessage]);
     expect(c.editing?.paths).toEqual(["/tmp/invented.md"]);
-    expect(apply(c, { type: "question_closed", session: S, seq: 2, id: "e1" }).editing).toBeNull();
+    expect(apply(c, { type: "question_closed", session: S, seq: 2, id: "e1", answer: null, aside: false }).editing).toBeNull();
   });
 
-  it("asks a choice with no label of its own by its buttons alone", () => {
+  const closing = (seq: number, answer: string | boolean | null, aside = false): ServerMessage => ({
+    type: "question_closed", session: S, seq, id: "q1", answer, aside });
+  const last = (c: ReturnType<typeof run>) => c.lines.at(-1);
+
+  it("puts what led up to a question on its card, with everything it lists", () => {
+    const said = ev(1, { type: "note", level: "lead", lead_in: true, text: "I'd like to use mcp.mail.send.",
+      items: ["to: client@example.invalid"] });
+    const c = run([said, yesNo]);
+    expect(c.lines).toMatchObject([{ kind: "question", title: "Start it now?", text: "I'd like to use mcp.mail.send.",
+      items: ["to: client@example.invalid"], plain: false }]);
+    // The question's own title and description stand in for those words, never for what is listed.
+    const own = { ...yesNo, field: { ...yesNo.field, title: "Send it?", about: "To one person." } };
+    expect(run([said, own]).lines).toMatchObject([{ title: "Send it?", text: "To one person.", items: ["to: client@example.invalid"] }]);
+    // Ombro's notes are shown as they are, not read as Markdown.
+    const note = ev(1, { type: "note", level: "info", lead_in: true, text: "To remember:\n  - *one*" });
+    expect(run([note, yesNo]).lines).toMatchObject([{ text: "To remember:\n  - *one*", plain: true }]);
+  });
+
+  it("finds what led up to a question when a background job speaks in between", () => {
+    const c = run([
+      ev(1, { type: "note", level: "lead", lead_in: true, text: "I can brief it." }),
+      ev(2, { type: "progress", text: "Something else." }),
+      yesNo,
+    ]);
+    expect(c.lines).toMatchObject([{ kind: "progress" }, { kind: "question", text: "I can brief it." }]);
+  });
+
+  it("keeps what led up to a question as a line when the question never comes", () => {
+    const c = run([
+      ev(1, { type: "note", level: "lead", lead_in: true, text: "I can brief it." }),
+      { type: "session", session: S, seq: 2, state: "idle", kind: "chat" } as ServerMessage,
+      { ...yesNo, seq: 3 },
+    ]);
+    expect(c.lines).toMatchObject([{ kind: "lead", text: "I can brief it.", leadIn: false }, { kind: "question", text: "" }]);
+  });
+
+  it("says on the card what became of its question", () => {
+    const choice: QuestionMessage = { ...yesNo, field: { ...yesNo.field, kind: "choice", other: "not now",
+      options: [{ key: "now", label: "start now", aliases: [] }, { key: "later", label: "Later", aliases: [] }] } };
+    expect(last(apply(run([choice]), closing(5, "now")))).toMatchObject({ closed: "Start now" });
+    expect(last(apply(run([choice]), closing(5, "not now")))).toMatchObject({ closed: "not now" }); // typed
+    expect(last(apply(run([choice]), closing(5, null, true)))).toMatchObject({ closed: "Set aside" });
+    expect(last(apply(run([choice]), closing(5, null)))).toMatchObject({ closed: "Not answered" });
+    // A server from before 0.12.0 doesn't say: the button you chose does.
+    const old = { type: "question_closed", session: S, seq: 5, id: "q1" } as ServerMessage;
+    expect(last(apply(pick(run([choice]), "q1", "Later"), old))).toMatchObject({ closed: "Later" });
+  });
+
+  it("gives no card to an open-ended question, a secret or a long choice", () => {
+    const options = Array.from({ length: 7 }, (_, i) => ({ key: String(i + 1), label: `Invented ${i + 1}`, aliases: [] }));
+    for (const field of [{ kind: "text" }, { kind: "secret" }, { kind: "choice", options }])
+      expect(run([{ ...yesNo, field: { ...yesNo.field, ...field } }]).lines).toMatchObject([{ kind: "lead", text: "Start it now?" }]);
+    const six = { ...yesNo, field: { ...yesNo.field, kind: "choice", options: options.slice(0, 6) } };
+    expect(run([six]).lines).toMatchObject([{ kind: "question" }]);
+  });
+
+  it("shows a numbered option's name as it is, and the others as words for a button", () => {
+    const models = { ...yesNo, field: { ...yesNo.field, kind: "choice", options: [{ key: "1", label: "gpt-invented", aliases: [] }] } };
+    expect(quickAnswers(models)).toEqual([{ label: "gpt-invented", value: "1" }]);
+  });
+
+  it("asks a choice with no label of its own on a card all the same", () => {
     const choice: QuestionMessage = { ...yesNo, field: { ...yesNo.field, kind: "choice", label: "",
       options: [{ key: "a", label: "accept", aliases: [] }, { key: "q", label: "quit", aliases: [] }] } };
     const c = run([choice]);
-    expect(c.lines).toEqual([]);
-    expect(quickAnswers(c.question)).toEqual([{ label: "accept", value: "a" }, { label: "quit", value: "q" }]);
+    expect(c.lines).toMatchObject([{ kind: "question", title: "Which would you like?" }]);
+    expect(quickAnswers(c.question)).toEqual([{ label: "Accept", value: "a" }, { label: "Quit", value: "q" }]);
   });
 
   it("follows the mode, the usage and a fresh chat", () => {
@@ -124,7 +186,7 @@ describe("jobs in the chat", () => {
       again_text: "It hit its token limit (2M) before it finished.",
       offers: [{ label: "Restart with 4M tokens", command: "/restart x more" }, { label: "Restart as it was", command: "/restart x" }] })]);
     expect(c.lines.map((l) => l.kind)).toEqual(["note", "livereport", "again"]);
-    expect(c.lines[2]).toMatchObject({ text: "It hit its token limit (2M) before it finished." });
+    expect(c.lines[2]).toMatchObject({ title: "Restart this job?", text: "It hit its token limit (2M) before it finished." });
   });
 
   it("offers to pass on what a job found to someone in your circle, after its report", () => {
@@ -133,7 +195,8 @@ describe("jobs in the chat", () => {
       pass_on_text: "Bob Smith may want to know this: “The round closes on the 12th.” Shall I tell Bob?",
       pass_on: [{ label: "Tell Bob", command: "/pass-on x" }, { label: "Not now", command: "/pass-on x no" }] })]);
     expect(c.lines.map((l) => l.kind)).toEqual(["livereport", "again"]);
-    expect(c.lines[1]).toMatchObject({ offers: [{ label: "Tell Bob" }, { label: "Not now" }] });
+    expect(c.lines[1]).toMatchObject({ title: "Tell Bob?",
+      text: "Bob Smith may want to know this: “The round closes on the 12th.”", offers: [{ label: "Tell Bob" }, { label: "Not now" }] });
   });
 
   it("shows a job's next task as a card, after its report, rather than in words", () => {

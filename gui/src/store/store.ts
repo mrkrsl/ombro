@@ -30,7 +30,7 @@ import { readCopy, saveCopy, saveFolder } from "../copies";
 import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
 import { SHORTCUTS, shortcutText } from "../shortcuts";
 import { keepSizes, keptSizes, type Sizes } from "../components/Splitter";
-import { addLocal, apply, splitReport, newConversation, opening, type Conversation } from "./conversation";
+import { addLocal, apply, pick, splitReport, newConversation, opening, type Conversation } from "./conversation";
 
 const MAX_ATTACH_BYTES = 150 * 1024 * 1024; // the most serve takes for one file: attachments.MAX_BYTES
 
@@ -202,7 +202,8 @@ type Actions = {
   resumeSetup: () => void;
   show: (screen: Place, args?: string) => void;
   send: (text: string, as?: string) => Promise<void>; // `as`: what your line shows instead, for a button
-  answer: (value: string | boolean, shown?: string) => Promise<void>;
+  /** Answer the open question. `card`: from a button on this question's card, which shows the answer itself. */
+  answer: (value: string | boolean, shown?: string, card?: string) => Promise<void>;
   interrupt: () => Promise<void>;
   /** Stop a crew member the Lead asked mid-chat; the chat carries on. */
   stopConsult: (id: string) => Promise<void>;
@@ -1236,11 +1237,11 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    async answer(value, shown) {
+    async answer(value, shown, card) {
       const { api, current, conversations } = get();
       if (!api || !current) return;
       const q = conversations[current]?.question;
-      if (!q) return;
+      if (!q || (card && q.id !== card)) return;
       get().say(""); // a note from the last turn, e.g. "Answer the question first…", has done its job
       const label = shown ?? (q.field.kind === "secret" ? "•".repeat(String(value).length) : String(value || "(Enter)"));
       if (get().welcome) {
@@ -1251,6 +1252,8 @@ export const useStore = create<State & Actions>((set, get) => {
           screen: "chat",
           conversations: { ...s.conversations, [current]: { ...s.conversations[current], lines: [] } },
         }));
+      } else if (card) {
+        set((s) => ({ conversations: { ...s.conversations, [current]: pick(s.conversations[current], card, label) } }));
       } else if (!(q.field.kind === "secret" && !value)) {
         set((s) => ({ conversations: { ...s.conversations, [current]: addLocal(s.conversations[current], "you", label) } }));
       }
@@ -1262,6 +1265,8 @@ export const useStore = create<State & Actions>((set, get) => {
         );
         if (files.length) set({ attached: [] });
       } catch (e) {
+        // It didn't get there: the card's buttons come back.
+        if (card) set((s) => ({ conversations: { ...s.conversations, [current]: pick(s.conversations[current], card, undefined) } }));
         get().fail(e);
       }
     },

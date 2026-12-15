@@ -1,14 +1,14 @@
-// The foot of the conversation: the thinking line (just above it, at the end of the chat), quick
-// answers, and one row: Chat/Brief, the input with its slash menu and its drawn caret, the paperclip
-// and send. Questions from the Lead are answered
-// here, as in the terminal; a secret switches the input to hidden.
+// The foot of the conversation: the thinking line (just above it, at the end of the chat), a long
+// choice's list, and one row: Chat/Brief, the input with its slash menu and its drawn caret, the
+// paperclip and send. Questions from the Lead can be answered here, as in the terminal (one with a
+// few set answers has its buttons on its card, in the conversation); a secret switches the input to hidden.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, FileText, FolderOpen, Maximize2, Minimize2, Paperclip, X } from "lucide-react";
 import type { CommandView, Live } from "../api/types";
 import type { Attachment } from "../api/serve";
-import { listAnswers, quickAnswers, type Conversation } from "../store/conversation";
+import { listAnswers, type Conversation } from "../store/conversation";
 import { useStore } from "../store/store";
 import { fileManager, isMac } from "../platform";
 import { ThinkingAvatar } from "./Avatar";
@@ -202,7 +202,6 @@ export function Composer({ conversation }: { conversation: Conversation | null }
   const canStop = working && conversation?.kind === "chat" && (conversation?.mode ?? "Chat") === "Chat";
   // The menu shows while a question is open too: a page or the theme can be opened mid-question.
   const menu = useMemo(() => (menuClosed || secret ? [] : matching(commands, text)), [commands, text, menuClosed, secret]);
-  const quick = quickAnswers(question);
   const choices = listAnswers(question);
   const mode = conversation?.mode ?? "Chat";
 
@@ -523,15 +522,6 @@ export function Composer({ conversation }: { conversation: Conversation | null }
               </li>
             ))}
           </ul>
-        )}
-        {quick.length > 0 && (
-          <div className="quick">
-            {quick.map((q) => (
-              <button key={String(q.value)} className="primary" onClick={() => void answer(q.value, q.label)}>
-                {q.label}
-              </button>
-            ))}
-          </div>
         )}
         <div className={dragging ? "composer dropping" : "composer"}>
           {dragging && <div className="drop-hint">Drop to attach to your next message</div>}

@@ -44,4 +44,15 @@ describe("the conversation", () => {
     resized!();
     expect(page.scrollTop).toBe(100);
   });
+
+  it("scrolls to a question's card, though it takes the place of the line that led up to it", () => {
+    const lead = { key: "s1", kind: "lead" as const, text: "I can brief it.", leadIn: true };
+    const card = { key: "s2", kind: "question" as const, id: "q1", title: "Shall we start?", text: lead.text, items: [],
+      plain: false, answers: [{ label: "Yes", value: true }] };
+    const { container, rerender } = render(<Conversation conversation={newConversation("s", "chat", [lead])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    sized(page, { scrollHeight: 1000, clientHeight: 600 });
+    rerender(<Conversation conversation={newConversation("s", "chat", [card])} />);
+    expect(page.scrollTop).toBe(1000);
+  });
 });

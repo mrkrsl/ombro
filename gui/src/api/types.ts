@@ -875,13 +875,15 @@ export interface Progress {
 }
 /**
  * Something Ombro says. `items` is a list shown beneath it. `spaced` starts
- * a new paragraph. `level` is info, warning or done.
+ * a new paragraph. `level` is info, warning or done. `lead_in`: it leads up to the
+ * question asked next, so an interface that shows questions as cards puts it on the card.
  *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "Note".
  */
 export interface Note {
   items?: string[];
+  lead_in?: boolean;
   level?: string;
   spaced?: boolean;
   text: string;
@@ -1137,10 +1139,16 @@ export interface QuestionMessage {
  * from `ask` and passes the message to the session, which sends it to the
  * Lead once the chat has dealt with the question going unanswered.
  *
+ * `title` and `about`: the question as a card shows it, a heading and a line under it. Without
+ * them the heading is the label, and the line is what led up to the question (a Note with
+ * `lead_in`), if anything did. An `about` stands in for that line, so it must say all that
+ * matters in it. Interfaces that show questions as text use the label alone.
+ *
  * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "Field".
  */
 export interface Field {
+  about?: string;
   aside?: boolean;
   default?: unknown;
   help?: string;
@@ -1154,6 +1162,7 @@ export interface Field {
   other?: string;
   pattern?: string | null;
   required?: boolean;
+  title?: string;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1169,6 +1178,8 @@ export interface Option {
  * via the `definition` "QuestionClosedMessage".
  */
 export interface QuestionClosedMessage {
+  answer: boolean | string | null;
+  aside: boolean;
   id: string;
   seq: number;
   session: string;

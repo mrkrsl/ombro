@@ -87,6 +87,7 @@ def access_field() -> Field:
             Option("n", "no", ("q",)),
         ],
         invalid="Type r or w, or n to stop.",
+        title="What may Ombro's jobs do with it?",
     )
 
 
@@ -123,6 +124,8 @@ def add_flow(home: Home, target: str, name: str | None, access: str | None, yes:
                 "write",
                 f"Let Ombro change files in {folders.display_path(real)}? Jobs can, and Ombro "
                 "can in chat once you say yes to each change.",
+                title=f"Let Ombro change files in {folders.display_path(real)}?",
+                about="Jobs can, and Ombro can in chat once you say yes to each change.",
             )
         except (KeyboardInterrupt, EOFError):
             go = False

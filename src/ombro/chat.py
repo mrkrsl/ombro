@@ -213,6 +213,11 @@ def _size(exchanges: list[list[dict]]) -> int:
     return len(json.dumps([public(ex) for ex in exchanges], ensure_ascii=False))  # kept "_blocks" don't count
 
 
+def _capital(text: str) -> str:
+    """Its first letter a capital, the rest as it is."""
+    return text[:1].upper() + text[1:]
+
+
 def _short(text: str, n: int = 120) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[: n - 1] + "…"
@@ -1563,7 +1568,7 @@ class Chat:
     def _carry_on(self, made: int) -> bool:
         """Ombro has made a message's model calls (chat_calls_per_message, set by the level) and is still
         working: you say whether it carries on, as many again. Yes is the default."""
-        self._lead_says(f"I've made {made} model calls on this and I'm still going.", level="lead")
+        self._lead_says(f"I've made {made} model calls on this and I'm still going.", lead_in=True)
         if self.ui.yes("carry_on", "Keep going?", True, aside=True):
             self.transcript.note(f"After {made} model calls, you said to keep going.")
             return True
@@ -1719,7 +1724,7 @@ class Chat:
                 billed = f", each one billed by {settings.provider_for(tool)}"
         except SetupError:
             pass
-        self._lead_says(f"I've used the {cap} {tool} calls allowed in this chat{billed}.", level="lead")
+        self._lead_says(f"I've used the {cap} {tool} calls allowed in this chat{billed}.", lead_in=True)
         if self.ui.yes("tool_more", f"Allow {cap} more?", True, aside=True):
             self.transcript.note(f"You allowed {cap} more {tool} calls in this chat.")
             return True
@@ -1781,7 +1786,7 @@ class Chat:
 
     def _carry_ask(self, what: str, items: list[str]) -> bool:
         """The browser would carry what may be private material to a site (ombro.carry): you decide."""
-        self._lead_says(f"I'd like to {what}.", level="lead", items=items)
+        self._lead_says(f"I'd like to {what}.", lead_in=True, items=items)
         if self.ui.yes("tool_act", "Go ahead?", False, aside=True):
             return True
         self.transcript.note(f"The user said no to: {what}.")
@@ -1831,7 +1836,7 @@ class Chat:
         if decision == "stage":
             self._lead_says(
                 f"I'd like to {self._act_words(tool.name, args)}" + (f": {reason}" if reason else "."),
-                level="lead",
+                lead_in=True,
                 items=self._act_items(tool.name, args),
             )
             if not self.ui.yes("tool_act", "Go ahead?", False, aside=True):
@@ -1921,7 +1926,7 @@ class Chat:
             shelf = native.SET_ASIDE.get(str(args.get("as") or "for-deletion"), "For deletion")
             why = " ".join(str(args.get("why") or "").split())
             self._lead_says(
-                f"I'd like to move {native._display(ctx, target.resolve())} into {shelf}/: {why}", level="lead"
+                f"I'd like to move {native._display(ctx, target.resolve())} into {shelf}/: {why}", lead_in=True
             )
             if not self.ui.yes("folder_set_aside", "Go ahead?", False, aside=True):
                 return {"declined": "The user said no, so nothing was moved."}
@@ -1969,7 +1974,7 @@ class Chat:
             preset = "manual"  # a setting that can't be read: ask, as the strictest would
         if preset != "manual":
             return True
-        self._lead_says(asking, level="lead", items=items or [])  # in full; interfaces fold a long one
+        self._lead_says(asking, lead_in=True, items=items or [])  # in full; interfaces fold a long one
         return self.ui.yes("folder_write", "Go ahead?", False, aside=True)
 
     def _copy_source(self, ctx: ToolContext, path: str) -> tuple[Path, str]:
@@ -2151,6 +2156,7 @@ class Chat:
         self._lead_says(
             f"I found it. It's the spec '{name}'. " + (f"{note} " if note else "") + f"I can restart it {how}.",
             level="lead",
+            lead_in=True,
         )
         self.transcript.note(f"Ombro offered to start saved spec {name!r} again ({how}).")
         answer = self.ui.ask(
@@ -2163,6 +2169,7 @@ class Chat:
                 other="change it",
                 mode="Chat",
                 aside=True,
+                title=f"Start '{name}'?",
             )
         )
         if answer == "change it":
@@ -2243,7 +2250,7 @@ class Chat:
             return {"error": f"job {job_dir.name} finished or is still running; offer a saved spec instead"}, None
         text, offers = again_offer(job_dir.name, plan)
         kind, name = plan["kind"], jobs.job_name(job_dir.name)
-        self._lead_says(f"I found it: the job '{name}'. " + (f"{note} " if note else "") + text, level="lead")
+        self._lead_says(f"I found it: the job '{name}'. " + (f"{note} " if note else "") + text, lead_in=True)
         options = [
             Option("more", o.label, ("m", "more room"))
             if o.command.endswith(" more")
@@ -2261,6 +2268,7 @@ class Chat:
                 pattern=NOT_NOW,
                 options=options,
                 aside=True,
+                title=f"{kind.capitalize()} '{name}'?",
             )
         )
         if answer in ("yes", "more"):
@@ -2320,12 +2328,17 @@ class Chat:
         which = f" for {crew_phrases(self.home, crews)}" if crews else ""
         summary = summary.rstrip(".")
         if revise:
-            self._lead_says(f"I can open your saved spec '{revise}' and change it: {summary}.", level="lead")
+            self._lead_says(f"I can open your saved spec '{revise}' and change it: {summary}.", lead_in=True)
             question = "Shall we change it now? You'll see the changes before anything is saved."
+            card = {
+                "title": f"Change '{revise}'?",
+                "about": f"{_capital(summary)}. You'll see the changes before anything is saved.",
+            }
         else:
-            self._lead_says(f"This sounds like a task. I can brief it{which}: {summary}.", level="lead")
+            self._lead_says(f"This sounds like a task. I can brief it{which}: {summary}.", lead_in=True)
             question = "Shall we start the brief?"
-        if self.ui.yes("start_brief", question, True, mode="Chat", aside=True):
+            card = {}
+        if self.ui.yes("start_brief", question, True, mode="Chat", aside=True, **card):
             self.transcript.note(f"Ombro offered a brief ({summary}); you accepted.")
             return (
                 {"status": "the user accepted; the task interview starts now, so do not reply"},
@@ -2342,13 +2355,15 @@ class Chat:
         title = " ".join(str(args.get("title") or "").split()) or None
         summary = _short(args.get("summary") or "", 300).rstrip(".")
         who = f"a {title}" if title else "a new crew member"
-        self._lead_says(f"I can set up {who} for {crew_phrase(self.home, crew)}: {summary}.", level="lead")
+        self._lead_says(f"I can set up {who} for {crew_phrase(self.home, crew)}: {summary}.", lead_in=True)
         if self.ui.yes(
             "start_role",
             "Shall we set it up now? You'll see it before anything is saved.",
             True,
             mode="Chat",
             aside=True,
+            title=f"Set up {who} for {crew_phrase(self.home, crew)}?",
+            about=f"{_capital(summary)}. You'll see it before anything is saved.",
         ):
             self.transcript.note(f"Ombro offered a new crew member ({summary}); you accepted.")
             return (
@@ -2452,7 +2467,7 @@ class Chat:
             if str(c) in self.home.crews()
         ]
         which = f" for {crew_phrases(self.home, crews)}" if crews else ""
-        self._lead_says(f"This looks like substantial work{which}: {summary}.", level="lead")
+        self._lead_says(f"This looks like substantial work{which}: {summary}.", lead_in=True)
         answer = self.ui.ask(
             Field(
                 "how",
@@ -2463,6 +2478,7 @@ class Chat:
                 other="not now",
                 pattern=NOT_NOW,
                 aside=True,
+                title="How would you like to do this?",
                 options=[
                     Option("brief", "Brief it", ("brief", "report", "report back", "background")),
                     Option(
@@ -2677,6 +2693,7 @@ class Chat:
                     f"{Who} would like to {self._act_words(tool.name, ask['args'])}"
                     + (f": {reason}" if reason else "."),
                     items=self._act_items(tool.name, ask["args"]),
+                    lead_in=True,
                 )
             )
             try:
@@ -2766,9 +2783,22 @@ class Chat:
         where = ", ".join(dict.fromkeys(site_of(x) for x in sites))
         self._lead_says(
             f"I can keep an eye on {where} and tell you about {rule or 'anything you would want to know'}. I'll "
-            "read it every six hours and only say something when it matters."
+            "read it every six hours and only say something when it matters.",
+            lead_in=True,
         )
-        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        answer = self.ui.ask(
+            Field(
+                "watch",
+                "Shall I?",
+                "yesno",
+                default=True,
+                mode="Chat",
+                aside=True,
+                title=f"Keep an eye on {where}?",
+                about=f"I'll tell you about {rule or 'anything you would want to know'}. I'll read it every six "
+                "hours and only say something when it matters.",
+            )
+        )
         if not answer:
             self.transcript.note("You said no: no watch was made.")
             return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
@@ -2810,9 +2840,22 @@ class Chat:
             }
         self._lead_says(
             f"I can keep an eye on your calendar and tell you about {rule or 'anything that needs you'}. I'll look "
-            f"every quarter of an hour and only say something when it matters.{found}"
+            f"every quarter of an hour and only say something when it matters.{found}",
+            lead_in=True,
         )
-        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        answer = self.ui.ask(
+            Field(
+                "watch",
+                "Shall I?",
+                "yesno",
+                default=True,
+                mode="Chat",
+                aside=True,
+                title="Keep an eye on your calendar?",
+                about=f"I'll tell you about {rule or 'anything that needs you'}. I'll look every quarter of an "
+                f"hour and only say something when it matters.{found}",
+            )
+        )
         if not answer:
             self.transcript.note("You said no: no watch was made.")
             return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
@@ -2896,12 +2939,20 @@ class Chat:
         zone = cronmod.local_zone()
         nxt = [] if cronmod.is_once(cron, until) else cronmod.next_in_words(cron, datetime.now(), 3, until=until)
         news = " I'll tell you only when a run finds something new." if only_new else ""
-        self._lead_says(
-            f"I can schedule '{spec}' to run {when}. The next runs would be {', '.join(nxt[:-1])} and {nxt[-1]}.{news}"
-            if len(nxt) > 1
-            else f"I can schedule '{spec}' to run {when}.{news}"
+        runs = f" The next runs would be {', '.join(nxt[:-1])} and {nxt[-1]}." if len(nxt) > 1 else ""
+        self._lead_says(f"I can schedule '{spec}' to run {when}.{runs}{news}", lead_in=True)
+        answer = self.ui.ask(
+            Field(
+                "schedule",
+                "Shall I set it up?",
+                "yesno",
+                default=True,
+                mode="Chat",
+                aside=True,
+                title=f"Schedule '{spec}'?",
+                about=f"It would run {when}.{runs}{news}",
+            )
         )
-        answer = self.ui.ask(Field("schedule", "Shall I set it up?", "yesno", default=True, mode="Chat", aside=True))
         if not answer:
             self.transcript.note(f"You said no: spec {spec!r} was not scheduled.")
             return {
@@ -2956,7 +3007,9 @@ class Chat:
         entry = memory.remember_entry(text, self.today_date)
         who = "Ombro offers to remember this" if offered else "To remember"
         while True:
-            self.ui.say(f"{who} in {crew_phrase(self.home, crew)}'s notes (From you):\n  {entry}", spaced=True)
+            self.ui.say(
+                f"{who} in {crew_phrase(self.home, crew)}'s notes (From you):\n  {entry}", spaced=True, lead_in=True
+            )
             answer = self.ui.ask(
                 Field(
                     "remember",
@@ -2967,6 +3020,7 @@ class Chat:
                     other="@crew for another crew",
                     pattern=r"@\S.*",
                     aside=True,
+                    title="Remember this?",
                 )
             )
             if answer == "y":
@@ -3022,6 +3076,8 @@ class Chat:
                         other="the numbers of your entries to remove (e.g. 2 5)",
                         pattern=r"[\d,\s]+",
                         aside=True,
+                        title="How shall we make room?",
+                        about="Shorten it, edit the notes yourself, or type the numbers of your entries to remove.",
                     )
                 )
             ).lower()
@@ -3061,7 +3117,7 @@ class Chat:
                 text = about or (had.about if had else "")
                 what = f"{head}: {text}" if text else head
             lead = "Change what you have on" if had else "Add to what you have on"
-            self.ui.say(f"{lead}:\n  {what}", spaced=True)
+            self.ui.say(f"{lead}:\n  {what}", spaced=True, lead_in=True)
             answer = self.ui.ask(
                 Field(
                     "project",
@@ -3070,6 +3126,7 @@ class Chat:
                     mode="Chat",
                     options=[Option("y", "yes"), Option("e", "edit the wording", ("edit",)), Option("n", "no")],
                     aside=True,
+                    title="Change this?" if had else "Add this?",
                 )
             )
             if answer == "y":
@@ -3282,7 +3339,7 @@ class Chat:
                 lines.append(r.also())
             if problem:
                 lines.append(f"(That can't be sent as it is: {problem}.)")
-            self.ui.say("\n".join(lines), spaced=True)
+            self.ui.say("\n".join(lines), spaced=True, lead_in=True)
             answer = self.ui.ask(
                 Field(
                     "update",
@@ -3296,6 +3353,7 @@ class Chat:
                         Option("n", "no"),
                     ],
                     aside=True,
+                    title=f"Tell {names}?",
                 )
             )
             if answer == "y" and not problem:
@@ -3380,6 +3438,7 @@ class Chat:
                     "choice",
                     mode="Chat",
                     aside=True,
+                    title=f"Save the skill '{name}'?",
                     options=[Option("y", "yes"), Option("e", "edit it first", ("edit",)), Option("n", "no")],
                 )
             )

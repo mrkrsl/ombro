@@ -254,7 +254,15 @@ class LiveSession:
     def close_question(self, q: Question) -> None:
         if self.question is q:
             self.question = None
-        self.emit({"type": "question_closed", "id": q.id})
+        answered = q.error is None and q.kind == "question" and q.payload["field"]["kind"] in ("yesno", "choice")
+        self.emit(
+            {
+                "type": "question_closed",
+                "id": q.id,
+                "answer": q.value if answered else None,  # never a secret, or what was typed as text
+                "aside": isinstance(q.error, SetAside),
+            }
+        )
         if not self.closed:
             self.set_state("working")
 

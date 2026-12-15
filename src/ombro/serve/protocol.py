@@ -69,6 +69,10 @@ class QuestionClosedMessage(TypedDict):
     session: str
     seq: int
     id: str
+    # How a yes or no or a choice was answered (from any window, or a chat app): yes or no, the
+    # option's key, or a free answer. None for other questions, and for one that wasn't answered.
+    answer: bool | str | None
+    aside: bool  # a new message set it aside
 
 
 class EditFilesMessage(TypedDict):

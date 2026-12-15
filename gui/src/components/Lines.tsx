@@ -2,9 +2,9 @@
 // delivered job's handover.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowRight, Paperclip } from "lucide-react";
+import { ArrowRight, Check, Paperclip } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
-import { reportSummary, splitReport, type Line } from "../store/conversation";
+import { leadsIn, reportSummary, splitReport, type Line, type QuestionLine } from "../store/conversation";
 import type { Place } from "../store/store";
 import { useStore } from "../store/store";
 import { unreachable } from "../api/serve";
@@ -12,17 +12,18 @@ import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { blocks, inlineParts } from "../typing";
 import { ReplyAvatar } from "./Avatar";
-import { IdeaCard } from "./FlowCard";
+import { FlowCard, IdeaCard } from "./FlowCard";
 import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
 
 /** The Lead's own words: what gets an avatar beside it. */
-const spoken = (l: Line | undefined) => l?.kind === "lead" || l?.kind === "again" || l?.kind === "idea";
+const spoken = (l: Line | undefined) => l?.kind === "lead" || l?.kind === "again" || l?.kind === "idea" || l?.kind === "question";
 
 /** The lines of a conversation. `chat` names it (so a reply's avatar knows it has played its intro
  * when you come back); `busy`: the Lead is working, and the thinking avatar is the one moving. */
 export function Lines({ lines: all, chat = "", busy = false }: { lines: Line[]; chat?: string; busy?: boolean }) {
   const closed = useStore((s) => s.closedCards);
-  const lines = all.filter((l) => l.kind !== "idea" || !closed.includes(l.idea)); // a closed card takes its avatar too
+  // A closed card takes its avatar too; what leads up to a question waits for the question's card.
+  const lines = all.filter((l, i) => (l.kind !== "idea" || !closed.includes(l.idea)) && !(leadsIn(l) && i === all.length - 1));
   // One avatar per turn of the Lead's: on the first of its lines in a row.
   const turns = lines.map((l, i) => spoken(l) && !spoken(lines[i - 1]));
   // The newest turn may move, unless it came back from a reopened chat's past.
@@ -44,7 +45,7 @@ export function Lines({ lines: all, chat = "", busy = false }: { lines: Line[]; 
       {lines.map((l, i) =>
         turns[i] ? (
           <div key={l.key} className="turn">
-            <ReplyAvatar id={`${chat}:${l.key}`} seed={l.kind === "lead" || l.kind === "again" ? l.text : l.kind === "idea" ? l.title : l.key} moving={i === newest && !busy} quiet={busy} />
+            <ReplyAvatar id={`${chat}:${l.key}`} seed={l.kind === "lead" || l.kind === "again" ? l.text : l.kind === "idea" || l.kind === "question" ? l.title : l.key} moving={i === newest && !busy} quiet={busy} />
             <LineView line={l} typing={typing(l) ? `${chat}:${l.key}` : ""} />
           </div>
         ) : (
@@ -116,7 +117,9 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
         </div>
       );
     case "again":
-      return <AgainOffer text={line.text} offers={line.offers} />;
+      return <AgainOffer title={line.title} text={line.text} offers={line.offers} />;
+    case "question":
+      return <QuestionCard line={line} />;
     case "idea":
       return <IdeaCard idea={line.idea} title={line.title} why={line.why} />;
     case "needs":
@@ -243,29 +246,81 @@ function Consulting({ id, who, why, status }: { id: string; who: string; why: st
   );
 }
 
+/** What was answered, where the buttons were. */
+function Answered({ children }: { children: string }) {
+  return (
+    <span className="flow-card-answer">
+      <Check size={16} aria-hidden="true" /> {children}
+    </span>
+  );
+}
+
+/** A question with set answers: a button answers it, and so does typing in the message box. The card
+ * stays, with your answer where the buttons were. */
+function QuestionCard({ line }: { line: QuestionLine }) {
+  const answer = useStore((s) => s.answer);
+  const { closed, picked } = line;
+  const unanswered = closed === "Set aside" || closed === "Not answered";
+  return (
+    <FlowCard
+      title={line.title}
+      foot={
+        closed === undefined ? (
+          line.answers.map((a, i) => (
+            <button
+              key={String(a.value)}
+              className={i === 0 ? "primary" : "secondary"}
+              disabled={picked !== undefined}
+              onClick={() => void answer(a.value, a.label, line.id)}
+            >
+              {a.label}
+            </button>
+          ))
+        ) : unanswered ? (
+          <span className="muted">{closed}</span>
+        ) : (
+          <Answered>{closed}</Answered>
+        )
+      }
+    >
+      {(line.text || line.items.length > 0) && (
+        <>
+          {line.text && (line.plain ? <div className="plain">{line.text}</div> : <Markdown className="line lead" text={line.text} />)}
+          {line.items.length > 0 && <Items items={line.items} />}
+        </>
+      )}
+    </FlowCard>
+  );
+}
+
 /** The Lead's offer after a job (restart or resume one that didn't finish, or pass something on to your circle): a button sends the command, once. */
-function AgainOffer({ text, offers }: { text: string; offers: JobOffer[] }) {
+function AgainOffer({ title, text, offers }: { title: string; text: string; offers: JobOffer[] }) {
   const send = useStore((s) => s.send);
   const [chosen, setChosen] = useState("");
   return (
-    <div className="again">
-      <Markdown className="line lead" text={text} />
-      <p className="again-buttons">
-        {offers.map((o, i) => (
-          <button
-            key={o.command}
-            className={i === 0 ? "primary" : "secondary"}
-            disabled={!!chosen}
-            onClick={() => {
-              setChosen(o.command);
-              void send(o.command);
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
-      </p>
-    </div>
+    <FlowCard
+      title={title}
+      foot={
+        chosen ? (
+          <Answered>{chosen}</Answered>
+        ) : (
+          offers.map((o, i) => (
+            <button
+              key={o.command}
+              className={i === 0 ? "primary" : "secondary"}
+              onClick={() => {
+                setChosen(o.label);
+                void send(o.command);
+              }}
+            >
+              {o.label}
+            </button>
+          ))
+        )
+      }
+    >
+      {text && <Markdown className="line lead" text={text} />}
+    </FlowCard>
   );
 }
 
