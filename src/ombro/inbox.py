@@ -20,6 +20,7 @@ ideas are files of their own in <home>/inbox/, one Markdown file each:
     status: new               # new | seen | done | snoozed | dismissed | expired
     snoozed_until: ...        # with status snoozed
     job_id: ...               # optional: a job it is about, or the look-up that answered it
+    action: sign_in           # optional: what the app offers besides Done (with site: …)
     ---
     The body, in Ombro's words.
 
@@ -218,6 +219,7 @@ def raise_item(
     expires: datetime | str | None = None,
     job_id: str = "",
     now: datetime | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> tuple[Item, bool]:
     """Put an alert or idea in the Inbox. Returns the item and whether it is new.
 
@@ -264,6 +266,9 @@ def raise_item(
             meta["expires"] = _stamp(exp)
         if job_id:
             meta["job_id"] = job_id
+        for k, v in (extra or {}).items():  # e.g. action: sign_in, site: … for the app to offer
+            if k not in meta:
+                meta[k] = v
         item = Item(_new_path(home, title, now), {k: v for k, v in meta.items() if v != ""}, body)
         _save(item)
         return item, True
@@ -406,6 +411,11 @@ def feed(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
                 "source": str(it.meta.get("source") or ""),
                 "job_id": str(it.meta.get("job_id") or ""),
                 "approval": "",
+                **(
+                    {"action": str(it.meta["action"]), "site": str(it.meta.get("site") or "")}
+                    if it.meta.get("action")
+                    else {}
+                ),
             }
         )
     needs = [r for r in rows if r["kind"] == "needs-you"]

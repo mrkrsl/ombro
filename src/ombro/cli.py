@@ -1254,6 +1254,85 @@ def cmd_approvals(args) -> int:
     return run(args)
 
 
+def cmd_watch(args) -> int:
+    """`ombro watch`: what Ombro keeps an eye on."""
+    from ombro import calendars, views, watches
+
+    home = _home()
+    action = args.action or "list"
+    try:
+        if action == "list":
+            view = views.watch_list(home)
+            if args.json:
+                return _print_json(view)
+            if not view["watches"]:
+                print('No watches yet. Add one with `ombro watch add <name> --rule "..."`.')
+            for w in view["watches"]:
+                state = "on" if w["enabled"] else "off"
+                print(f"{w['name']:<20} {w['source']:<9} every {w['every']:<6} {state:<4} {w['rule'][:60]}")
+                if w["problem"]:
+                    print(f"{'':<20} problem: {w['problem']}")
+            cals = ", ".join(f"{c['name']} ({c['host']})" for c in view["calendars"]) or "none"
+            print(f"\nCalendars: {cals}")
+            print(f"Tokens today: {view['tokens_today']:,} of {view['allowance']:,}")
+            return 0
+        if action == "upcoming":
+            from ombro import upcoming
+
+            if args.name:
+                item, new = upcoming.add(home, args.name, " ".join(args.words), "from the command line")
+                print(("Noted: " if new else "Already noted: ") + item.line()[2:])
+                return 0
+            ahead = upcoming.ahead(home)
+            for i in ahead:
+                print(i.line()[2:])
+            if not ahead:
+                print("Nothing upcoming noted. Add one: ombro watch upcoming 2026-12-18 Meeting in Manchester")
+            return 0
+        if action == "calendar":
+            if not args.name:
+                raise watches.WatchError("Give the calendar's ICS link: ombro watch calendar <link> [--as name].")
+            if args.name.startswith(("http://", "https://", "webcal://")):
+                n = calendars.try_link(args.name, watches.state_dir(home))
+                name = calendars.add_link(home, args.name, args.as_name or "")
+                print(f"Kept calendar {name}: {n} event{'s' if n != 1 else ''} in the next two weeks.")
+            elif calendars.remove_link(home, args.name):
+                print(f"Forgot calendar {args.name}.")
+            else:
+                raise watches.WatchError(f"No calendar called {args.name!r}.")
+            return 0
+        if not args.name:
+            raise watches.WatchError(f"Say which watch: ombro watch {action} <name>.")
+        if action == "add":
+            watches.write(
+                home,
+                args.name,
+                source=args.source or ("folder" if args.folder else "web" if args.sites else "calendar"),
+                folder=args.folder or "",
+                sites=[x.strip() for x in (args.sites or "").split(",") if x.strip()],
+                rules_note=args.rules_note or "",
+                rule=args.rule or "",
+                every=args.every,
+                look_ahead=args.look_ahead,
+                calendars=[c.strip() for c in (args.calendars or "").split(",") if c.strip()],
+            )
+            print(f"Added watch {args.name}. It looks at the next tick.")
+        elif action in ("enable", "disable"):
+            watches.set_enabled(home, args.name, action == "enable")
+            print(f"Watch {args.name} is {'on' if action == 'enable' else 'off'}.")
+        elif action == "remove":
+            print(f"Moved watch {args.name} to {watches.remove(home, args.name)}.")
+        elif action == "run":
+            c = watches.check(home, watches.find(home, args.name))
+            print(f"{c.findings} new finding(s), raised {len(c.raised)}, {c.tokens:,} tokens.")
+            for p in c.problems:
+                print(f"  {p}")
+    except (watches.WatchError, calendars.CalendarError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    return 0
+
+
 INBOX_LABELS = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
 
 
@@ -1823,6 +1902,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_schedule)
+
+    s = sub.add_parser("watch", help="what Ombro keeps an eye on: list, add, run, enable, disable, remove, calendar")
+    s.add_argument(
+        "action",
+        nargs="?",
+        choices=["list", "add", "run", "enable", "disable", "remove", "calendar", "upcoming"],
+        help="default: list",
+    )
+    s.add_argument(
+        "name",
+        nargs="?",
+        help="the watch's name; for calendar, an ICS link to keep or a name to forget; for upcoming, a date",
+    )
+    s.add_argument("words", nargs="*", help="for upcoming: what it is")
+    s.add_argument("--source", choices=["calendar", "folder", "web"], help="for add: what it looks at")
+    s.add_argument("--sites", help="for add: web pages to read, comma-separated (a web watch; every 6h unless --every)")
+    s.add_argument("--folder", help="for add: a shared folder's name (a folder watch)")
+    s.add_argument("--rules-note", help="for add: a note in that folder whose words are added to the rule")
+    s.add_argument("--rule", help="for add: what to tell you about, in your words")
+    s.add_argument("--every", help="for add: how often it looks, e.g. 15m")
+    s.add_argument("--look-ahead", help="for add: how far ahead, e.g. 2d (default from Proactivity)")
+    s.add_argument("--calendars", help="for add: calendar names, comma-separated (default: every ICS link)")
+    s.add_argument("--as", dest="as_name", help="for calendar: the name to keep the link under")
+    s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
+    s.set_defaults(func=cmd_watch)
 
     s = sub.add_parser("inbox", help="everything that wants your attention: approvals, finished jobs, alerts, ideas")
     s.add_argument(

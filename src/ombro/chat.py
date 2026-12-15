@@ -174,6 +174,8 @@ OFFERS = (
     "offer_skill",
     "offer_role",
     "offer_schedule",
+    "offer_watch",
+    "note_upcoming",
     "offer_project",
     "ask_crew",
     "offer_update",
@@ -1466,7 +1468,7 @@ class Chat:
             self.exchanges[-1].append(reply.as_message())
             said = (reply.content or "").strip()
             offering = any(
-                tc.name in ("offer_start", "offer_brief", "offer_work", "offer_schedule")
+                tc.name in ("offer_start", "offer_brief", "offer_work", "offer_schedule", "offer_watch")
                 for tc in reply.tool_calls or []
             )
             if said and offering:
@@ -1636,6 +1638,10 @@ class Chat:
             return self._offer_skill(args), None
         if name == "offer_schedule":
             return self._offer_schedule(args), None
+        if name == "offer_watch":
+            return self._offer_watch(args), None
+        if name == "note_upcoming":
+            return self._note_upcoming(args), None
         if name == "offer_project":
             return self._offer_project(args), None
         if name == "offer_update":
@@ -2715,6 +2721,100 @@ class Chat:
         if not every:
             lines.append("No schedules yet.")
         return "\n".join(lines)
+
+    def _note_upcoming(self, args: dict) -> dict[str, Any]:
+        """Something dated the user mentioned, noted in lead/upcoming.md so Ombro can look ahead."""
+        from datetime import date
+
+        from ombro import upcoming
+
+        try:
+            item, new = upcoming.add(
+                self.home,
+                str(args.get("when") or ""),
+                str(args.get("what") or ""),
+                f"from chat, {date.today().strftime('%d %b').lstrip('0')}",
+            )
+        except upcoming.UpcomingError as e:
+            return {"error": str(e)}
+        if new:
+            when = item.start.strftime("%a %d %b") + (item.start.strftime(" at %H:%M") if item.at else "")
+            self.ui.say(f"Noted for later: {item.text}, {when.replace(' 0', ' ')}.", level="done")
+            self.transcript.note(f"Noted in upcoming.md: {item.line()}")
+        return {"status": "noted" if new else "already noted"}
+
+    def _offer_web_watch(self, name: str, rule: str, sites: list[str]) -> dict[str, Any]:
+        """A watch on a few web pages: read every six hours, told only when something matters changes."""
+        from ombro import watches
+        from ombro.carry import site_of
+
+        where = ", ".join(dict.fromkeys(site_of(x) for x in sites))
+        self._lead_says(
+            f"I can keep an eye on {where} and tell you about {rule or 'anything you would want to know'}. I'll "
+            "read it every six hours and only say something when it matters."
+        )
+        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        if not answer:
+            self.transcript.note("You said no: no watch was made.")
+            return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
+        try:
+            watches.write(self.home, name, source="web", rule=rule, sites=sites)
+        except watches.WatchError as e:
+            return {"error": str(e)}
+        self.transcript.note(f"Watch made: {name}, on {where}.")
+        self.ui.say(f"Watching {where}. It's in Settings › Watching, where you can change or pause it.", level="done")
+        return {"status": "made", "watch": name, "sites": sites}
+
+    def _offer_watch(self, args: dict) -> dict[str, Any]:
+        """Ombro offers to keep an eye on the calendar: says what the watch will tell them about, and
+        makes it on a yes. A pasted ICS link is read once first, then kept in secrets/."""
+        from ombro import calendars, watches
+
+        name = str(args.get("name") or "calendar").strip().lower().replace(" ", "-")
+        rule = " ".join(str(args.get("rule") or "").split())
+        link = str(args.get("calendar_link") or "").strip()
+        use_composio = args.get("composio") is True
+        sites = [str(x).strip() for x in args.get("sites") or [] if str(x).strip()]
+        have = calendars.links(self.home)
+        if (watches.watches_dir(self.home) / f"{name}.md").exists():
+            return {"error": f"there is already a watch called {name}. Give another name, or tell the user."}
+        if sites:
+            return self._offer_web_watch(name, rule, sites)
+        found = ""
+        if link:
+            try:
+                n = calendars.try_link(link, watches.state_dir(self.home))
+            except calendars.CalendarError as e:
+                return {"error": f"the calendar link didn't work: {e} Tell the user, in a sentence."}
+            found = f" I can read your calendar: {n} event{'s' if n != 1 else ''} in the next two weeks."
+        elif not have and not use_composio:
+            return {
+                "error": "no calendar is connected. Ask the user for their calendar's secret ICS link (Google "
+                "Calendar: Settings, the calendar, 'Secret address in iCal format'; Outlook: Publish a calendar; "
+                "iCloud: share as a public calendar), or to connect Google Calendar in Composio (Settings › Tools)."
+            }
+        self._lead_says(
+            f"I can keep an eye on your calendar and tell you about {rule or 'anything that needs you'}. I'll look "
+            f"every quarter of an hour and only say something when it matters.{found}"
+        )
+        answer = self.ui.ask(Field("watch", "Shall I?", "yesno", default=True, mode="Chat", aside=True))
+        if not answer:
+            self.transcript.note("You said no: no watch was made.")
+            return {"status": "the user said no, so no watch was made. Don't offer it again unless they ask."}
+        try:
+            names: list[str] = []
+            if link:
+                names = [calendars.add_link(self.home, link)]
+            elif use_composio:
+                names = [calendars.COMPOSIO_PREFIX + "googlecalendar"]
+            watches.write(self.home, name, rule=rule, calendars=names)
+        except (watches.WatchError, calendars.CalendarError) as e:
+            return {"error": str(e)}
+        self.transcript.note(f"Watch made: {name}, on {', '.join(names) or 'every calendar link'}.")
+        self.ui.say(
+            "Watching your calendar. It's in Settings › Watching, where you can change or pause it.", level="done"
+        )
+        return {"status": "made", "watch": name, "calendars": names}
 
     def _offer_schedule(self, args: dict) -> dict[str, Any]:
         """Ombro offers to put a saved spec on a schedule: Ombro says when it would run, in the zone

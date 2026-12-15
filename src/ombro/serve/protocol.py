@@ -255,6 +255,7 @@ class Api(TypedDict):
     approval: vt.ApprovalRow
     approval_detail: vt.ApprovalDetail
     inbox: vt.InboxView
+    watches: vt.WatchList
     keys: vt.KeyList
     schedule: vt.ScheduleRow
     scheduler: vt.SchedulerState

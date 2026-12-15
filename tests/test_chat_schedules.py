@@ -156,3 +156,49 @@ def test_times_are_put_in_words_and_the_lead_s_words_cover_the_rest(home):
     )
     assert "I can schedule 'teapot-makers' to run every quarter of an hour in working hours." in s.output
     assert "*/15" not in s.output
+
+
+# ---------------------------------------------------------------------------
+# watches, offered in the chat
+
+
+def _feed(monkeypatch):
+    from ombro import calendars
+
+    body = (
+        b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//invented//EN\r\nBEGIN:VEVENT\r\nUID:x1\r\n"
+        b"DTSTART:20991215T100000Z\r\nDTEND:20991215T110000Z\r\nSUMMARY:Invented\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    monkeypatch.setattr(calendars, "_http_get", lambda url, h: (200, body, {}))
+
+
+def test_a_watch_offered_with_a_pasted_link_keeps_the_link_secret(home, monkeypatch):
+    from ombro import calendars, watches
+
+    _feed(monkeypatch)
+    offer = {
+        "name": "calendar",
+        "rule": "clashes and travel to book",
+        "calendar_link": "webcal://calendar.google.com/calendar/ical/x/private-secret/basic.ics",
+    }
+    s = ChatSession(home)
+    s([fake.call("offer_watch", offer), fake.say("Done.")], ["Keep an eye on my calendar", "y"])
+    assert "I can keep an eye on your calendar and tell you about clashes and travel to book." in s.output
+    assert any("Shall I? [Y/n]" in a for a in s.answers.asked)
+    w = watches.find(home, "calendar")
+    assert w.calendars == ["google"] and w.rule == "clashes and travel to book"
+    assert calendars.links(home)["google"].startswith("https://calendar.google.com/")
+    assert "private-secret" not in mdfile.read(w.path)[1] + str(mdfile.read(w.path)[0])
+    assert s.tool_replies()[0]["status"] == "made"
+
+
+def test_a_watch_with_no_calendar_asks_for_one(home):
+    from ombro import watches
+
+    s = ChatSession(home)
+    s(
+        [fake.call("offer_watch", {"name": "calendar", "rule": "clashes"}), fake.say("What's your link?")],
+        ["Watch my calendar"],
+    )
+    assert "no calendar is connected" in s.tool_replies()[0]["error"]
+    assert watches.all_watches(home) == []

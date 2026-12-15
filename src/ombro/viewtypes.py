@@ -514,6 +514,8 @@ class InboxRow(TypedDict):
     source: str  # job:<id>, schedule:<name>, watch:<name>, initiative
     job_id: str  # the job it is about, if any
     approval: str  # for needs-you: the approval's long ref
+    action: NotRequired[str]  # what the app offers besides Done: sign_in (with site)
+    site: NotRequired[str]
 
 
 class InboxCounts(TypedDict):
@@ -523,6 +525,41 @@ class InboxCounts(TypedDict):
     idea: int
     total: int
     new: int  # not yet seen: approvals, unread jobs, new alerts and ideas
+
+
+class UpcomingRow(TypedDict):
+    key: str
+    day: str  # YYYY-MM-DD
+    time: str | None  # HH:MM
+    text: str
+    source: str  # "from chat, 14 Dec"
+
+
+class WatchRow(TypedDict):
+    """A watch: what it looks at, how often, its rule in the person's words, and how it's doing."""
+
+    name: str
+    title: str
+    source: str  # calendar
+    every: str  # "15m"
+    calendars: list[str]
+    folder: NotRequired[str]  # a folder watch's shared folder
+    sites: NotRequired[list[str]]  # a web watch's pages
+    rules_note: NotRequired[str]
+    rule: str
+    enabled: bool
+    catch_up: bool
+    problem: str | None
+    looked: str | None  # when it last looked (ISO)
+
+
+class WatchList(TypedDict):
+    watches: list[WatchRow]
+    calendars: list[dict[str, str]]  # ICS links by name: {"name", "host"} (the rest of a link is secret)
+    tokens_today: int  # what watches have used judging today
+    allowance: int  # what they may use a day, by Proactivity
+    upcoming: list[UpcomingRow]  # lead/upcoming.md, what hasn't passed
+    upcoming_text: str  # the same as written, to change by hand
 
 
 class InboxView(TypedDict):

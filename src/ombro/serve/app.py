@@ -432,6 +432,7 @@ def _views(s: Serve) -> list[Route]:
         "/jobs/{job_id}/report": lambda r: views.report(home, job_dir(r)),
         "/jobs/{job_id}/brief": lambda r: views.brief(job_dir(r)),
         "/inbox": lambda r: views.inbox_view(home, r.query_params.get("kind")),
+        "/watches": lambda r: views.watch_list(home),
         "/approvals": lambda r: views.approval_list(home),
         "/approvals/{ref}": lambda r: (
             find_approval(home, r.path_params["ref"]),
@@ -697,6 +698,87 @@ def _action_routes(s: Serve) -> list[Route]:
         """The Jobs page has been looked at: every finished job counts as seen."""
         return {"seen": sum(jobs.mark_seen(d) for d in jobs.unseen_jobs(home))}
 
+    def add_watch(r: Request, data: dict[str, Any]) -> Any:
+        from ombro import watches
+
+        try:
+            watches.write(
+                home,
+                _need(data, "name"),
+                source=str(data.get("source") or "calendar"),
+                rule=str(data.get("rule") or ""),
+                every=data.get("every") or None,
+                calendars=[str(c) for c in data.get("calendars") or []],
+                folder=str(data.get("folder") or ""),
+                rules_note=str(data.get("rules_note") or ""),
+                sites=[str(x) for x in data.get("sites") or []],
+                title=str(data.get("title") or ""),
+            )
+        except watches.WatchError as e:
+            raise HttpError(400, str(e)) from None
+        return views.watch_list(home)
+
+    def watch_on(on: bool):
+        def go(r: Request) -> Any:
+            from ombro import watches
+
+            try:
+                watches.set_enabled(home, r.path_params["name"], on)
+            except watches.WatchError as e:
+                raise LookupError(str(e)) from None
+            return views.watch_list(home)
+
+        return go
+
+    def remove_watch(r: Request) -> Any:
+        from ombro import watches
+
+        try:
+            watches.remove(home, r.path_params["name"])
+        except watches.WatchError as e:
+            raise LookupError(str(e)) from None
+        return views.watch_list(home)
+
+    def run_watch(r: Request) -> Any:
+        """Check now: one look (and judging, if it finds anything), whatever its interval."""
+        from ombro import watches
+
+        try:
+            w = watches.find(home, r.path_params["name"])
+        except watches.WatchError as e:
+            raise LookupError(str(e)) from None
+        c = watches.check(home, w)
+        return {"findings": c.findings, "raised": c.raised, "tokens": c.tokens, "problems": c.problems}
+
+    def add_calendar(r: Request, data: dict[str, Any]) -> Any:
+        """Keep an ICS link, after reading it once: how many events it has in the next two weeks."""
+        from ombro import calendars, watches
+
+        url = _need(data, "url")
+        try:
+            n = calendars.try_link(url, watches.state_dir(home))
+            name = calendars.add_link(home, url, str(data.get("name") or ""))
+        except calendars.CalendarError as e:
+            raise HttpError(400, str(e)) from None
+        return {"name": name, "events": n, **views.watch_list(home)}
+
+    def set_upcoming(r: Request, data: dict[str, Any]) -> Any:
+        """upcoming.md as changed by hand in Settings › Watching."""
+        from ombro import upcoming
+
+        try:
+            upcoming.set_text(home, str(data.get("text") or ""))
+        except upcoming.UpcomingError as e:
+            raise HttpError(400, str(e)) from None
+        return views.watch_list(home)
+
+    def remove_calendar(r: Request) -> Any:
+        from ombro import calendars
+
+        if not calendars.remove_link(home, r.path_params["name"]):
+            raise LookupError(f"no calendar called {r.path_params['name']!r}")
+        return views.watch_list(home)
+
     def inbox_act(r: Request, data: dict[str, Any]) -> Any:
         """Done, dismiss, not this kind, snooze or seen, for one Inbox item."""
         from ombro import inbox
@@ -948,6 +1030,14 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/scheduler/install", _handler(install_scheduler), methods=["POST"]),
         Route("/schedules/{name}", _handler(delete_schedule, after=after), methods=["DELETE"]),
         Route("/inbox/{ref}/{action}", _handler(inbox_act, with_body=True, after=after), methods=["POST"]),
+        Route("/watches", _handler(add_watch, status=201, with_body=True), methods=["POST"]),
+        Route("/watches/{name}/enable", _handler(watch_on(True)), methods=["POST"]),
+        Route("/watches/{name}/disable", _handler(watch_on(False)), methods=["POST"]),
+        Route("/watches/{name}/run", _handler(run_watch, after=after), methods=["POST"]),
+        Route("/watches/{name}", _handler(remove_watch), methods=["DELETE"]),
+        Route("/calendars", _handler(add_calendar, status=201, with_body=True), methods=["POST"]),
+        Route("/calendars/{name}", _handler(remove_calendar), methods=["DELETE"]),
+        Route("/upcoming", _handler(set_upcoming, with_body=True), methods=["PUT"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),
         Route("/jobs/clear", _handler(clear_all, after=after), methods=["POST"]),

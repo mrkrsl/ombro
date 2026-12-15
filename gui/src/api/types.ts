@@ -116,6 +116,7 @@ export interface Api {
   subscribe: SubscribeMessage;
   summary: Summary;
   tools: ToolList;
+  watches: WatchList;
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -476,11 +477,13 @@ export interface InboxCounts {
  * via the `definition` "InboxRow".
  */
 export interface InboxRow {
+  action?: string;
   approval: string;
   body: string;
   job_id: string;
   kind: string;
   ref: string;
+  site?: string;
   source: string;
   status: string;
   title: string;
@@ -1504,6 +1507,52 @@ export interface ServerRow {
   sign_in: string | null;
   signing_in: boolean;
   url: string | null;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "WatchList".
+ */
+export interface WatchList {
+  allowance: number;
+  calendars: {
+    [k: string]: string;
+  }[];
+  tokens_today: number;
+  upcoming: UpcomingRow[];
+  upcoming_text: string;
+  watches: WatchRow[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "UpcomingRow".
+ */
+export interface UpcomingRow {
+  day: string;
+  key: string;
+  source: string;
+  text: string;
+  time: string | null;
+}
+/**
+ * A watch: what it looks at, how often, its rule in the person's words, and how it's doing.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "WatchRow".
+ */
+export interface WatchRow {
+  calendars: string[];
+  catch_up: boolean;
+  enabled: boolean;
+  every: string;
+  folder?: string;
+  looked: string | null;
+  name: string;
+  problem: string | null;
+  rule: string;
+  rules_note?: string;
+  sites?: string[];
+  source: string;
+  title: string;
 }
 /**
  * Several fields asked together: one at a time in a terminal, on one page in a

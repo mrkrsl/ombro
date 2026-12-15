@@ -651,6 +651,54 @@ def inbox_view(home: Home, kind: str | None = None) -> vt.InboxView:
     return {"items": rows, "counts": inbox_counts(home)}  # type: ignore[typeddict-item]
 
 
+def watch_list(home: Home) -> vt.WatchList:
+    """Settings › Watching: every watch, the calendars it can read, and today's tokens."""
+    from datetime import datetime, timezone
+
+    from ombro import calendars, upcoming, watches
+    from ombro.settings import format_duration
+
+    now = datetime.now(timezone.utc)
+    rows: list[vt.WatchRow] = []
+    for w in watches.all_watches(home):
+        st = watches.read_state(home, w.name)
+        rows.append(
+            {
+                "name": w.name,
+                "title": w.title or w.name.replace("-", " ").capitalize(),
+                "source": w.source,
+                "every": format_duration(w.every),
+                "calendars": w.calendars,
+                "folder": w.folder,
+                "rules_note": w.rules_note,
+                "sites": w.sites,
+                "rule": w.rule,
+                "enabled": w.enabled,
+                "catch_up": w.catch_up,
+                "problem": w.error,
+                "looked": st.get("looked"),
+            }
+        )
+    prefs = load_preferences(home)
+    return {
+        "watches": rows,
+        "calendars": [{"name": n, "host": calendars.describe(u)} for n, u in calendars.links(home).items()],
+        "tokens_today": watches.used_today(home, now),
+        "allowance": watches.ALLOWANCE.get(prefs.proactivity, 0),
+        "upcoming": [
+            {
+                "key": i.key,
+                "day": i.day.isoformat(),
+                "time": i.at.strftime("%H:%M") if i.at else None,
+                "text": i.text,
+                "source": i.source,
+            }
+            for i in upcoming.ahead(home)
+        ],
+        "upcoming_text": "\n".join(i.line() for i in upcoming.items(home)),
+    }
+
+
 def approval(home: Home, ref: str) -> vt.ApprovalDetail:
     """One approval in full: what it will send and where, why, and the job it came from."""
     a = outbox.find(home, ref)
