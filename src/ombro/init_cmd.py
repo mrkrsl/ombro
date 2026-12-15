@@ -497,6 +497,7 @@ def _set_up(home: Home, ui: UI, client_factory, next_steps: bool = True) -> None
         outcome = start(home, SetupPurpose(home, crew), crew, limits, **kwargs)
         if outcome.confirmed:
             ui.say(f"Thanks{', ' + name if name else ''}. Our basic set-up is done.", spaced=True, level="lead")
+            _watching_step(home, ui, client_factory=kwargs["client_factory"])
             crew = _crew_step(home, ui, crew)
             question = "Would you like to add a new role now?"
             while ui.yes("add_role", question):
@@ -527,6 +528,143 @@ def _set_up(home: Home, ui: UI, client_factory, next_steps: bool = True) -> None
                     )
     if next_steps:
         _next_steps(home, ui)
+
+
+CALENDAR_RULE = (
+    "Clashes, anything that needs me to prepare or travel, and changes to today or tomorrow. Ignore the routine."
+)
+CALENDAR_HELP = (
+    "It's your calendar's secret link, which lets me read it without signing in. Google Calendar: Settings, your "
+    "calendar, 'Secret address in iCal format'. Outlook: Settings, Calendar, Shared calendars, 'Publish a "
+    "calendar'. iCloud: share the calendar as a public calendar. No link? Leave it empty: you can connect "
+    "Google Calendar in Settings later."
+)
+
+
+def _watching_step(home: Home, ui: UI, client_factory: Callable | None = None) -> None:
+    """The one question about watches, asked once at set-up (nothing is made unless they choose it).
+    Skipped if there's a calendar link or a watch already."""
+    from ombro import calendars, watches
+
+    if calendars.links(home) or watches.all_watches(home):
+        return
+    answer = ui.ask(
+        Field(
+            "keep_an_eye",
+            "Is there anything you'd like me to keep an eye on for you? Most people start with their calendar.",
+            "choice",
+            default="c",
+            options=[
+                Option("c", "Connect my calendar", ("calendar", "yes", "y")),
+                Option("s", "Something else", ("other", "else")),
+                Option("n", "Not now", ("no", "skip", "later")),
+            ],
+        )
+    )
+    if answer == "c":
+        _connect_calendar(home, ui, client_factory)
+    elif answer == "s":
+        _watch_something(home, ui, client_factory)
+    else:
+        ui.say("No problem. You can ask me any time, or set it up in Settings › Watching.", level="lead")
+
+
+def _connect_calendar(home: Home, ui: UI, client_factory: Callable | None) -> None:
+    """A pasted ICS link, read once to check it, then the first look, shown at once."""
+    from ombro import calendars, watches
+
+    for _ in range(3):
+        link = ui.text("calendar_link", "Paste your calendar's link", help=CALENDAR_HELP).strip()
+        if not link:
+            ui.say("All right. You can add it later in Settings › Watching.", level="lead")
+            return
+        try:
+            n = calendars.try_link(link, watches.state_dir(home))
+            name = calendars.add_link(home, link)
+            watches.write(home, "calendar", title="Calendar", rule=CALENDAR_RULE, calendars=[name])
+        except (calendars.CalendarError, watches.WatchError) as e:
+            ui.say(f"That didn't work: {e}", level="lead")
+            continue
+        ui.say(f"I can read your calendar: {n} event{'s' if n != 1 else ''} in the next two weeks.", level="done")
+        _first_look(home, ui, client_factory)
+        return
+    ui.say("Let's leave it for now. You can add your calendar in Settings › Watching.", level="lead")
+
+
+def _first_look(home: Home, ui: UI, client_factory: Callable | None) -> None:
+    """The calendar's first look, and what a morning digest would say: the value, straight away."""
+    from datetime import datetime, timezone
+
+    from ombro import digest, watches
+
+    now = datetime.now(timezone.utc)
+    ui.say("Let me have a quick look at what's coming up…", level="lead")
+    try:
+        watches.check(home, watches.find(home, "calendar"), now, client_factory=client_factory)
+    except Exception:  # noqa: BLE001 - the look will happen on its own in a quarter of an hour
+        pass
+    _title, body = digest.build(home, now)
+    if body:
+        ui.say("Here's what I'd have told you this morning:\n\n" + body.replace("**", ""), spaced=True, level="lead")
+        ui.say("From now on I'll look every quarter of an hour and tell you only what matters.", level="lead")
+    else:
+        ui.say(
+            "Nothing needs you in the next couple of days. I'll keep looking every quarter of an hour, and tell "
+            "you when something does.",
+            level="lead",
+        )
+
+
+def _watch_something(home: Home, ui: UI, client_factory: Callable | None) -> None:
+    """Anything else, in their words: the model works out what kind of watch it is, and it's made on
+    a yes. What isn't a watch is pointed to where it belongs."""
+    from ombro import upcoming, watches
+
+    said = ui.text("watch_for", "What would you like me to keep an eye on?", multiline=True).strip()
+    if not said:
+        ui.say("No problem. Ask me any time.", level="lead")
+        return
+    drafted = watches.draft(home, said, client_factory)
+    kind = (drafted or {}).get("kind")
+    title = str((drafted or {}).get("title") or "").strip()[:60]
+    rule = str((drafted or {}).get("rule") or said).strip()
+    if kind == "web" and (sites := [s for s in (drafted or {}).get("sites") or [] if str(s).startswith("http")]):
+        from ombro.carry import site_of
+
+        where = ", ".join(dict.fromkeys(site_of(s) for s in sites))
+        if ui.yes("watch", f"I'll read {where} every six hours and tell you about {rule}. Shall I?", True):
+            name = watches.free_name(home, title or where)
+            try:
+                watches.write(home, name, source="web", title=title or where, rule=rule, sites=sites)
+                ui.say(f"Watching {where}. It's in Settings › Watching.", level="done")
+            except watches.WatchError as e:
+                ui.say(f"That didn't work: {e}", level="lead")
+        return
+    if kind == "dated" and (drafted or {}).get("when"):
+        try:
+            item, _ = upcoming.add(home, str(drafted["when"]), title or rule, "from set-up")
+            ui.say(f"Noted: {item.line()[2:]}. I'll remind you in good time.", level="done")
+            return
+        except upcoming.UpcomingError:
+            pass
+    if kind == "calendar":
+        _connect_calendar(home, ui, client_factory)
+        return
+    if kind == "folder":
+        ui.say(
+            "I can do that with a folder you share with me. Share it in Settings › Folders, then add the watch in "
+            "Settings › Watching.",
+            level="lead",
+        )
+        return
+    if kind == "search":
+        ui.say(
+            "That's a search worth repeating: brief it as a task, and I'll run it on a schedule and tell you only "
+            "when there's something new.",
+            level="lead",
+        )
+        return
+    ui.say("I'm not sure how to watch that yet. Tell me more about it in a chat once we're set up.", level="lead")
 
 
 def _role_title(home: Home, crew: str, name: str) -> str:
