@@ -6,8 +6,8 @@ import { useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { ConfirmButton } from "../components/ConfirmButton";
-import { Badge, HubFrame, StarButton } from "../components/HubFrame";
-import { counted, hubDate, hubSections, hubTitle } from "../store/hub";
+import { Badge, HubFrame, StarButton, partName } from "../components/HubFrame";
+import { counted, hubDate, hubSections, hubTitle, type HubFilter } from "../store/hub";
 import { useStore } from "../store/store";
 
 // How far down the list was, to come back to from an item's page.
@@ -64,14 +64,29 @@ function Line({ item }: { item: HubItem }) {
   );
 }
 
-const NOTHING: Record<string, string> = {
-  all: "Nothing here yet. Jobs, approvals, alerts and ideas all land in the Hub.",
-  approvals: "No approvals.",
-  jobs: "No jobs. Brief a task in a chat, and its job shows here.",
-  alerts: "No alerts. Settings › Watching says what Ombro keeps an eye on.",
-  ideas: "No ideas just now. When Ombro thinks of something worth doing, it shows here.",
-  starred: "Nothing starred. Star an item to keep it to hand here.",
+/** What an empty part says: its first words stand out, the rest is under them. */
+const NOTHING: Record<HubFilter, [string, string]> = {
+  all: ["Nothing here yet.", "Jobs, approvals, alerts and ideas all land in the Hub."],
+  approvals: ["No approvals.", "When something needs your yes before it's sent or changed, it waits here."],
+  jobs: ["No jobs.", "Brief a task in a chat, and its job shows here."],
+  alerts: ["No alerts.", "Settings › Watching says what Ombro keeps an eye on."],
+  ideas: ["No ideas just now.", "When Ombro thinks of something worth doing, it shows here."],
+  starred: ["Nothing starred.", "Star an item to keep it to hand here."],
 };
+const HIDDEN: [string, string] = ["Nothing new.", "Running or completed items are hidden: the switches in the menu show them."];
+
+function Empty({ filter, hidden }: { filter: HubFilter; hidden: boolean }) {
+  const [first, rest] = hidden ? HIDDEN : NOTHING[filter];
+  return (
+    <section className="hub-section hub-empty" aria-label={partName(filter)}>
+      <h2>{partName(filter)}</h2>
+      <p>
+        <b>{first}</b>
+      </p>
+      <p>{rest}</p>
+    </section>
+  );
+}
 
 export function Hub() {
   const { hub, hubFilter, hubPrefs } = useStore();
@@ -88,11 +103,7 @@ export function Hub() {
     <div className="page" ref={page}>
       <HubFrame list>
         {sections.length === 0 && (
-          <p className="muted">
-            {hubSections(hub, hubFilter, { running: true, completed: true }).length > 0
-              ? "Nothing new. Running or completed items are hidden: the switches in the menu show them."
-              : NOTHING[hubFilter]}
-          </p>
+          <Empty filter={hubFilter} hidden={hubSections(hub, hubFilter, { running: true, completed: true }).length > 0} />
         )}
         {sections.map((s) => (
           <section key={s.id} className="hub-section" aria-label={s.title}>

@@ -559,13 +559,20 @@
   line-height: 1.45;
 }
 
+/* A link within a sentence, with the same wash under the pointer as .text-button. */
 .link-button {
   border: 0;
-  padding: 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  margin: -2px -5px;
   background: none;
   color: var(--link);
   cursor: default;
   font-weight: 600;
+}
+
+.link-button:hover:not(:disabled, .plain) {
+  background: var(--link-hover);
 }
 
 /* Every link in the app: the teal of the buttons, underlined, the same once visited. An app, not a
@@ -2492,6 +2499,29 @@ input[type="checkbox"]:not([role="switch"]) {
 
 .hub-nav .off {
   color: var(--dim);
+}
+
+.hub-switch {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.hub-switch-mark {
+  position: absolute;
+  top: -5px;
+  left: 19px;
+}
+
+.hub-empty p {
+  margin: 0 0 6px;
+  padding-left: 14px; /* under the heading's words */
+}
+
+.hub-empty b {
+  font-weight: 600;
 }
 
 .hub-list {

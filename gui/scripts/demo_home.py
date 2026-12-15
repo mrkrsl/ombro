@@ -14,8 +14,10 @@ two MCP servers (one local, one remote), two keys (dummy values), a shared folde
 saved specs, a skill folder to add (next to the home, in <path>-skill), three chats, four finished jobs
 (one that made a file and proposes a skill, one with two actions waiting for approval, one that failed), four
 schedules (one a one-off that has ended, one every morning for the next week), and two saved specs that don't finish (token-limit-demo and timeout-demo), to try the restart and
-resume offers, and one whose job suggests a next task (supplier-emails), to see its card: /start it in
-a chat.
+resume offers, and one whose job suggests a next task (supplier-emails), to see its card.
+
+The cards: send any two messages in a new chat. The second brings up a question card (start the supplier
+emails?); choose to start it, and the job ends with an idea card.
 
 The model is Ombro's fake one: it answers chat with canned replies and never
 reaches the internet. Jobs it runs come from the scripts below. A brief interview
@@ -184,6 +186,19 @@ def follow_up_demo() -> list[dict]:
             ),
             "needs": words,
         },
+    ]
+
+
+def cards_demo() -> list[dict]:
+    """The second message in a new chat, whatever it says: Ombro offers to start the supplier emails, on a
+    question card; on a yes, that job ends with its next task, on an idea card."""
+    from ombro import fake
+
+    return [
+        {
+            **fake.call("offer_start", {"spec": "supplier-emails", "how": "as it was"}),
+            "needs": "offer_start",
+        }
     ]
 
 
@@ -645,7 +660,9 @@ def build(root: Path) -> None:
     )
 
     replies = [fake.say(CHAT_REPLIES[i % len(CHAT_REPLIES)]) for i in range(300)]
-    (home.root / "script.json").write_text(json.dumps(unfinished_demo() + follow_up_demo() + consult_demo() + replies))
+    (home.root / "script.json").write_text(
+        json.dumps(unfinished_demo() + follow_up_demo() + consult_demo() + cards_demo() + replies)
+    )
     print(f"done: {root}")
 
 

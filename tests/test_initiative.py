@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, upcoming, views, watches
+from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, schedules, upcoming, views, watches
 from ombro.chat import Chat
 from ombro.client import ModelError, ModelReply, ToolCall, Usage
 from ombro.settings import set_digest_at, set_proactivity
@@ -102,6 +102,18 @@ def test_an_idea_with_its_reason_goes_in_the_hub(board):
     assert (c["alerts"], c["ideas"]) == (0, 1)
 
 
+def test_the_pass_is_told_what_is_already_set_up(board):
+    schedules.write_schedule(board, "digest", "0 8 * * 1-5", "email-digest", True)
+    schedules.write_schedule(board, "switched-off", "0 9 * * *", "old-brief", False)
+    watches.write(board, "calendar", rule="Clashes and travel.")
+    model = Thinker(idea("prepare", "d1"))
+    assert initiative.run_due(board, NOW, client_factory=model) == ["ideas: raised 1; 9,500 tokens"]
+    told = model.calls[0][1]["content"]
+    [digest_schedule] = [s for s in schedules.all_schedules(board) if s.enabled]
+    assert f"- digest: {digest_schedule.spec}, {digest_schedule.when}" in told
+    assert "switched-off" not in told and "Clashes and travel." in told
+
+
 @pytest.mark.parametrize("cited", [[], ["d9"], ["nonsense"], "d1"])
 def test_an_idea_that_cites_nothing_real_is_dropped(board, cited):
     model = Thinker({**idea("prepare"), "evidence": cited})
@@ -150,7 +162,7 @@ def test_chats_give_your_words_only(quiet):
 # -- limits -----------------------------------------------------------------------------------
 
 
-def test_normal_raises_one_a_day_and_none_while_one_is_unread(board):
+def test_standard_raises_one_a_day_and_none_while_one_is_unread(board):
     model = Thinker(idea("prepare", "d1"), idea("prepare", "d1", title="Book the room?"))
     initiative.run_due(board, NOW, client_factory=model)
     [it] = ideas(board)
@@ -197,10 +209,10 @@ def test_it_thinks_once_a_day_and_again_after_a_job(board):
 def test_passes_a_day_are_capped_and_the_allowance_holds(board):
     today = TODAY.isoformat()
     model = Thinker()
-    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["normal"]}})
+    initiative._write_state(board, {"began": NOW.isoformat(), "passes": {today: initiative.PASSES["standard"]}})
     assert initiative.run_due(board, NOW, client_factory=model) == []
     initiative._write_state(board, {"began": NOW.isoformat()})
-    watches.add_usage(board, NOW, watches.ALLOWANCE["normal"])
+    watches.add_usage(board, NOW, watches.ALLOWANCE["standard"])
     assert initiative.run_due(board, NOW, client_factory=model) == [] and model.calls == []
 
 

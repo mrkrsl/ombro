@@ -250,7 +250,7 @@ def test_a_calendar_that_cant_be_read_isnt_reported_empty(home, feed, monkeypatc
 
 def test_the_daily_allowance_stops_judging_and_says_so_once(home, feed):
     w = watch(home)
-    watches.add_usage(home, NOW, watches.ALLOWANCE["normal"])
+    watches.add_usage(home, NOW, watches.ALLOWANCE["standard"])
     judge = Judge()
     c = watches.check(home, w, NOW, client_factory=judge)
     assert judge.calls == [] and c.skipped
@@ -354,7 +354,7 @@ def test_views_and_cli(home, feed, capsys):
     assert v["watches"][0]["name"] == "calendar" and v["calendars"] == [
         {"name": "personal", "host": "calendar.example"}
     ]
-    assert v["allowance"] == watches.ALLOWANCE["normal"]
+    assert v["allowance"] == watches.ALLOWANCE["standard"]
     assert main(["watch"]) == 0
     out = capsys.readouterr().out
     assert "calendar" in out and "personal (calendar.example)" in out and "private-abc" not in out
@@ -380,9 +380,68 @@ def test_upcoming_lines_are_added_once_read_and_tidied(home):
         upcoming.add(home, "next Thursday", "Vague", "", today)
     assert upcoming.tidy(home, date(2026, 12, 24)) == 1  # the 15th is over a week past
     assert [i.text for i in upcoming.ahead(home, date(2026, 12, 16))] == ["Meeting in Manchester"]
-    with pytest.raises(upcoming.UpcomingError, match="can't be read"):
+    with pytest.raises(upcoming.UpcomingError, match="can't find a date in “- tomorrow · Lunch”"):
         upcoming.set_text(home, "- tomorrow · Lunch")
     assert [i.text for i in upcoming.set_text(home, "- 2026-12-20 · Lunch with Sam\n")] == ["Lunch with Sam"]
+
+
+@pytest.mark.parametrize(
+    "line,kept",
+    [
+        ("2026-12-18 10:00 Meeting in Manchester", "- 2026-12-18 10:00 · Meeting in Manchester"),
+        ("18 Dec 10:00 Meeting in Manchester", "- 2026-12-18 10:00 · Meeting in Manchester"),
+        ("Fri 18th December 2026 at 9:30: Dentist", "- 2026-12-18 09:30 · Dentist"),
+        ("* 18/12/2026 - Dentist", "- 2026-12-18 · Dentist"),
+        ("3 Jan Back to work", "- 2027-01-03 · Back to work"),  # no year: the next one
+        ("- 2026-12-18 · Trip (from chat, 14 Dec)", "- 2026-12-18 · Trip (from chat, 14 Dec)"),
+    ],
+)
+def test_coming_up_reads_lines_as_people_type_them(home, line, kept):
+    from datetime import date
+
+    from ombro import upcoming
+
+    assert [i.line() for i in upcoming.set_text(home, f"{line}\n\n", date(2026, 12, 15))] == [kept]
+    assert [i.line() for i in upcoming.items(home)] == [kept]
+
+
+@pytest.mark.parametrize("line", ["Dentist on Friday", "45 Dec Nothing", "18 Decide what to do", "2026-12-18"])
+def test_coming_up_never_drops_a_line_it_cant_read(home, line):
+    from datetime import date
+
+    from ombro import upcoming
+
+    before = upcoming.set_text(home, "18 Dec Trip", date(2026, 12, 15))
+    with pytest.raises(upcoming.UpcomingError, match="Nothing was saved"):
+        upcoming.set_text(home, f"18 Dec Trip\n{line}", date(2026, 12, 15))
+    assert upcoming.items(home) == before
+
+
+def test_a_long_page_tells_only_its_change_however_far_down(home):
+    """The whole of what's read is compared: the end of a long page isn't new each time the top changes."""
+    size = watches.WEB_READ_CHARS
+    page = [f"Line {n} of an invented page that is a good deal longer than one look reads." for n in range(900)]
+    w = watches.Watch("long", None, source="web", sites=["https://long.example/"])
+
+    def look(lines, state):
+        return watches.look_web(home, w, NOW, state, read_page=lambda h, u: "\n".join(lines)[:size])
+
+    _, _, state = look(page, {})
+    banner = ["An appeal, for today only. " * 20]
+    [f], _, state = look(banner + page, state)  # it pushes the last lines read off the end
+    assert "An appeal" in f.text and "Line" not in f.text
+    [f], _, state = look(page, state)  # and back: what comes into view at the end isn't new
+    assert f.text.count("Line") == 0 and "No longer there" in f.text
+    changed = [*page[:400], "The price is now £95.", *page[401:]]
+    [f], _, _ = look(changed, state)
+    assert "The price is now £95." in f.text and f.text.count("Line") == 1  # the one it replaced
+
+
+def test_a_watch_is_named_after_what_it_looks_at(home):
+    pages = ["https://www.shop.example/a", "https://shop.example/b", "https://news.example/"]
+    assert watches.title_for("web", pages, "") == "shop.example, news.example"
+    assert watches.title_for("folder", [], "notes") == "The notes folder"
+    assert watches.title_for("calendar", [], "") == "Calendar"
 
 
 def test_the_builtin_upcoming_watch_looks_ahead_with_no_calendar(home):

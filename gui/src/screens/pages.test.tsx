@@ -134,6 +134,15 @@ describe("the Hub", () => {
     expect(JSON.parse(localStorage.getItem("ombro.hub")!).narrow).toBe(true);
   });
 
+  it("heads an empty part with its name, and says what would be there", () => {
+    useStore.setState({ hub: [fresh], hubFilter: "ideas" });
+    render(<Hub />);
+    const part = screen.getByRole("region", { name: "Ideas" });
+    expect(within(part).getByRole("heading", { name: "Ideas" })).toBeInTheDocument();
+    expect(within(part).getByText("No ideas just now.").tagName).toBe("B");
+    expect(within(part).getByText("When Ombro thinks of something worth doing, it shows here.")).toBeInTheDocument();
+  });
+
   it("hides running and completed items from the menu's switches, and remembers", async () => {
     render(<Hub />);
     await userEvent.click(screen.getByRole("switch", { name: "Running (1)" }));
@@ -168,7 +177,8 @@ describe("the Hub", () => {
   it("says when the rest is only hidden", () => {
     useStore.setState({ hub: [done], hubPrefs: { ...ALL, completed: false } });
     render(<Hub />);
-    expect(screen.getByText(/Nothing new\. Running or completed items are hidden/)).toBeInTheDocument();
+    expect(screen.getByText("Nothing new.")).toBeInTheDocument();
+    expect(screen.getByText(/^Running or completed items are hidden/)).toBeInTheDocument();
   });
 });
 

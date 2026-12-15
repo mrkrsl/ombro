@@ -2,7 +2,7 @@
 // the badge saying what an item is, its star, and the head of an item's page.
 
 import type { ReactElement, ReactNode } from "react";
-import { ArrowLeft, Bell, Check, Layers, Lightbulb, Menu, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
+import { ArrowLeft, Bell, Check, Layers, Lightbulb, Menu, Play, Square, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { counted, hubDate, ofFilter, type HubFilter } from "../store/hub";
 import { useStore } from "../store/store";
@@ -14,6 +14,27 @@ const PARTS: [HubFilter, string, ReactElement][] = [
   ["alerts", "Alerts", <Bell key="l" size={22} />],
   ["ideas", "Ideas", <Lightbulb key="i" size={22} />],
 ];
+
+/** A part's name, as the menu has it. */
+export function partName(filter: HubFilter): string {
+  return PARTS.find(([id]) => id === filter)?.[1] ?? "Starred";
+}
+
+const SWITCH = 22;
+const MARK = 10;
+
+/** A switch that says what it shows, names or no names: play for running, a square for completed, at
+ * its top right. The mark's lines are as thick as the switch's (an icon's scale with its size). */
+function SwitchIcon({ on, of }: { on: boolean; of: "running" | "completed" }) {
+  const Toggle = on ? ToggleRight : ToggleLeft;
+  const Mark = of === "running" ? Play : Square;
+  return (
+    <span className={on ? "hub-switch" : "hub-switch off"}>
+      <Toggle size={SWITCH} />
+      <Mark size={MARK} strokeWidth={(2 * SWITCH) / MARK} className="hub-switch-mark" />
+    </span>
+  );
+}
 
 /** The Hub's menu. Its counts are of what's new; on the list, two switches under a rule hide the
  * running and the completed items (they stay in the Hub). */
@@ -49,7 +70,7 @@ function HubNav({ list }: { list: boolean }) {
         title={`${on ? "Hide" : "Show"} ${label.toLowerCase()} items`}
         onClick={() => setHubPrefs({ [key]: !on })}
       >
-        {on ? <ToggleRight size={22} /> : <ToggleLeft size={22} className="off" />} {!narrow && n}
+        <SwitchIcon on={on} of={key} /> {!narrow && n}
       </button>
     );
   };

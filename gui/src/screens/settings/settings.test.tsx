@@ -1073,14 +1073,14 @@ describe("Settings › Watching", () => {
 
   beforeEach(() => {
     replies["/watches"] = watching;
-    replies["/preferences"] = { ...prefs, proactivity: "normal", quiet_hours: "22:00-07:30", digest_at: "07:30" };
+    replies["/preferences"] = { ...prefs, proactivity: "standard", quiet_hours: "22:00-07:30", digest_at: "07:30" };
     useStore.setState({ settingsPage: "watching" });
   });
 
   it("shows the level, the digest, quiet hours and today's tokens, and saves a new level", async () => {
     render(<Settings />);
     const level = await screen.findByLabelText("Proactivity");
-    expect([...(level as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Off", "Normal", "Keen"]);
+    expect([...(level as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Off", "Standard", "Keen"]);
     expect(screen.getByLabelText("Morning digest time")).toHaveValue("07:30");
     expect(screen.getByLabelText("Quiet from")).toHaveValue("22:00");
     expect(screen.getByText("Watches used 14k of 60k tokens today.")).toBeInTheDocument();
@@ -1103,13 +1103,12 @@ describe("Settings › Watching", () => {
     render(<Settings />);
     await userEvent.click(await screen.findByRole("button", { name: "New watch" }));
     await userEvent.selectOptions(screen.getByLabelText("What to watch"), "web");
-    await userEvent.type(screen.getByLabelText("Title"), "Green dress");
     await userEvent.type(screen.getByLabelText("What to tell you about"), "Under £120");
     await userEvent.type(screen.getByLabelText("Pages"), "https://shop.invalid/dress");
     replies["POST /watches"] = watching;
     const adds = screen.getAllByRole("button", { name: "Add" });
     await userEvent.click(adds[adds.length - 1]);
-    expect(sent("POST", "/watches")).toEqual({ name: "green-dress", title: "Green dress", source: "web",
+    expect(sent("POST", "/watches")).toEqual({ source: "web",
       rule: "Under £120", calendars: [], folder: "", rules_note: "", sites: ["https://shop.invalid/dress"] });
   });
 
