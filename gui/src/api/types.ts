@@ -21,6 +21,7 @@ export type CoreEvent =
   | PastTurn
   | Progress
   | ProposalShown
+  | SettingsChanged
   | Usage;
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -59,6 +60,7 @@ export interface OmbroApi {
     | PastTurn
     | Progress
     | ProposalShown
+    | SettingsChanged
     | Usage;
   field: Field;
   form: Form;
@@ -845,6 +847,7 @@ export interface EventMessage {
     | JobProgress
     | JobEnded
     | OpenPage
+    | SettingsChanged
     | ConsultStarted
     | ConsultEnded
     | NeedsYou;
@@ -1066,6 +1069,21 @@ export interface OpenPage {
   screen: string;
   text: string;
   type: "open_page";
+}
+/**
+ * Ombro changed its own settings, asked to in the chat: what changed, in the app's words, and the
+ * command that puts it back ("/undo 2"; "" when it can't be). `undone` is the command of an earlier
+ * change this one put back, whose Undo has gone.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "SettingsChanged".
+ */
+export interface SettingsChanged {
+  items?: string[];
+  text: string;
+  type: "settings_changed";
+  undo?: string;
+  undone?: string;
 }
 /**
  * The Lead asked a crew member something, mid-chat: it works while the chat carries on.

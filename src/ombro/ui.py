@@ -261,6 +261,19 @@ class ConsultEnded(Event):
 
 
 @dataclass
+class SettingsChanged(Event):
+    """Ombro changed its own settings, asked to in the chat: what changed, in the app's words, and the
+    command that puts it back ("/undo 2"; "" when it can't be). `undone` is the command of an earlier
+    change this one put back, whose Undo has gone."""
+
+    kind: ClassVar[str] = "settings_changed"
+    text: str
+    items: list[str] = field(default_factory=list)
+    undo: str = ""
+    undone: str = ""
+
+
+@dataclass
 class OpenPage(Event):
     """Ombro suggests a page of the app, such as Scheduled with a brief picked. A terminal shows the text."""
 
@@ -697,7 +710,11 @@ def render(event: Event) -> list[str]:
         return out
     if isinstance(event, Note):
         return [("\n" if event.spaced else "") + event.text] + [f"  - {i}" for i in event.items]
-    if isinstance(event, (JobStarted, JobProgress)):
+    if isinstance(event, SettingsChanged):
+        return [event.text + (f" ({event.undo} puts it back)" if event.undo else "")] + [
+            f"  - {i}" for i in event.items
+        ]
+    if isinstance(event, (JobStarted, JobProgress, OpenPage)):
         return [event.text]
     if isinstance(event, JobEnded):
         return (

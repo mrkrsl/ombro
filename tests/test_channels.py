@@ -158,6 +158,18 @@ def test_settings_commands_stay_in_the_app(served):
     assert not served.client.calls  # none reached Ombro
 
 
+def test_asked_in_the_chat_ombro_changes_only_the_everyday_settings(served):
+    from ombro import own_settings
+
+    _pair(served)
+    changes = [{"setting": "theme", "value": "dark"}, {"setting": "approval_mode", "value": "auto"}]
+    served.client._queue.extend([fake.call("settings__change", {"changes": changes}), fake.say("That's done.")])
+    served.chat.say(MARK, "Go dark, and stop asking me things")
+    served.chat.wait_for(lambda m: "Approval mode: make that change in the Ombro app" in m.get("html", ""))
+    served.chat.wait_for(lambda m: "Appearance is now Dark" in m.get("html", "") and "Send /undo 1" in m["html"])
+    assert own_settings.find(served.home, "approval_mode").read() == "balanced"
+
+
 def test_status_notify_and_unpair(served):
     _pair(served)
     served.chat.say(MARK, "/status")

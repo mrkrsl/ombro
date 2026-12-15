@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ombro import circle as circle_mod
-from ombro import keys, material, mdfile, memory, projects, prompts, jobs, skills
+from ombro import keys, material, mdfile, memory, own_settings, projects, prompts, jobs, skills
 from ombro import carry as carry_mod
 from ombro.client import ChatClient, ModelError, estimate_tokens, make_client
 from ombro.gate import BriefLimit, Gate, LimitReached, ToolRefused
@@ -50,9 +50,11 @@ from ombro.ui import (
     ModeChanged,
     NeedsYou,
     Note,
+    OpenPage,
     Option,
     ProposalShown,
     SetAside,
+    SettingsChanged,
     Usage,
 )
 from ombro import signedin as signedin_mod
@@ -179,6 +181,8 @@ OFFERS = (
     "offer_project",
     "ask_crew",
     "offer_update",
+    "settings__read",  # Ombro's own settings (ombro.own_settings): the user's, so not outside material
+    "settings__change",
 )
 
 HELP = """\
@@ -196,6 +200,7 @@ It changes a file only after you say yes.
   /restart <job> [more]     restart a job that ran out of tokens, building on what it did (more: twice the tokens)
   /resume <job> [more]      resume a job that stopped or failed, from where it got to (more: twice the time)
   /skills                   list the skills library
+  /undo                     put back the last setting Ombro changed in this chat
   /help                     this list
   /quit                     end the chat (it is saved in chats/)
 
@@ -450,6 +455,7 @@ class Chat:
         titles: bool = True,
     ):
         self.home = home
+        self.from_phone = False  # held from a chat app: no setting that loosens a rule is changed there
         self.take_paths = False  # the terminal: a file path dragged into a message attaches the file
         self.titles = titles  # name a chat after its first exchange, with one small model call
         prefs = load_preferences(home)
@@ -523,6 +529,9 @@ class Chat:
         self.pending_note = ""
         self.transcript = Transcript()
         self.refused = []
+        self._changes: dict[int, list[dict[str, Any]]] = {}  # settings changed in this chat, by /undo number
+        self._changed = 0
+        self._asked = False  # whether the turn under way answers a message from the user
         self.tainted = False  # set once the chat reads material (a page, an email...): see _act
         self.remembered = []
         self.specs = []
@@ -1377,6 +1386,8 @@ class Chat:
                 if lib
                 else "No skills yet. Ask me to remember how to do something, and I can write one."
             )
+        elif word == "/undo":
+            self._undo(rest)
         elif word == "/update":
             self._update_command(rest)
         elif word == "/pass-on":
@@ -1468,6 +1479,7 @@ class Chat:
         from ombro.livecall import Watch, provider_name
 
         self._end_watch()
+        self._asked = text is not None
         self._watch = Watch(
             self.ui.now, provider=provider_name(self.spec)
         )  # what the interface shows while Ombro works on this
@@ -1674,6 +1686,10 @@ class Chat:
             return self._offer_project(args), None
         if name == "offer_update":
             return self._offer_update(args), None
+        if name == "settings__read":
+            return own_settings.listing(self.home, str(args.get("about") or "")), None
+        if name == "settings__change":
+            return self._change_settings(args), None
         self.transcript.note(f"Ombro used {internal}: {_short(json.dumps(args, ensure_ascii=False), 160)}")
         try:
             if internal == "memory.search":
@@ -2930,7 +2946,7 @@ class Chat:
                 what = ""
             return {
                 "error": f"there is already a schedule called {name}{what}. Give another `name`, or tell the "
-                "user it exists; changing its times is done on the Scheduled page."
+                "user it exists; settings__change changes when it runs (schedule.{name}.when)."
             }
         try:
             schedules.prepare(
@@ -3014,6 +3030,225 @@ class Chat:
                 "with no cron and no time zone."
             )
         return out
+
+    # -- Ombro's own settings ------------------------------------------------
+
+    def _change_settings(self, args: dict) -> dict[str, Any]:
+        """settings__change: each change checked before any is made. The everyday ones are made at once;
+        those that give Ombro more freedom, or that it can't simply shrug off, wait for a yes first
+        (ombro.own_settings says which). Then one line says what changed, with a way to undo it."""
+        if not self._asked:
+            return {"error": "settings change only when the user asks for it in a message. Nothing was changed."}
+        raw = args.get("changes")
+        if not isinstance(raw, list) or not raw or not all(isinstance(c, dict) for c in raw):
+            return {"error": "give `changes`: a list of {setting, value}"}
+        pages = [c for c in raw if str(c.get("setting") or "").strip() in own_settings.PAGE_ONLY]
+        if pages:
+            return self._open_setting(str(pages[0]["setting"]).strip(), alone=len(raw) == 1)
+        planned: list[dict[str, Any]] = []
+        same: list[str] = []
+        for c in raw:
+            key = str(c.get("setting") or "").strip()
+            s = own_settings.find(self.home, key)
+            if s is None:
+                return {"error": f"no setting called {key!r}. Nothing was changed. settings__read lists them."}
+            if any(p["setting"].key == s.key for p in planned):
+                return {"error": f"{key} is there twice. Nothing was changed."}
+            try:
+                old, new = s.read(), s.parse(c.get("value"))
+                why = s.asks(old, new) if new != old else ""
+            except own_settings.ERRORS as e:
+                return {"error": f"{key}: {e}. Nothing was changed."}
+            if new == old:
+                same.append(f"{s.now_is} already {s.show(old)}")
+                continue
+            if isinstance(new, str) and s.long:
+                new, _ = keys.scrub(self.home, new)
+            planned.append({"setting": s, "old": old, "new": new, "why": why})
+        asking = [p for p in planned if p["why"]]
+        refused: list[str] = []
+        if asking and self.from_phone:
+            refused = [p["setting"].label for p in asking]
+            planned = [p for p in planned if not p["why"]]
+            self.ui.say(
+                f"{', '.join(refused)}: make that change in the Ombro app. From here I can only change the "
+                "everyday settings, in case someone else has your phone."
+            )
+            self.transcript.note(f"Not changed from a chat app: {', '.join(refused)}.")
+        elif asking and not self._may_change(asking):
+            refused = [p["setting"].label for p in asking]
+            planned = [p for p in planned if not p["why"]]
+            self.transcript.note(f"You said no to changing: {', '.join(refused)}.")
+        out: dict[str, Any] = {}
+        if refused:
+            out["not_changed"] = refused
+            out["why_not"] = (
+                "it must be done in the Ombro app, which the user has been told"
+                if self.from_phone
+                else "the user said no. Don't offer it again unless they ask"
+            )
+        if same:
+            out["already_so"] = same
+        done, failed = self._make_changes(planned)
+        if failed:
+            out["failed"] = failed
+        if done:
+            out["changed"] = done
+            out["note"] = "The app has told the user what changed, with an Undo. Add nothing to that but a short line."
+        return out or {"status": "nothing to change"}
+
+    def _open_setting(self, key: str, alone: bool) -> dict[str, Any]:
+        """A setting only the user can change: its page, opened for them."""
+        label, page, why = own_settings.PAGE_ONLY[key]
+        self.ui.show(OpenPage(page, "", f"{label}: that part is yours, since {why}."))
+        self.transcript.note(f"Opened the page for {label}.")
+        return {
+            "status": f"only the user can change {label}; the app has opened its page for them. Never ask for a key "
+            "or a password here.",
+            **({} if alone else {"note": "none of the other changes were made: ask for them without this one"}),
+        }
+
+    def _may_change(self, asking: list[dict[str, Any]]) -> bool:
+        """The card for changes that need a yes: what it is now, what it would be, and what that allows."""
+        files, lines = [], []
+        for p in asking:
+            s, old, new = p["setting"], p["old"], p["new"]
+            if s.long:
+                files.append(
+                    FileView(s.label, s.key, new, bool(old), own_settings.changed_lines(old, new) if old else [])
+                )
+                signs = material.flags(new)
+                if signs:
+                    line = (
+                        f"Note: this text contains something that looks written to steer a model ({', '.join(signs)}). "
+                        "Read it closely before you say yes."
+                    )
+                    self.ui.say(line)
+                    self.transcript.note(line)
+            if s.deletes:
+                lines.append(f"Delete {s.label[0].lower() + s.label[1:]}. {p['why']}")
+            elif s.adds:
+                lines.append(f"Share {s.show(new)}. {p['why']}")
+            elif s.long:
+                lines.append(f"The text above, for {s.label}. {p['why']}")
+            else:
+                lines.append(f"{s.label}: from {s.show(old)} to {s.show(new)}. {p['why']}")
+        if files:
+            self.ui.show(ProposalShown(files))
+        one = asking[0]["setting"] if len(asking) == 1 else None
+        if one is None:
+            title = f"Make these {len(asking)} changes?"
+            self._lead_says("These need your yes first.", lead_in=True, items=lines)
+        else:
+            name = one.label[0].lower() + one.label[1:]
+            if one.adds:
+                title = "Share this folder?"
+            elif one.deletes:
+                title = f"Delete {name}?"
+            else:
+                title = "Use this text?" if one.long else f"Change {one.label}?"
+            self._lead_says(lines[0], lead_in=True)
+        return self.ui.yes("settings_change", title, False, aside=True, title=title)
+
+    def _make_changes(self, planned: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+        """Write the changes agreed, say so, and keep how to undo them."""
+        made, done, failed, notes = [], [], [], []
+        for p in planned:
+            s = p["setting"]
+            try:
+                back = s.write(p["new"])
+            except own_settings.ERRORS as e:
+                failed.append(f"{s.label}: {e}")
+                continue
+            made.append({**p, "back": back})
+            if s.deletes:
+                done.append(f"Deleted {s.label[0].lower() + s.label[1:]}")
+            elif s.long:
+                done.append(f"New text saved for {s.label}")
+            elif s.adds:
+                done.append(f"Shared {s.show(p['new'])}")
+            else:
+                later = f", {s.later}" if s.later else ""
+                done.append(f"{s.now_is} now {s.show(p['new'])} (it was {s.show(p['old'])}){later}")
+            if s.key.startswith("schedule.") and s.key.endswith(".on") and p["new"] is True:
+                notes.append(self._scheduler_note())
+        if failed:
+            self.ui.say("This couldn't be changed: " + "; ".join(failed))
+            self.transcript.note("Settings that couldn't be changed: " + "; ".join(failed))
+        if made:
+            self._changed += 1
+            self._changes[self._changed] = made
+            self._say_changed(done, notes, undo=f"/undo {self._changed}")
+            self._take_up_settings()
+        return done, failed
+
+    def _say_changed(self, done: list[str], notes: list[str], *, undo: str = "", undone: str = "") -> None:
+        extra = "".join(f" {n}" for n in notes if n)
+        if len(done) == 1:
+            event = SettingsChanged(f"{done[0]}.{extra}", undo=undo, undone=undone)
+        else:
+            event = SettingsChanged(f"{len(done)} settings changed.{extra}", done, undo, undone)
+        self.ui.show(event)
+        self.transcript.note("Settings changed: " + "; ".join(done) + ".")
+
+    def _scheduler_note(self) -> str:
+        from ombro import scheduler
+
+        try:
+            state = scheduler.schedule_turned_on(self.home)
+        except OSError as e:
+            return f"Ombro couldn't check the scheduler service: {e}."
+        return "" if state.get("ok") else f"{state.get('message') or ''} Install now on the Scheduled page fixes that."
+
+    def _take_up_settings(self) -> None:
+        """What this chat read when it opened follows a change made in it."""
+        prefs = load_preferences(self.home)
+        self.instructions = prefs.instructions
+        web = getattr(getattr(self.registry, "browser", None), "web", None)
+        if web is not None:
+            web.mode, web.sites = prefs.web_mode, list(prefs.allowed_sites)
+        if load_limits(self.home) != self.base_limits:
+            self.reload_limits()
+
+    def _undo(self, rest: str) -> None:
+        """/undo [number]: put back a change to the settings, the last one if none is named. Typed by the
+        user or sent by the Undo beside it, never by Ombro. What has changed again since stays as it is."""
+        word = rest.strip()
+        n = int(word) if word.isdigit() else max(self._changes, default=0) if not word else 0
+        made = self._changes.get(n)
+        if made is None:
+            self.ui.say("There's no change to Ombro's settings to undo in this chat.")
+            return
+        done, left = [], []
+        for p in reversed(made):
+            s, old, new = p["setting"], p["old"], p["new"]
+            try:
+                if self.from_phone and s.asks(new, old):
+                    left.append(f"{s.label} is put back in the Ombro app, not from here")
+                    continue
+                if not (s.deletes or s.adds) and s.read() != new:
+                    left.append(f"{s.label} has changed again since, so it stays as it is")
+                    continue
+                if p["back"] is not None:
+                    p["back"]()
+                else:
+                    s.write(old)
+            except own_settings.ERRORS as e:
+                left.append(f"{s.label} couldn't be put back: {e}")
+                continue
+            if s.adds:
+                done.append(f"{s.show(new)} is no longer shared")
+            elif s.long:
+                done.append(f"{s.label} has its old text again")
+            else:
+                done.append(f"{s.label} is back" if s.deletes else f"{s.now_is} {s.show(old)} again")
+        if left:
+            self.ui.say(". ".join(left) + ".")
+        if done:
+            del self._changes[n]
+            self._say_changed(done, [], undone=f"/undo {n}")
+            self._take_up_settings()
+            self.pending_note += f"[App note: the user undid a change to your settings: {'; '.join(done)}.]\n"
 
     # -- remember ----------------------------------------------------------
 

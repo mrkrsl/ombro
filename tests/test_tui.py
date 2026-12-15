@@ -338,6 +338,24 @@ def test_theme_switches_and_is_saved(home):
     assert load_preferences(home).theme == "dark"
 
 
+def test_a_setting_ombro_changes_is_said_in_words_and_taken_up(home):
+    from ombro.tui.app import Line
+
+    change = {"changes": [{"setting": "theme", "value": "dark"}]}
+    app, _ = _app(home, [fake.call("settings__change", change), fake.say("Done.")])
+
+    async def go():
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await command(pilot, app, "Go dark")
+            await settle(pilot, app)
+            shown = "\n".join(str(line.render()) for line in app.query(Line))
+            assert "Appearance is now Dark (it was Same as the system). (/undo 1 puts it back)" in shown
+            assert "settings_changed" not in shown and app.dark is True
+
+    drive(go())
+
+
 def test_the_slash_menu_filters_and_takes_a_command(home):
     from textual.widgets import OptionList
 

@@ -64,6 +64,7 @@ COMMANDS = [
     Command("/skills", "the skills library, who uses each, and proposals waiting", "screen", "settings/skills"),
     Command("/remember", "add a lesson to a crew's notes", "chat"),
     Command("/update", "send an update to people in your circle", "chat"),
+    Command("/undo", "put back the last setting Ombro changed in this chat", "chat"),
     Command("/limits", "how far jobs, chats and interviews may go", "screen", "settings/setup"),
     Command("/preferences", "your name and a few words about you", "screen", "settings/you"),
     Command("/theme", "switch between light and dark", "app"),

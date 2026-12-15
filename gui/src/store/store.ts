@@ -888,7 +888,14 @@ export const useStore = create<State & Actions>((set, get) => {
       }
       if (m.type === "event" && m.event.type === "open_page") {
         // Ombro suggests a page (Schedule it): go there, with the brief picked.
-        get().show(m.event.screen as Place, m.event.args);
+        const { screen, page } = screenFor(m.event.screen);
+        if (page) set({ settingsPage: page });
+        get().show(screen, m.event.args);
+      }
+      // Ombro changed its own settings: the window takes them up (the theme, notifications) at once.
+      if (m.type === "event" && m.event.type === "settings_changed") {
+        void get().refresh();
+        void get().load();
       }
       // A session waiting on you (an interview's question) has been saved by then: the chat list
       // and the side panel learn of it, so you can click away and come back to it.

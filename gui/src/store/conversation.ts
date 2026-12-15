@@ -18,6 +18,8 @@ export type Line =
   | { key: string; kind: "lead"; text: string; items?: string[]; past?: boolean; streamed?: boolean; leadIn?: boolean }
   | { key: string; kind: "you"; text: string }
   | { key: string; kind: "note"; text: string; items: string[]; level: string; leadIn?: boolean }
+  // Ombro changed its own settings: what changed, and the command that puts it back (none once it has).
+  | { key: string; kind: "settings"; text: string; items: string[]; undo: string }
   // A question with set answers, as a card; closed once it's answered (or set aside, or stopped).
   | QuestionLine
   | { key: string; kind: "progress"; text: string }
@@ -164,6 +166,8 @@ function eventLines(e: CoreEvent, key: string): Line[] {
         ...next,
       ];
     }
+    case "settings_changed":
+      return [{ key, kind: "settings", text: e.text, items: e.items ?? [], undo: e.undo ?? "" }];
     case "open_page":
       return [{ key, kind: "page", screen: e.screen, args: e.args, text: e.text }];
     case "consult_started":
@@ -201,6 +205,10 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
       if (e.type === "lead" && c.now?.text) {
         // The reply that was streaming in is whole now: it takes the draft's place, as it is.
         return { ...next, now: { ...c.now, text: "" }, lines: [...c.lines, { key, kind: "lead", text: e.text, streamed: true }] };
+      }
+      if (e.type === "settings_changed" && e.undone) {
+        const lines = c.lines.map((l) => (l.kind === "settings" && l.undo === e.undone ? { ...l, undo: "" } : l));
+        return { ...next, lines: [...lines, ...eventLines(e, key)] };
       }
       if (e.type === "consult_ended") {
         // The working line says what came of it; the answer joins the conversation where it is now.

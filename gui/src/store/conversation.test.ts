@@ -235,6 +235,13 @@ describe("jobs in the chat", () => {
     expect(c.lines[0]).toMatchObject({ kind: "page", screen: "scheduled", args: "bakeries" });
   });
 
+  it("says what changed in Ombro's settings, and drops its Undo once it's undone", () => {
+    const changed = ev(1, { type: "settings_changed", text: "Appearance is now Dark.", items: [], undo: "/undo 1", undone: "" });
+    expect(run([changed]).lines[0]).toMatchObject({ kind: "settings", text: "Appearance is now Dark.", undo: "/undo 1" });
+    const c = run([changed, ev(2, { type: "settings_changed", text: "Appearance is Light again.", items: [], undo: "", undone: "/undo 1" })]);
+    expect(c.lines.map((l) => l.kind === "settings" && l.undo)).toEqual(["", ""]);
+  });
+
   it("says how Ombro works on the very first chat only", () => {
     const at = new Date(2026, 10, 15, 9);
     expect(opening("Ada", true, at)).toContain(HOW_IT_WORKS);

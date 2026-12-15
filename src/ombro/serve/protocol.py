@@ -41,6 +41,7 @@ CoreEvent = (
     | ui.JobProgress
     | ui.JobEnded
     | ui.OpenPage
+    | ui.SettingsChanged
     | ui.ConsultStarted
     | ui.ConsultEnded
     | ui.NeedsYou

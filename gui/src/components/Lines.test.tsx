@@ -23,6 +23,27 @@ describe("the offer to carry on a job that didn't finish", () => {
   });
 });
 
+describe("a change to Ombro's own settings", () => {
+  const line: Line = { key: "s", kind: "settings", text: "Proactivity is now Keen (it was Attentive).", items: [], undo: "/undo 1" };
+
+  it("can be undone, once Ombro has finished its reply", () => {
+    const send = vi.fn(async () => undefined);
+    const c = newConversation("s1");
+    useStore.setState({ send, current: "s1", conversations: { s1: { ...c, state: "working" } } });
+    render(<Lines lines={[line]} />);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    act(() => useStore.setState({ conversations: { s1: { ...c, state: "idle" } } }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(send).toHaveBeenCalledWith("/undo 1", "Undo");
+    useStore.setState({ current: null, conversations: {} });
+  });
+
+  it("has no Undo once it has been", () => {
+    render(<Lines lines={[{ ...line, undo: "" }]} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
 describe("a question with set answers, as a card", () => {
   const card: Line = { key: "q", kind: "question", id: "q1", title: "Shall we start the brief?", text: "I can **brief** it.",
     items: ["to: client@example.invalid"], plain: false, answers: [{ label: "Yes", value: true }, { label: "No", value: false }] };

@@ -141,6 +141,9 @@ def event_text(e: dict[str, Any]) -> str | None:
         )
     if kind == "consult_started":
         return f"<i>{esc(text)}</i>" if text else None
+    if kind == "settings_changed":
+        items = "".join(f"\n• {esc(i)}" for i in e.get("items") or [])
+        return f"✅ {esc(text)}{items}" + (f"\n<i>Send {esc(e['undo'])} to put it back.</i>" if e.get("undo") else "")
     if kind == "open_page":
         return esc(text) + "\n<i>That's in the Ombro app.</i>" if text else None
     if kind == "proposal":
