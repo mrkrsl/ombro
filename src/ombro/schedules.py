@@ -58,7 +58,7 @@ from ombro.settings import (
     resolve_allowance,
 )
 
-FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace", "until", "catch_up")
+FIELDS = ("name", "cron", "spec", "enabled", "limits", "grace", "until", "catch_up", "only_new")
 LOOKBACK_SECONDS = 7 * 24 * 3600
 LOG_MAX_BYTES = 1_000_000
 MIN_GRACE, MAX_GRACE = 60.0, 24 * 3600.0
@@ -83,6 +83,9 @@ this file freely; the next tick reads it, and nothing needs reinstalling.
 - catch_up: optional, true or false (the default). If true and the machine was
   asleep or off when it was due, the latest missed slot runs once when the
   machine is back, unless the next slot is due within the hour.
+- only_new: optional, true or false (the default). If true, each job compares
+  what it finds with the previous run's handover, and you are told only when
+  something is new. A run with nothing new ends quietly.
 - until: optional, a date (2026-12-12) in local time. No slot after that day
   starts. For a one-off, give the cron for that date and the same day here,
   e.g. cron "0 14 5 12 *" and until 2026-12-05.
@@ -106,6 +109,7 @@ class Schedule:
     grace: float | None = None
     until: date | None = None  # the last day a slot may start, local time
     catch_up: bool = False  # run the latest missed slot once the machine is back
+    only_new: bool = False  # tell the person only when a run finds something new
     error: str | None = None
     mtime: float = 0.0
     crews: list[str] = field(default_factory=list)  # from its spec: where missed slots are noted
@@ -218,6 +222,11 @@ def load_schedule(home: Home, path: Path) -> Schedule:
         problems.append("catch_up must be true or false")
     else:
         s.catch_up = catch_up
+    only_new = meta.get("only_new", False)
+    if not isinstance(only_new, bool):
+        problems.append("only_new must be true or false")
+    else:
+        s.only_new = only_new
     if problems:
         s.error = "; ".join(problems)
     return s
@@ -462,11 +471,39 @@ def tick(
             res.lines.append("another tick is running; this one did nothing")
         else:
             _tick(home, now, tz, starter or jobs.start_detached, False, res)
+            _tidy_inbox(home, now, res)
+            _reach(home, now, res)
     try:
         write_log(home, res.lines, now)
     except OSError:
         pass
     return res
+
+
+def _tidy_inbox(home: Home, now: float, res: TickResult) -> None:
+    """Expired alerts leave the Inbox; closed ones are deleted after a week."""
+    from ombro import inbox
+
+    try:
+        gone = inbox.tidy(home, now=datetime.fromtimestamp(now, timezone.utc))
+    except OSError:
+        return
+    if gone:
+        res.lines.append(f"inbox: tidied {gone} closed item{'s' if gone != 1 else ''}")
+
+
+def _reach(home: Home, now: float, res: TickResult) -> None:
+    """With nothing else running (the app quit), the tick sends the banners: alerts that can't
+    wait, jobs that finished, approvals requested. A running serve sends its own (ombro.reach)."""
+    from ombro import reach
+
+    when = datetime.fromtimestamp(now, timezone.utc)
+    if reach.serve_alive(home, when):
+        return
+    try:
+        res.lines.extend(reach.run(home, reach.TickOut(), now=when, everything=True))
+    except OSError:
+        pass
 
 
 def _model_problem(home: Home) -> str | None:
@@ -568,6 +605,8 @@ def _tick(home: Home, now: float, tz: tzinfo | None, starter: Starter, dry_run: 
                 elif cronmod.slot_name(cronmod.to_local(fire, tz)) != slot:
                     note = " (the clocks went forward, so it started at the first minute after the change)"
                 extra = _catch_up_note(s, slot, str(own[-1][1].get("due") or "") if own else "") if catch_up else ""
+                if s.only_new:
+                    extra += _only_new_note(own)
                 _start(home, s, slot, base, starter, dry_run, res, note, extra)
                 started += 1
                 running_now += 1
@@ -647,6 +686,41 @@ def _catch_up_note(s: Schedule, slot: str, previous: str) -> str:
     )
 
 
+ONLY_NEW_REPORT_CHARS = 8_000  # of the previous run's handover, given to the next run to compare
+
+
+def _only_new_note(own: list[tuple[Path, dict[str, Any]]]) -> str:
+    """Added to the spec of a job whose schedule tells the person only what's new: the previous
+    completed run's handover to compare with, and how to finish when nothing is new."""
+    previous = next(
+        (d for d, m in reversed(own) if m.get("status") == "completed" and (d / "report.md").is_file()), None
+    )
+    head = (
+        "\n\n---\n\nNote from the scheduler: the person wants to hear from this schedule only when something is new. "
+    )
+    finish = (
+        "If nothing is new since then, don't repeat it: finish with outcome done, nothing_new set to true and a "
+        "one-line summary saying nothing has changed. They won't be told about this run. If something is new, "
+        "lead the handover with what's new, and say briefly what's unchanged.\n"
+    )
+    if previous is None:
+        return head + "This is its first run, so everything it finds counts as new.\n"
+    try:
+        text = (previous / "report.md").read_text(encoding="utf-8")
+    except OSError:
+        return head + "The previous run's handover couldn't be read, so everything counts as new.\n"
+    if len(text) > ONLY_NEW_REPORT_CHARS:
+        text = text[:ONLY_NEW_REPORT_CHARS] + "\n[…the rest of that handover is left out]"
+    return (
+        head
+        + f"Compare what you find with the previous run's handover ({previous.name}), below.\n"
+        + finish
+        + "\nThe previous run's handover:\n\n"
+        + text.rstrip()
+        + "\n"
+    )
+
+
 def _start(
     home: Home,
     s: Schedule,
@@ -685,7 +759,7 @@ def _start(
         p.limits,
         source=_source(s, slot, note),
         tools=p.tools.to_dict(),
-        extra={"schedule": s.name, "due": slot},
+        extra={"schedule": s.name, "due": slot, **({"only_new": True} if s.only_new else {})},
     )
     try:
         starter(home, job_dir)
@@ -713,12 +787,15 @@ def write_schedule(
     grace: str | None = None,
     until: date | None = None,
     catch_up: bool = False,
+    only_new: bool = False,
 ) -> Path:
     meta: dict[str, Any] = {"name": name, "cron": cron_text, "spec": f"specs/{spec_name}.md", "enabled": enabled}
     if until is not None:
         meta["until"] = until.isoformat()
     if catch_up:
         meta["catch_up"] = True
+    if only_new:
+        meta["only_new"] = True
     if limits:
         meta["limits"] = limits
     if grace:
@@ -738,6 +815,7 @@ def add_schedule(
     grace: str | None = None,
     until: Any = None,
     catch_up: bool = False,
+    only_new: bool = False,
 ) -> Path:
     """A new schedule, checked, for the Scheduled page, `ombro schedule add` and the chat's offer:
     a new name, a saved spec, a cron expression and, optionally, the last day it runs. Raises
@@ -756,7 +834,7 @@ def add_schedule(
     except cronmod.CronError as e:
         raise SetupError(f"cron: {e}") from None
     end = check_until(cron, until)
-    return write_schedule(home, name, cron.text, spec, enabled, limits, grace, end, catch_up)
+    return write_schedule(home, name, cron.text, spec, enabled, limits, grace, end, catch_up, only_new)
 
 
 def check_until(cron: cronmod.Cron, until: Any, now: datetime | None = None) -> date | None:
@@ -806,6 +884,15 @@ def set_catch_up(path: Path, catch_up: bool) -> None:
     meta.pop("catch_up", None)
     if catch_up:
         meta["catch_up"] = True
+    mdfile.write(path, meta, body)
+
+
+def set_only_new(path: Path, only_new: bool) -> None:
+    """Turn "tell me only if something's new" on or off, in place, keeping the rest of the file."""
+    meta, body = mdfile.read(path)
+    meta.pop("only_new", None)
+    if only_new:
+        meta["only_new"] = True
     mdfile.write(path, meta, body)
 
 

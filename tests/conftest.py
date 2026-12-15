@@ -61,6 +61,21 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_system_banners(monkeypatch):
+    """No test may post a real notification: what a tick would show is kept in `banners_shown`."""
+    from ombro import reach
+
+    shown: list[tuple[str, str]] = []
+    monkeypatch.setattr(reach, "system_banner", lambda title, body: shown.append((title, body)) or True)
+    return shown
+
+
+@pytest.fixture
+def banners_shown(no_system_banners):
+    return no_system_banners
+
+
+@pytest.fixture(autouse=True)
 def no_system_scheduler(monkeypatch, tmp_path):
     """No test may touch the real launchctl, crontab or systemd. Commands that would are
     refused, and the installers the CLI uses write into a temporary folder."""
@@ -213,6 +228,7 @@ class Runner:
         spec_meta=None,
         crews=None,
         chat=None,
+        job_meta=None,
     ) -> str:
         tools = load_tool_settings(self.home)
         lim = load_limits(self.home, limits, tools)
@@ -221,6 +237,8 @@ class Runner:
         )
         if chat:  # started from a chat, as the app records it
             jobs.update_job(self.job_dir, chat=chat)
+        if job_meta:  # what a scheduler or the app records in job.md (only_new, schedule…)
+            jobs.update_job(self.job_dir, **job_meta)
         self.client = ScriptedClient(script, clock=self.clock)
         self.engine = Engine(
             self.home,

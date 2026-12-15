@@ -139,6 +139,7 @@ def job_row(job_dir: Path) -> vt.JobRow:
         "name": jobs.job_name(job_dir.name),
         "chat": meta.get("chat"),
         "cleared_at": meta.get("cleared_at"),
+        "nothing_new": meta.get("nothing_new") is True,
     }
 
 
@@ -361,6 +362,7 @@ def schedule_list(home: Home, crew: str | None = None) -> list[vt.ScheduleRow]:
                 "until": s.until.isoformat() if s.until else None,
                 "ended": s.ended(now),
                 "catch_up": s.catch_up,
+                "only_new": s.only_new,
                 "spec_title": spec_title,
                 "next": nxt,
                 "last_job": last,
@@ -624,6 +626,31 @@ def approval_list(home: Home) -> list[vt.ApprovalRow]:
     return [approval_row(a, home) for a in outbox.waiting(home)]
 
 
+def inbox_counts(home: Home) -> vt.InboxCounts:
+    from ombro import inbox
+
+    c = inbox.counts(home)
+    return {
+        "needs_you": c["needs-you"],
+        "done": c["done"],
+        "heads_up": c["heads-up"],
+        "idea": c["idea"],
+        "total": c["total"],
+        "new": c["new"],
+    }
+
+
+def inbox_view(home: Home, kind: str | None = None) -> vt.InboxView:
+    """Everything that wants your attention: approvals, finished jobs, alerts and ideas."""
+    from ombro import inbox
+
+    rows = inbox.feed(home)
+    if kind:
+        wanted = {k.strip() for k in kind.split(",")}
+        rows = [r for r in rows if r["kind"] in wanted]
+    return {"items": rows, "counts": inbox_counts(home)}  # type: ignore[typeddict-item]
+
+
 def approval(home: Home, ref: str) -> vt.ApprovalDetail:
     """One approval in full: what it will send and where, why, and the job it came from."""
     a = outbox.find(home, ref)
@@ -800,6 +827,7 @@ def summary(home: Home) -> vt.Summary:
             "scheduled_jobs": enabled,
             "waiting": sum(r["waiting"] for r in job_rows),
             "unseen_jobs": len(unseen := [r for r in job_rows if is_unseen(r)]),
+            "alerts": _new_alerts(home),
         },
         "active_ids": [r["job_id"] for r in job_rows if r["active"]],
         "unseen": [
@@ -813,6 +841,13 @@ def summary(home: Home) -> vt.Summary:
             for r in unseen
         ],
     }
+
+
+def _new_alerts(home: Home) -> int:
+    """Alerts and ideas in the Inbox you haven't seen yet."""
+    from ombro import inbox
+
+    return sum(1 for it in inbox.items(home) if it.status in ("new", "snoozed"))
 
 
 def is_unseen(row: vt.JobRow) -> bool:

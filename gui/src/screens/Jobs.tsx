@@ -63,7 +63,7 @@ export function Jobs() {
           )
         }
         title={j.brief}
-        details={[statusText(j.status, j.active, j.finished_at)]}
+        details={[j.nothing_new ? `Nothing new ${when(j.finished_at)}` : statusText(j.status, j.active, j.finished_at)]}
         actions={
           <>
             {!j.active && (

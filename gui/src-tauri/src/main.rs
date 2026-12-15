@@ -7,8 +7,17 @@ fn main() {
     // own path is in the AppImage's mount, which goes when the app quits. Before anything else,
     // so it works with no display (from cron) and never meets the single-instance check.
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == "--ombro") {
-        hand_to_sidecar(args.collect());
+    match args.next() {
+        Some(a) if a == "--ombro" => hand_to_sidecar(args.collect()),
+        // `<app> --notify <title> <body>`: one notification as Ombro, then exit (no window). Sent by
+        // ticks while the app isn't running.
+        Some(a) if a == "--notify" => {
+            let mut text = args.map(|s| s.to_string_lossy().into_owned());
+            let title = text.next().unwrap_or_else(|| "Ombro".into());
+            let body = text.next().unwrap_or_default();
+            ombro_gui_lib::notify::notify_and_exit(title, body)
+        }
+        _ => {}
     }
     ombro_gui_lib::run()
 }

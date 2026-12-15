@@ -164,6 +164,21 @@ def find_schedule(home: Home, name: str):
         raise LookupError(str(e)) from None
 
 
+REACH_SECONDS = 10.0  # how often serve sends the Inbox's notices that are due
+
+
+class ServeOut:
+    """Notices from serve: one `notice` on the hub. The app shows it as a banner (if banner), and
+    the chat-app bridge sends it on (if chat and the person wants alerts there)."""
+
+    def __init__(self, hub: Hub):
+        self.hub = hub
+
+    def send(self, title: str, body: str, ref: str, *, banner: bool, chat: bool) -> set[str]:
+        self.hub.publish({"type": "notice", "ref": ref, "title": title, "body": body, "banner": banner, "chat": chat})
+        return {w for w, on in (("banner", banner), ("chat", chat)) if on}
+
+
 class Serve:
     """What serve keeps while it runs: the home, the live sessions, the open sockets and the job watcher."""
 
@@ -200,6 +215,7 @@ class Serve:
         self.channel_probe: Callable[[str], str] = channel_probe or default_probe  # token -> the bot's name
         self.bridge: Any = None  # the chat app bridge, while one runs (channels/bridge.py)
         self.devices_mode = False  # a server (paired devices), not the app's own serve
+        self.reached = 0.0  # when serve last sent the Inbox's notices (ombro.reach)
 
     # -- jobs -------------------------------------------------------------------
 
@@ -249,6 +265,20 @@ class Serve:
             self.send_counts()
         self.send_job_now()
         self.look_in_circle()
+        self.reach_out()
+
+    def reach_out(self) -> None:
+        """Every so often: say serve is running (so ticks leave notices to it), and send the Inbox's
+        alerts that are due as `notice` messages, for the app's banners and the chat app."""
+        import time
+
+        from ombro import reach
+
+        if time.monotonic() - self.reached < REACH_SECONDS:
+            return
+        self.reached = time.monotonic()
+        reach.mark_alive(self.home)
+        reach.run(self.home, ServeOut(self.hub))
 
     def send_job_now(self) -> None:
         """What each running job is doing right now (its now.json), to every window when it changes,
@@ -294,6 +324,7 @@ class Serve:
             "scheduled": c["scheduled_jobs"],
             "waiting": c["waiting"],
             "unseen": c["unseen_jobs"],
+            "alerts": c.get("alerts", 0),
             "crews_ready": c["crews_ready"],
         }
 
@@ -357,7 +388,10 @@ class Serve:
         self._bridge_start = asyncio.create_task(asyncio.to_thread(start_bridge, self))
 
     async def shutdown(self) -> None:
+        from ombro import reach
         from ombro.serve.channel_routes import stop_bridge
+
+        reach.mark_gone(self.home)
 
         await asyncio.to_thread(stop_bridge, self)
         if self._ticker:
@@ -397,6 +431,7 @@ def _views(s: Serve) -> list[Route]:
         "/jobs/{job_id}": lambda r: views.status(job_dir(r)),
         "/jobs/{job_id}/report": lambda r: views.report(home, job_dir(r)),
         "/jobs/{job_id}/brief": lambda r: views.brief(job_dir(r)),
+        "/inbox": lambda r: views.inbox_view(home, r.query_params.get("kind")),
         "/approvals": lambda r: views.approval_list(home),
         "/approvals/{ref}": lambda r: (
             find_approval(home, r.path_params["ref"]),
@@ -612,6 +647,7 @@ def _action_routes(s: Serve) -> list[Route]:
                 bool(data.get("enabled", True)),
                 until=data.get("until"),
                 catch_up=bool(data.get("catch_up", True)),
+                only_new=bool(data.get("only_new", False)),
             )
         except SetupError as e:
             raise HttpError(400, str(e)) from None
@@ -638,10 +674,12 @@ def _action_routes(s: Serve) -> list[Route]:
         try:
             if "until" in data:
                 schedules.set_timing(sch.path, _need(data, "cron"), data.get("until"))
-            elif "cron" in data or "catch_up" not in data:
+            elif "cron" in data or not ({"catch_up", "only_new"} & set(data)):
                 schedules.set_timing(sch.path, _need(data, "cron"))
             if "catch_up" in data:
                 schedules.set_catch_up(sch.path, bool(_need(data, "catch_up", bool)))
+            if "only_new" in data:
+                schedules.set_only_new(sch.path, bool(_need(data, "only_new", bool)))
         except (cronmod.CronError, SetupError) as e:
             raise HttpError(400, str(e)) from None
         return views.schedule_list(home)
@@ -658,6 +696,16 @@ def _action_routes(s: Serve) -> list[Route]:
     def seen_all(r: Request) -> Any:
         """The Jobs page has been looked at: every finished job counts as seen."""
         return {"seen": sum(jobs.mark_seen(d) for d in jobs.unseen_jobs(home))}
+
+    def inbox_act(r: Request, data: dict[str, Any]) -> Any:
+        """Done, dismiss, not this kind, snooze or seen, for one Inbox item."""
+        from ombro import inbox
+
+        try:
+            inbox.act(home, r.path_params["ref"], r.path_params["action"], until=str(data.get("until") or ""))
+        except inbox.InboxError as e:
+            raise HttpError(400, str(e)) from None
+        return views.inbox_view(home)
 
     def clear(r: Request) -> Any:
         """Hide a finished job from the Jobs page; its folder stays."""
@@ -899,6 +947,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/schedules/{name}", _handler(edit_schedule, with_body=True), methods=["PUT"]),
         Route("/scheduler/install", _handler(install_scheduler), methods=["POST"]),
         Route("/schedules/{name}", _handler(delete_schedule, after=after), methods=["DELETE"]),
+        Route("/inbox/{ref}/{action}", _handler(inbox_act, with_body=True, after=after), methods=["POST"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),
         Route("/jobs/clear", _handler(clear_all, after=after), methods=["POST"]),

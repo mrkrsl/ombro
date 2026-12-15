@@ -100,6 +100,7 @@ class JobRow(TypedDict):
     path: str
     chat: str | None  # the id of the chat that started it
     cleared_at: str | None  # cleared from the app's Jobs list (hidden, not deleted)
+    nothing_new: NotRequired[bool]  # a scheduled run that found nothing new, so nobody was told
 
 
 class JobStatus(JobRow):
@@ -223,6 +224,7 @@ class ScheduleRow(TypedDict):
     until: str | None  # the last day it runs (2026-12-12), local time; None runs on
     ended: bool  # has an end date and no slot left before it
     catch_up: bool  # if the machine was asleep or off when due, the latest missed run starts once it is back
+    only_new: NotRequired[bool]  # you're told only when a run finds something new; an older server has none
     spec_title: str
     next: str | None
     last_job: LastJob | None
@@ -466,6 +468,7 @@ class Counts(TypedDict):
     scheduled_jobs: int
     waiting: int
     unseen_jobs: int
+    alerts: NotRequired[int]  # alerts and ideas in the Inbox not yet seen; an older server has none
 
 
 class UnseenJob(TypedDict):
@@ -493,6 +496,38 @@ class SinceLast(TypedDict):
     finished: int
     waiting: int
     jobs: list[UnseenJob]
+
+
+# -- the Inbox ---------------------------------------------------------------------
+
+
+class InboxRow(TypedDict):
+    """One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>."""
+
+    ref: str
+    kind: str  # needs-you | done | heads-up | idea
+    title: str
+    body: str
+    when: str  # ISO time it was raised, staged or finished
+    urgency: str  # now | today | whenever
+    status: str  # new | seen, or for a finished job its end (completed jobs show as new)
+    source: str  # job:<id>, schedule:<name>, watch:<name>, initiative
+    job_id: str  # the job it is about, if any
+    approval: str  # for needs-you: the approval's long ref
+
+
+class InboxCounts(TypedDict):
+    needs_you: int
+    done: int
+    heads_up: int
+    idea: int
+    total: int
+    new: int  # not yet seen: approvals, unread jobs, new alerts and ideas
+
+
+class InboxView(TypedDict):
+    items: list[InboxRow]
+    counts: InboxCounts
 
 
 # -- Your circle -------------------------------------------------------------------

@@ -168,6 +168,7 @@ class Engine:
         self._red_team_stages: set[str] = set()  # the stages it has checked in this job: one check each
         self.instructions = ""
         self.finished = False
+        self.nothing_new = False  # a job that tells only what's new found nothing new (finish's nothing_new)
         # The local date, fixed for the job, so roles do not guess it.
         self.today = prompts.format_date(today or date.today())
 
@@ -638,12 +639,24 @@ class Engine:
             usage=self.gate.snapshot(),
             **({"outbox": c} if (c := outbox.counts(self.job_dir)) else {}),
         )
+        if status == "completed" and self.nothing_new:
+            # Nothing new since the last run: it ends quietly, as if its handover had been seen.
+            jobs.update_job(self.job_dir, nothing_new=True, seen_at=utc_now())
         self.journal.write("harness", "job_ended", status)
         try:
             memory.add_index_entry(self.home, self.job_dir)
         except OSError as e:
             print(f"ombro: could not add the job to index.md: {e}", file=sys.stderr)
         return status
+
+    def _only_new(self) -> bool:
+        """A scheduled job whose schedule tells the person only what's new (read once)."""
+        if not hasattr(self, "_only_new_seen"):
+            try:
+                self._only_new_seen = jobs.read_job(self.job_dir)[0].get("only_new") is True
+            except (OSError, mdfile.FrontMatterError):
+                self._only_new_seen = False
+        return self._only_new_seen
 
     def _save_usage(self) -> None:
         jobs.update_job(self.job_dir, usage=self.gate.snapshot())
@@ -773,7 +786,7 @@ class Engine:
         self.gate.begin_scope(self.lead.name, self.lead.max_steps)
         # skills__read is offered only when there is a skill to read, so an empty library costs nothing.
         lead_tools = (
-            prompts.lead_tools(self.red_team is not None)
+            prompts.lead_tools(self.red_team is not None, self._only_new())
             + prompts.LEAD_READ_TOOLS
             + ([prompts.SKILLS_READ_TOOL] if skills_mod.library(self.home) else [])
         )
@@ -897,6 +910,9 @@ class Engine:
             summary = str(tc.arguments.get("summary") or "").strip()
             said = tc.arguments.get("red_team")
             extra = {"red_team": said} if isinstance(said, dict) and self._red_team_stages else {}
+            if self._only_new() and outcome == "done" and tc.arguments.get("nothing_new") is True:
+                self.nothing_new = True
+                extra["nothing_new"] = True
             self.journal.write(
                 "lead", "finish", _short(summary, STEP_NOTE_CHARS), outcome=outcome, summary=summary, **extra
             )

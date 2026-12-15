@@ -810,9 +810,53 @@ class Preferences:
     instructions: str = ""
     outward: Any = None
     background_feed: bool = True  # jobs' progress lines in the conversation
-    notifications: bool = True  # the desktop app's system notifications when a job ends
+    notifications: bool = True  # system notifications (banners): a job ended, an approval, an alert
+    proactivity: str = "normal"  # how much Ombro looks ahead and tells you by itself (PROACTIVITY)
+    quiet_hours: str = "22:00-07:30"  # alerts wait until it ends; "" for none (DEFAULT_QUIET_HOURS)
     open_handover: bool = True  # the desktop app opens its side panel on a job's handover when it's delivered
     thinking: str = ""  # how much models think (ombro.thinking.LEVELS); empty: ombro.thinking.DEFAULT
+
+
+# Proactivity: how much Ombro keeps an eye on things and tells you by itself.
+# off: no watches run and no alert is pushed (the Inbox still holds what jobs raise);
+# normal: alerts that can't wait are banners and chat-app messages; looks two days ahead;
+# keen: today's alerts are banners too; looks a week ahead and does more by itself.
+PROACTIVITY = ("off", "normal", "keen")
+DEFAULT_QUIET_HOURS = "22:00-07:30"
+
+
+def parse_quiet_hours(text: str) -> tuple[int, int] | None | bool:
+    """ "22:00-07:30" as (start, end) minutes after midnight; "" as None (no quiet hours); False if
+    it can't be read."""
+    import re
+
+    t = " ".join(str(text or "").split())
+    if not t or t.lower() in ("none", "off"):
+        return None
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*(?:-|–|to)\s*(\d{1,2}):(\d{2})", t)
+    if not m:
+        return False
+    h1, m1, h2, m2 = (int(g) for g in m.groups())
+    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59 or (h1, m1) == (h2, m2):
+        return False
+    return h1 * 60 + m1, h2 * 60 + m2
+
+
+def set_proactivity(home: Home, level: str) -> str:
+    level = (level or "").strip().lower()
+    if level not in PROACTIVITY:
+        raise SetupError(f"Choose one of: {', '.join(PROACTIVITY)}.")
+    set_preference(home, "proactivity", level)
+    return level
+
+
+def set_quiet_hours(home: Home, text: str) -> str:
+    found = parse_quiet_hours(text)
+    if found is False:
+        raise SetupError('Quiet hours are a start and an end, like "22:00-07:30", or empty for none.')
+    value = "" if found is None else str(text).strip()
+    set_preference(home, "quiet_hours", value)
+    return value
 
 
 # How much Ombro does in the browser by itself (ombro.browser.WebRules), for the whole web:
@@ -873,6 +917,10 @@ def load_preferences(home: Home) -> Preferences:
         prefs.outward = meta.get("outward")
         prefs.background_feed = meta.get("background_feed") is not False
         prefs.notifications = meta.get("notifications") is not False
+        level = str(meta.get("proactivity") or "normal").strip().lower()
+        prefs.proactivity = level if level in PROACTIVITY else "normal"
+        quiet = str(meta.get("quiet_hours", DEFAULT_QUIET_HOURS) or "")
+        prefs.quiet_hours = quiet if parse_quiet_hours(quiet) is not False else DEFAULT_QUIET_HOURS
         prefs.open_handover = meta.get("open_handover") is not False
         mode = str(meta.get("web_mode") or DEFAULT_WEB_MODE).strip().lower()
         prefs.web_mode = mode if mode in WEB_MODES else DEFAULT_WEB_MODE

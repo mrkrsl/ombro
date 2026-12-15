@@ -1254,6 +1254,44 @@ def cmd_approvals(args) -> int:
     return run(args)
 
 
+INBOX_LABELS = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
+
+
+def cmd_inbox(args) -> int:
+    """`ombro inbox`: everything that wants your attention; and its actions on one item."""
+    from ombro import inbox, views
+
+    home = _home()
+    action = args.action or "list"
+    if action == "list":
+        view = views.inbox_view(home, args.kind)
+        if args.json:
+            _print_json(view)
+            return 0
+        if not view["items"]:
+            print("Nothing in your Inbox.")
+            return 0
+        for row in view["items"]:
+            when = (row["when"] or "")[:16].replace("T", " ")
+            print(f"{INBOX_LABELS.get(row['kind'], row['kind']):<10} {row['ref']:<44} {when:<16}  {row['title']}")
+        if view["counts"]["needs_you"]:
+            print("\nDecide approvals with `ombro approvals approve|decline <ref>`.")
+        return 0
+    if not args.ref:
+        print(f"Say which item: ombro inbox {action} <ref> (see `ombro inbox`).", file=sys.stderr)
+        return 2
+    try:
+        result = inbox.act(home, args.ref, action.replace("-", "_"), until=args.until or "")
+    except (inbox.InboxError, LookupError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    if args.json:
+        _print_json(result)
+    else:
+        print(f"{args.ref}: {result.get('status') or 'seen'}")
+    return 0
+
+
 def cmd_skills(args) -> int:
     from ombro.skills_cmd import cmd_skills as run
 
@@ -1778,8 +1816,26 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="for add: if the machine was asleep or off when it was due, run it once when it is back",
     )
+    s.add_argument(
+        "--only-new",
+        action="store_true",
+        help="for add: tell you only when a run finds something new since the last one",
+    )
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_schedule)
+
+    s = sub.add_parser("inbox", help="everything that wants your attention: approvals, finished jobs, alerts, ideas")
+    s.add_argument(
+        "action",
+        nargs="?",
+        choices=["list", "seen", "done", "dismiss", "not-this-kind", "snooze"],
+        help="default: list",
+    )
+    s.add_argument("ref", nargs="?", help="an item's ref, from `ombro inbox`")
+    s.add_argument("--kind", help="for list: only these kinds (needs-you, done, heads-up, idea; comma-separated)")
+    s.add_argument("--until", help='for snooze: "1h", "3h", "tomorrow", or an ISO time (default 1h)')
+    s.add_argument("--json", action="store_true", help="print JSON, for interfaces")
+    s.set_defaults(func=cmd_inbox)
 
     s = sub.add_parser("approvals", help="what waits for your approval: list, show, approve, decline, edit, resolve")
     s.add_argument(

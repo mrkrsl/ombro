@@ -37,7 +37,8 @@ export type ServerMessage =
   | JobMessage
   | JobLiveMessage
   | CountsMessage
-  | CircleChangedMessage;
+  | CircleChangedMessage
+  | NoticeMessage;
 
 export interface OmbroApi {
   api: Api;
@@ -83,6 +84,7 @@ export interface Api {
   command: CommandView;
   crews: Crews;
   folders: FolderList;
+  inbox: InboxView;
   input_reply: InputReply;
   job: JobRow;
   job_status: JobStatus;
@@ -106,7 +108,8 @@ export interface Api {
     | JobMessage
     | JobLiveMessage
     | CountsMessage
-    | CircleChangedMessage;
+    | CircleChangedMessage
+    | NoticeMessage;
   session: SessionView;
   since_last: SinceLast;
   spec: SpecRow;
@@ -179,6 +182,7 @@ export interface Brief {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   seen_at: string | null;
   source: string;
@@ -447,6 +451,44 @@ export interface FolderRow {
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxView".
+ */
+export interface InboxView {
+  counts: InboxCounts;
+  items: InboxRow[];
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxCounts".
+ */
+export interface InboxCounts {
+  done: number;
+  heads_up: number;
+  idea: number;
+  needs_you: number;
+  new: number;
+  total: number;
+}
+/**
+ * One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "InboxRow".
+ */
+export interface InboxRow {
+  approval: string;
+  body: string;
+  job_id: string;
+  kind: string;
+  ref: string;
+  source: string;
+  status: string;
+  title: string;
+  urgency: string;
+  when: string;
+}
+/**
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
  * via the `definition` "InputReply".
  */
 export interface InputReply {
@@ -479,6 +521,7 @@ export interface JobRow {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   seen_at: string | null;
   source: string;
@@ -511,6 +554,7 @@ export interface JobStatus {
     [k: string]: unknown;
   };
   name: string;
+  nothing_new?: boolean;
   outbox: {
     [k: string]: number;
   };
@@ -701,6 +745,7 @@ export interface Report {
   job_id: string;
   limit_hit: string | null;
   name: string;
+  nothing_new?: boolean;
   path: string;
   report: string | null;
   report_path: string;
@@ -755,6 +800,7 @@ export interface ScheduleRow {
   last_job: LastJob | null;
   name: string;
   next: string | null;
+  only_new?: boolean;
   path: string;
   problem: string | null;
   spec: string;
@@ -971,6 +1017,7 @@ export interface JobEnded {
   offers?: JobOffer[];
   pass_on?: JobOffer[];
   pass_on_text?: string;
+  quiet?: boolean;
   status: string;
   summary?: string;
   text: string;
@@ -1225,6 +1272,7 @@ export interface JobNow {
  */
 export interface CountsMessage {
   active: number;
+  alerts?: number;
   crews_ready: number;
   running: string[];
   scheduled: number;
@@ -1242,6 +1290,21 @@ export interface CountsMessage {
 export interface CircleChangedMessage {
   new: number;
   type: "circle_changed";
+}
+/**
+ * Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+ * `chat`. Sent once.
+ *
+ * This interface was referenced by `OmbroApi`'s JSON-Schema
+ * via the `definition` "NoticeMessage".
+ */
+export interface NoticeMessage {
+  banner: boolean;
+  body: string;
+  chat: boolean;
+  ref: string;
+  title: string;
+  type: "notice";
 }
 /**
  * This interface was referenced by `OmbroApi`'s JSON-Schema
@@ -1335,6 +1398,7 @@ export interface Summary {
  */
 export interface Counts {
   active_jobs: number;
+  alerts?: number;
   crews: number;
   crews_ready: number;
   scheduled_jobs: number;

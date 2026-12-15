@@ -12,6 +12,7 @@ Server to client, each with a `type`:
 - job: progress from any job's journal, and its end
 - job_live: what a running job's step is doing right now (its now.json), or null
 - counts: what the sidebar and tray show
+- notice: an Inbox item that can't wait, for a banner and the chat app (ombro.reach)
 
 Client to server: subscribe.
 """
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from typing_extensions import TypedDict  # as in viewtypes.py: pydantic refuses typing's before 3.12
+from typing_extensions import NotRequired, TypedDict  # as in viewtypes.py: pydantic refuses typing's before 3.12
 
 from ombro import ui
 from ombro import viewtypes as vt
@@ -138,6 +139,7 @@ class CountsMessage(TypedDict):
     scheduled: int
     waiting: int
     unseen: int
+    alerts: NotRequired[int]  # alerts and ideas in the Inbox not yet seen; an older server sends none
     crews_ready: int
 
 
@@ -147,6 +149,18 @@ class CircleChangedMessage(TypedDict):
 
     type: Literal["circle_changed"]
     new: int  # updates arrived since you last looked
+
+
+class NoticeMessage(TypedDict):
+    """Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+    `chat`. Sent once."""
+
+    type: Literal["notice"]
+    ref: str  # the Inbox item (i:<item>), or "fold" for "N more things in your Inbox"
+    title: str
+    body: str
+    banner: bool
+    chat: bool
 
 
 ServerMessage = (
@@ -161,6 +175,7 @@ ServerMessage = (
     | JobLiveMessage
     | CountsMessage
     | CircleChangedMessage
+    | NoticeMessage
 )
 
 
@@ -239,6 +254,7 @@ class Api(TypedDict):
     chat_detail: vt.ChatDetail
     approval: vt.ApprovalRow
     approval_detail: vt.ApprovalDetail
+    inbox: vt.InboxView
     keys: vt.KeyList
     schedule: vt.ScheduleRow
     scheduler: vt.SchedulerState

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../../store/store";
 import { Field, Problem, useAction, useView } from "./common";
 
-type Tell = { approvals: boolean; jobs: boolean; scheduled: boolean; needs_you: boolean };
+type Tell = { approvals: boolean; jobs: boolean; scheduled: boolean; needs_you: boolean; alerts?: boolean };
 type Telegram = {
   set: boolean;
   bot: string;
@@ -37,6 +37,7 @@ const TELL: [keyof Tell, string][] = [
   ["jobs", "A job I started ends"],
   ["scheduled", "A scheduled job ends"],
   ["needs_you", "A job needs me at the computer"],
+  ["alerts", "Something in my Inbox can't wait"],
 ];
 
 export function ChatApps() {

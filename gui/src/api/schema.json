@@ -68,6 +68,9 @@
         "folders": {
           "$ref": "#/$defs/FolderList"
         },
+        "inbox": {
+          "$ref": "#/$defs/InboxView"
+        },
         "input_reply": {
           "$ref": "#/$defs/InputReply"
         },
@@ -138,6 +141,9 @@
             },
             {
               "$ref": "#/$defs/CircleChangedMessage"
+            },
+            {
+              "$ref": "#/$defs/NoticeMessage"
             }
           ]
         },
@@ -178,6 +184,7 @@
         "chat_detail",
         "approval",
         "approval_detail",
+        "inbox",
         "keys",
         "schedule",
         "scheduler",
@@ -471,6 +478,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "nothing_new": {
+          "type": "boolean"
         },
         "path": {
           "type": "string"
@@ -1369,6 +1379,9 @@
         "active_jobs": {
           "type": "integer"
         },
+        "alerts": {
+          "type": "integer"
+        },
         "crews": {
           "type": "integer"
         },
@@ -1399,6 +1412,9 @@
     "CountsMessage": {
       "properties": {
         "active": {
+          "type": "integer"
+        },
+        "alerts": {
           "type": "integer"
         },
         "crews_ready": {
@@ -1888,6 +1904,106 @@
       "title": "Form",
       "type": "object"
     },
+    "InboxCounts": {
+      "properties": {
+        "done": {
+          "type": "integer"
+        },
+        "heads_up": {
+          "type": "integer"
+        },
+        "idea": {
+          "type": "integer"
+        },
+        "needs_you": {
+          "type": "integer"
+        },
+        "new": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "needs_you",
+        "done",
+        "heads_up",
+        "idea",
+        "total",
+        "new"
+      ],
+      "title": "InboxCounts",
+      "type": "object"
+    },
+    "InboxRow": {
+      "description": "One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.",
+      "properties": {
+        "approval": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "urgency": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "kind",
+        "title",
+        "body",
+        "when",
+        "urgency",
+        "status",
+        "source",
+        "job_id",
+        "approval"
+      ],
+      "title": "InboxRow",
+      "type": "object"
+    },
+    "InboxView": {
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/InboxCounts"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/InboxRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "counts"
+      ],
+      "title": "InboxView",
+      "type": "object"
+    },
     "InputReply": {
       "properties": {
         "handled": {
@@ -1979,6 +2095,10 @@
         "pass_on_text": {
           "default": "",
           "type": "string"
+        },
+        "quiet": {
+          "default": false,
+          "type": "boolean"
         },
         "status": {
           "type": "string"
@@ -2290,6 +2410,9 @@
         "name": {
           "type": "string"
         },
+        "nothing_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -2471,6 +2594,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "nothing_new": {
+          "type": "boolean"
         },
         "outbox": {
           "additionalProperties": {
@@ -3061,6 +3187,40 @@
       "title": "Note",
       "type": "object"
     },
+    "NoticeMessage": {
+      "description": "Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if\n`chat`. Sent once.",
+      "properties": {
+        "banner": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "boolean"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "const": "notice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "ref",
+        "title",
+        "body",
+        "banner",
+        "chat"
+      ],
+      "title": "NoticeMessage",
+      "type": "object"
+    },
     "OpenPage": {
       "description": "Ombro suggests a page of the app, such as Scheduled with a brief picked. A terminal shows the text.",
       "properties": {
@@ -3527,6 +3687,9 @@
         "name": {
           "type": "string"
         },
+        "nothing_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -3783,6 +3946,9 @@
             }
           ]
         },
+        "only_new": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -3936,6 +4102,9 @@
         },
         {
           "$ref": "#/$defs/CircleChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/NoticeMessage"
         }
       ],
       "title": "ServerMessage"

@@ -763,3 +763,78 @@ def test_a_path_with_a_line_break_is_refused_for_crontab(tmp_path, no_system_sch
     inst = scheduler.make_installer(Home(tmp_path / "invented\nhome"))
     with pytest.raises(OSError, match="line break"):
         inst.cron_line()
+
+
+# ---------------------------------------------------------------------------
+# only what's new
+
+
+def test_only_new_is_read_written_and_switched(home):
+    path = schedules.write_schedule(home, "listings", "0 9 * * *", "teapots", True, only_new=True)
+    assert mdfile.read(path)[0]["only_new"] is True
+    assert schedules.load_schedule(home, path).only_new
+    schedules.set_only_new(path, False)
+    assert "only_new" not in mdfile.read(path)[0] and not schedules.load_schedule(home, path).only_new
+    mdfile.write(path, {**mdfile.read(path)[0], "only_new": "yes"}, "")
+    assert "only_new must be true or false" in schedules.load_schedule(home, path).error
+
+
+def test_an_only_new_job_gets_the_last_handover_to_compare(home):
+    path = add_schedule(home)
+    schedules.set_only_new(path, True)
+    os.utime(path, (LONG_AGO, LONG_AGO))
+    tick(home, ts(2026, 11, 10, 7, 29))
+    [first] = tick(home, ts(2026, 11, 10, 7, 31)).started
+    assert jobs.read_job(first)[0]["only_new"] is True
+    assert "This is its first run, so everything it finds counts as new." in (first / "spec.md").read_text()
+    (first / "report.md").write_text("# Handover\n\nThree invented listings: Alpha, Beta, Gamma.\n")
+    finish_job(first)
+    tick(home, ts(2026, 11, 11, 7, 29))
+    [second] = tick(home, ts(2026, 11, 11, 7, 31)).started
+    spec = (second / "spec.md").read_text()
+    assert f"Compare what you find with the previous run's handover ({first.name})" in spec
+    assert "Three invented listings: Alpha, Beta, Gamma." in spec
+    assert "nothing_new set to true" in spec
+
+
+def test_a_run_with_nothing_new_ends_quietly(job, home):
+    from ombro.session import job_ended
+
+    assert (
+        job(
+            [
+                fake.call("finish", {"outcome": "done", "summary": "Nothing has changed.", "nothing_new": True}),
+                LEAD_REPORT,
+            ],
+            job_meta={"only_new": True, "schedule": "listings"},
+        )
+        == "completed"
+    )
+    finish_tool = next(t for t in job.client.calls[0]["tools"] if t["function"]["name"] == "finish")
+    assert "nothing_new" in finish_tool["function"]["parameters"]["properties"]
+    assert job.meta["nothing_new"] is True and job.meta["seen_at"]
+    assert job.job_dir not in jobs.unseen_jobs(home)
+    assert job_ended(home, job.meta["job_id"]).quiet
+
+
+def test_nothing_new_counts_only_for_only_new_jobs(job, home):
+    from ombro.session import job_ended
+
+    job([fake.call("finish", {"outcome": "done", "summary": "Done.", "nothing_new": True}), LEAD_REPORT])
+    finish_tool = next(t for t in job.client.calls[0]["tools"] if t["function"]["name"] == "finish")
+    assert "nothing_new" not in finish_tool["function"]["parameters"]["properties"]
+    assert "nothing_new" not in job.meta and job.job_dir in jobs.unseen_jobs(home)
+    assert not job_ended(home, job.meta["job_id"]).quiet
+
+
+def test_a_run_with_something_new_is_told_as_usual(job, home):
+    job([fake.finish("Two new listings."), LEAD_REPORT], job_meta={"only_new": True})
+    assert "nothing_new" not in job.meta and job.job_dir in jobs.unseen_jobs(home)
+
+
+def test_the_scheduled_page_shows_only_new(home):
+    from ombro import views
+
+    schedules.add_schedule(home, "listings", "teapots", "0 9 * * *", only_new=True)
+    [row] = views.schedule_list(home)
+    assert row["only_new"] is True and row["catch_up"] is False

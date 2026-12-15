@@ -86,12 +86,14 @@ function When({
   onCancel,
   saveLabel,
   catchUp: initialCatchUp = true,
+  onlyNew: initialOnlyNew = false,
   initial = NEW_WHEN,
 }: {
-  onSave: (t: Timing & { catch_up: boolean }) => void;
+  onSave: (t: Timing & { catch_up: boolean; only_new: boolean }) => void;
   onCancel: () => void;
   saveLabel: string;
   catchUp?: boolean;
+  onlyNew?: boolean;
   initial?: WhenFields;
 }) {
   const [often, setOften] = useState<Often>(initial.often);
@@ -101,6 +103,7 @@ function When({
   const [date, setDate] = useState(initial.date || today());
   const [until, setUntil] = useState(initial.until);
   const [catchUp, setCatchUp] = useState(initialCatchUp);
+  const [onlyNew, setOnlyNew] = useState(initialOnlyNew);
   return (
     <div className="form-row">
       <select aria-label="How often" value={often} onChange={(e) => setOften(e.target.value as Often)}>
@@ -147,10 +150,22 @@ function When({
           </p>
         </Info>
       </span>
+      <span className="catch-up-field">
+        <label className="muted">
+          <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
+          Tell me only if something's new
+        </label>
+        <Info label="About telling you only what's new">
+          <p>
+            Each run compares what it finds with the last run's handover. If nothing has changed, it ends quietly: no
+            notification, and it doesn't wait in Jobs as new. Good for searches you repeat, like job listings or prices.
+          </p>
+        </Info>
+      </span>
       <button
         className="primary small"
         disabled={often === "once" && !date}
-        onClick={() => onSave({ ...timingFor(often, time, day, cron, date, until), catch_up: catchUp })}
+        onClick={() => onSave({ ...timingFor(often, time, day, cron, date, until), catch_up: catchUp, only_new: onlyNew })}
       >
         {saveLabel}
       </button>
@@ -213,6 +228,7 @@ export function Scheduled() {
                     <span title={s.next ? `Next: ${s.next.replace("T", " ")}` : ""}>
                       {s.when}
                       {s.catch_up && !s.ended && " · Catches up"}
+                      {s.only_new && !s.ended && " · Only what's new"}
                       {s.ended && " · Ended"}
                     </span>
                   ),
@@ -244,10 +260,12 @@ export function Scheduled() {
                 <div className="row-open">
                   <p className="muted">
                     Now: {s.when} ({s.cron}{s.until ? `, until ${s.until}` : ""}){s.catch_up ? ", catches up if missed" : ""}
+                    {s.only_new ? ", tells you only what's new" : ""}
                   </p>
                   <When
                     saveLabel="Save"
                     catchUp={s.catch_up}
+                    onlyNew={s.only_new ?? false}
                     initial={whenFields(s.cron, s.until)}
                     onCancel={() => setEditing(null)}
                     onSave={async (timing) => {

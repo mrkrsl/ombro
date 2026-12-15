@@ -28,10 +28,10 @@ describe("notifications", () => {
   it("says when an approval is requested", () => {
     useStore.getState().receive(counts(1));
     vi.advanceTimersByTime(APPROVALS_NOTIFY_MS);
-    expect(notify).toHaveBeenCalledWith("Ombro", "An approval is requested in Approvals.");
+    expect(notify).toHaveBeenCalledWith("Ombro", "An approval is requested in your Inbox.");
     useStore.getState().receive(counts(3));
     vi.advanceTimersByTime(APPROVALS_NOTIFY_MS);
-    expect(notify).toHaveBeenLastCalledWith("Ombro", "2 approvals are requested: 3 wait for you in Approvals.");
+    expect(notify).toHaveBeenLastCalledWith("Ombro", "2 approvals are requested: 3 wait for you in your Inbox.");
   });
 
   it("says when a job needs you in the browser, in Ombro's words", () => {

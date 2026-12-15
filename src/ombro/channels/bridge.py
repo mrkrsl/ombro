@@ -51,6 +51,7 @@ OURS = (
     "/chats",
     "/jobs",
     "/approvals",
+    "/inbox",
     "/scheduled",
     "/stop",
     "/new",
@@ -428,6 +429,8 @@ class Bridge:
             self.on_job(m)
         elif kind == "counts":
             self.on_counts(m)
+        elif kind == "notice":
+            self.on_notice(m)
 
     def ask(self, m: dict[str, Any]) -> None:
         f = m.get("field") or {}
@@ -468,8 +471,8 @@ class Bridge:
                 else:
                     self.say("A job needs you at the computer.")
             return
-        if e.get("type") != "job_ended":
-            return
+        if e.get("type") != "job_ended" or e.get("quiet"):
+            return  # a scheduled run that found nothing new ends quietly
         scheduled = _scheduled(self.home, m.get("job_id", ""))
         if not (mine or state.tells("scheduled" if scheduled else "jobs")):
             return
@@ -488,6 +491,13 @@ class Bridge:
                 continue
             self.adapter.send_file(self.store.read().chat, path)
 
+    def on_notice(self, m: dict[str, Any]) -> None:
+        """Something in the Inbox can't wait (ombro.reach): said here, if alerts are wanted here."""
+        state = self.store.read()
+        if not m.get("chat") or not state.paired or not state.tells("alerts"):
+            return
+        self.say(words.notice(m, full=state.content == "full"))
+
     def on_counts(self, m: dict[str, Any]) -> None:
         """The counts changed: an approval may have arrived, or been decided in the app."""
         self.approvals.sync()
@@ -500,7 +510,7 @@ class Bridge:
         ended = []
         for r in views.job_list(self.home):
             when = _timestamp(r.get("finished_at"))
-            if r["active"] or when is None or when <= last_seen:
+            if r["active"] or when is None or when <= last_seen or r.get("nothing_new"):
                 continue
             scheduled = str(r.get("source") or "").startswith("schedule ")
             if state.tells("scheduled" if scheduled else "jobs"):
@@ -573,6 +583,11 @@ class Bridge:
 
     def cmd_approvals(self, rest: str) -> None:
         self.approvals.list()
+
+    def cmd_inbox(self, rest: str) -> None:
+        from ombro import inbox
+
+        self.say(words.inbox_list(inbox.feed(self.home), full=self.store.read().content == "full"))
 
     def cmd_scheduled(self, rest: str) -> None:
         rows = [r for r in views.schedule_list(self.home) if not r.get("ended")]
