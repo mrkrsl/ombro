@@ -33,6 +33,18 @@ describe("the home screen", () => {
     expect(screen.getByText("Nothing is running or new.")).toBeInTheDocument();
   });
 
+  it("lists the red team as one more crew, last, only while it's on", () => {
+    const red_team = { enabled: true, title: "Red team", description: "Tries to find what's wrong.", model: "default", notes: "", character: "" };
+    useStore.setState({ summary: { ...summary, red_team } });
+    const { unmount } = render(<Home />);
+    const names = () => within(screen.getByRole("region", { name: "Crews" })).getAllByRole("button").map((b) => b.textContent?.trim());
+    expect(names()).toEqual(["Ombro (lead) +", "Default Crew", "Red team"]);
+    unmount();
+    useStore.setState({ summary: { ...summary, red_team: { ...red_team, enabled: false } } });
+    render(<Home />);
+    expect(names()).toEqual(["Ombro (lead) +", "Default Crew"]);
+  });
+
   it("lists five of what's running or new, running first, then how many more", async () => {
     const opened: string[] = [];
     useStore.setState({

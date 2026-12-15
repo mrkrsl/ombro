@@ -67,6 +67,9 @@ export function Home() {
   // Every new chat starts here, after /new too: the line above the input says the last chat was saved.
   const c = summary.counts;
   const toCrews = () => showSettings("crews");
+  // The red team is listed as one more crew, last, while it's on.
+  const red = summary.red_team?.enabled ? [{ name: "red team", title: summary.red_team.title }] : [];
+  const crews = [...summary.crews, ...red];
   return (
     <div className="page">
       <div className="home">
@@ -88,10 +91,10 @@ export function Home() {
               <button className="home-line heading" onClick={toCrews}>
                 <UserRoundGroup size={22} />
                 <h3>
-                  {["Lead", "Ombro"].includes(summary.lead.title) ? "Ombro" : summary.lead.title} (lead){summary.crews.length > 0 && " +"}
+                  {["Lead", "Ombro"].includes(summary.lead.title) ? "Ombro" : summary.lead.title} (lead){crews.length > 0 && " +"}
                 </h3>
               </button>
-              {summary.crews.map((crew) => (
+              {crews.map((crew) => (
                 <button key={crew.name} className="home-item crew" onClick={toCrews}>
                   <span className="home-item-title">{crew.title}</span>
                 </button>
