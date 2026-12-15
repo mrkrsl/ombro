@@ -21,7 +21,9 @@ ideas are files of their own in <home>/hub/, one Markdown file each:
     snoozed_until: ...        # with status snoozed
     job_id: ...               # optional: a job it is about, or the look-up that answered it
     action: sign_in           # optional: what the app offers besides Done (with site: …); an idea's
-                              # is what it becomes: brief, schedule, watch or calendar
+                              # is what it becomes: brief, schedule, watch or calendar; a tip's is
+                              # settings (a chat about changing one) or page (with page: … to open),
+                              # and button: … is what its button says
     task: ...                 # an idea: what would be done, as a brief starts from it
     ---
     The body, in Ombro's words.
@@ -130,6 +132,10 @@ class Item:
             until = parse_time(self.meta.get("snoozed_until"))
             return until is not None and until <= now
         return True
+
+    def is_unread(self, now: datetime | None = None) -> bool:
+        """Showing, and not opened yet: new, or back after its snooze."""
+        return self.status in ("new", "snoozed") and self.is_open(now)
 
 
 # -- the folder ---------------------------------------------------------------------
@@ -286,8 +292,8 @@ def set_status(home: Home, ref: str, status: str, *, now: datetime | None = None
     now = now or _now()
     with _lock(home):
         item = find(home, ref)
-        if status == "seen" and item.status != "new":
-            return item  # seen only moves new on; it never reopens or closes anything
+        if status == "seen" and not item.is_unread(now):
+            return item  # seen only moves on what's unread: it never reopens or closes anything, nor ends a snooze
         item.meta["status"] = status
         item.meta.pop("snoozed_until", None)
         item.meta[f"{status}_at"] = _stamp(now)
@@ -327,10 +333,14 @@ def snooze_until(choice: str, now: datetime | None = None) -> datetime:
 
 
 def not_this_kind(home: Home, ref: str, *, now: datetime | None = None) -> Item:
-    """Dismiss it, and keep it in lead/not-interested.md so Ombro raises fewer like it."""
-    from ombro import followups
+    """Dismiss it, and keep it in lead/not-interested.md so Ombro raises fewer like it. Said of a tip
+    (ombro.tips) it ends the tips, and says nothing about ideas."""
+    from ombro import followups, tips
 
     item = set_status(home, ref, "dismissed", now=now)
+    if tips.is_tip(item):
+        tips.stop(home)
+        return item
     label = "Idea" if item.kind == "idea" else "Alert"
     followups.not_interested(home, item.title, (now or _now()).astimezone().date(), label=label)
     return item
@@ -444,16 +454,20 @@ def feed(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
                 "source": str(it.meta.get("source") or ""),
                 "job_id": str(it.meta.get("job_id") or ""),
                 "approval": "",
-                **(
-                    {"action": str(it.meta["action"]), "site": str(it.meta.get("site") or "")}
-                    if it.meta.get("action")
-                    else {}
-                ),
+                **_offers(it),
             }
         )
     needs = [r for r in rows if r["kind"] == "needs-you"]
     rest = sorted((r for r in rows if r["kind"] != "needs-you"), key=lambda r: r["when"], reverse=True)
     return needs + rest
+
+
+def _offers(it: Item) -> dict[str, str]:
+    """What the app offers on an item besides Done, and what that needs."""
+    if not it.meta.get("action"):
+        return {}
+    more = {k: str(it.meta[k]) for k in ("page", "button") if it.meta.get(k)}
+    return {"action": str(it.meta["action"]), "site": str(it.meta.get("site") or ""), **more}
 
 
 # The argument that shows best what an approval would send: its words before its subject.
@@ -558,7 +572,7 @@ def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
     for it in _all(home):
         if it.status == "dismissed" or (it.status == "snoozed" and not it.is_open(now) and not _expired(it, now)):
             continue
-        fresh = it.status in ("new", "snoozed") and it.is_open(now)
+        fresh = it.is_unread(now)
         add(
             f"i:{it.ref}",
             type="idea" if it.kind == "idea" else "alert",
@@ -571,11 +585,7 @@ def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
             source=str(it.meta.get("source") or ""),
             job_id=str(it.meta.get("job_id") or ""),
             removable=True,
-            **(
-                {"action": str(it.meta["action"]), "site": str(it.meta.get("site") or "")}
-                if it.meta.get("action")
-                else {}
-            ),
+            **_offers(it),
         )
     return sorted(rows, key=lambda r: r["when"], reverse=True)
 

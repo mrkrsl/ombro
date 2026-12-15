@@ -81,6 +81,26 @@ def test_snoozed_items_come_back(home):
         hub.snooze(home, item.ref, T0 - timedelta(hours=1), now=T0)
 
 
+def test_one_back_from_its_snooze_is_new_until_it_is_opened(home):
+    item, _ = raise_clash(home)
+    ref, back = f"i:{item.ref}", T0 + timedelta(hours=4)
+    hub.snooze(home, item.ref, T0 + timedelta(hours=3), now=T0)
+    [row] = hub.page(home, now=back)
+    assert row["state"] == "new" and hub.counts(home, now=back)["new"] == 1
+    assert hub.act(home, ref, "seen", now=back)["status"] == "seen"
+    [row] = hub.page(home, now=back)
+    assert row["state"] == "completed" and hub.counts(home, now=back)["new"] == 0
+    assert "snoozed_until" not in hub.find(home, ref).meta
+
+
+def test_opening_one_still_snoozed_leaves_its_snooze(home):
+    item, _ = raise_clash(home)
+    hub.snooze(home, item.ref, T0 + timedelta(hours=3), now=T0)
+    assert hub.set_status(home, item.ref, "seen", now=T0 + timedelta(hours=1)).status == "snoozed"
+    assert hub.page(home, now=T0 + timedelta(hours=1)) == []
+    assert [row["state"] for row in hub.page(home, now=T0 + timedelta(hours=4))] == ["new"]
+
+
 def test_snooze_choices():
     assert hub.snooze_until("3h", T0) == T0 + timedelta(hours=3)
     assert hub.snooze_until("tomorrow", T0).astimezone().hour == 9

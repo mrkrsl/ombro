@@ -3,7 +3,8 @@
 It gathers what Ombro already knows, without asking a model (so it costs nothing): today and
 tomorrow from the calendars the watches read and from upcoming.md, tasks due from notes folders,
 what waits for your approval, what scheduled jobs did overnight, and alerts and ideas still open. On Keen,
-Monday's digest covers the week.
+Monday's digest covers the week. A tip (ombro.tips) is named while it's unread, but is never the only
+thing said: the digest goes to the chat app, and a tip is worth no message.
 
 It's raised once a day at the digest time (preference digest_at, default 07:30), or when the
 machine wakes after it, until midday; never when there's nothing to say, nor when proactivity is
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, time, timedelta, timezone
-from ombro import hub, mdfile
+from ombro import hub, mdfile, tips
 from ombro.home import Home
 
 LATEST = time(12, 0)  # a machine that wakes after this skips the day's digest
@@ -130,8 +131,12 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
         parts.append("**Done overnight**\n" + "\n".join(f"- {x}" for x in overnight[:MAX_LINES]))
 
     still = [it for it in hub.items(home, now=now) if not it.meta.get("digest")]
+    told = [it.title for it in still if tips.is_tip(it) and it.is_unread(now)]
+    still = [it for it in still if not tips.is_tip(it)]
     for head, kind in (("Still open", "heads-up"), ("An idea", "idea")):
         titles = [it.title for it in still if it.kind == kind]
+        if kind == "idea" and (titles or parts):
+            titles += told
         if titles:
             parts.append(f"**{head}**\n" + "\n".join(f"- {t}" for t in titles[:MAX_LINES]))
 

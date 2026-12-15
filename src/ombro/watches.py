@@ -1126,9 +1126,11 @@ def run_due(
     starter: Callable | None = None,
 ) -> list[str]:
     """Every enabled watch that's due: one check each. Lines for the tick's log."""
+    from ombro import tips
     from ombro.settings import load_preferences
 
     now = now or datetime.now(timezone.utc)
+    tips.begin(home, now)
     if load_preferences(home).proactivity == "off":
         return []
     lines = []

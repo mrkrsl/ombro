@@ -12,7 +12,8 @@ pass, one model call that reads what Ombro already knows:
 
 Two more come without it: the next task after a job started from a chat (raised by the job itself,
 ombro.engine, shown in that chat as a card too, and outside the limits below), and, once ever,
-connecting a calendar when you've mentioned dated things.
+connecting a calendar when you've mentioned dated things. Tips (ombro.tips) are ideas in the Hub too,
+raised at the end of `run_due` on a day with no idea of its own, and no part of any limit here.
 
 The bar is evidence, not time: what the pass is given is numbered, an idea must name the lines it
 rests on, and `supported` checks that those lines are real and enough for its kind. An idea that
@@ -32,7 +33,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from ombro import hub, mdfile
+from ombro import hub, mdfile, tips
 from ombro.home import Home
 from ombro.watches import CAN_SEE
 
@@ -105,13 +106,21 @@ def room(home: Home, now: datetime | None = None) -> int:
     most = PER_DAY.get(level, 0)
     if not most:
         return 0
-    found = hub.items(home, now=now, include_closed=True)
-    ideas = [it for it in found if it.kind == "idea" and not follow_up(it)]
-    if level == "attentive" and any(it.status == "new" and it.is_open(now) for it in ideas):
+    ideas = _proper(home, now)
+    if level == "attentive" and any(it.is_unread(now) for it in ideas):
         return 0
-    today = now.astimezone().date()
+    return max(0, most - _raised_today(ideas, now))
+
+
+def _proper(home: Home, now: datetime) -> list[hub.Item]:
+    """The ideas the day's limit is about: neither a job's next task nor a tip."""
+    found = hub.items(home, now=now, include_closed=True)
+    return [it for it in found if it.kind == "idea" and not follow_up(it) and not tips.is_tip(it)]
+
+
+def _raised_today(ideas: list[hub.Item], now: datetime) -> int:
     raised = [hub.parse_time(it.meta.get("raised")) for it in ideas]
-    return max(0, most - sum(1 for t in raised if t and t.astimezone().date() == today))
+    return sum(1 for t in raised if t and t.astimezone().date() == now.astimezone().date())
 
 
 def follow_up(item: hub.Item) -> bool:
@@ -461,6 +470,12 @@ def offer_calendar(home: Home, state: dict[str, Any], now: datetime) -> hub.Item
 # -- when ------------------------------------------------------------------------------------
 
 
+def _day_begun(now: datetime, digest_at: str) -> bool:
+    """Whether it's time for the day's pass, or past it."""
+    h, m = (int(x) for x in (digest_at or DEFAULT_AT).split(":"))
+    return now.astimezone().time() >= time(h, m)
+
+
 def _due(home: Home, state: dict[str, Any], now: datetime, digest_at: str) -> str:
     """Why a pass is due now ("daily", "job"), or ""."""
     from ombro import jobs
@@ -468,9 +483,7 @@ def _due(home: Home, state: dict[str, Any], now: datetime, digest_at: str) -> st
     tried = hub.parse_time(state.get("failed_at"))
     if tried is not None and now - tried < RETRY:
         return ""
-    local = now.astimezone()
-    h, m = (int(x) for x in (digest_at or DEFAULT_AT).split(":"))
-    if state.get("day") != local.date().isoformat() and local.time() >= time(h, m):
+    if state.get("day") != now.astimezone().date().isoformat() and _day_begun(now, digest_at):
         return "daily"
     last = hub.parse_time(state.get("passed_at"))
     if last is None:
@@ -487,15 +500,44 @@ def _due(home: Home, state: dict[str, Any], now: datetime, digest_at: str) -> st
 
 
 def run_due(home: Home, now: datetime | None = None, *, client_factory: Callable | None = None) -> list[str]:
-    """The idea pass, if it's due and an idea could be raised. Lines for the tick's log."""
-    from ombro import watches
+    """The idea pass, if it's due and an idea could be raised; then a tip, if it's time for one and no
+    idea came today. Lines for the tick's log."""
     from ombro.settings import load_preferences
 
     now = now or datetime.now(timezone.utc)
     prefs = load_preferences(home)
-    level = prefs.proactivity
-    if not PER_DAY.get(level):
+    if not PER_DAY.get(prefs.proactivity):
         return []
+    lines = _pass(home, now, prefs, client_factory)
+    if not _raised_today(_proper(home, now), now) and not _pass_to_come(home, now, prefs):
+        lines += tips.raise_due(home, now)
+    return lines
+
+
+def _pass_to_come(home: Home, now: datetime, prefs: Any) -> bool:
+    """Whether the day's pass may still raise an idea: it isn't time yet, or the model failed and it will
+    be tried again. Not when nothing could come of it (an idea still unread, the day's limits reached)."""
+    if not _day_begun(now, prefs.digest_at):
+        return True
+    today = now.astimezone().date().isoformat()
+    return read_state(home).get("day") != today and bool(room(home, now)) and _may_think(home, now, prefs.proactivity)
+
+
+def _may_think(home: Home, now: datetime, level: str) -> bool:
+    """Whether today's passes and tokens allow another."""
+    from ombro import watches
+
+    passes = _passes(read_state(home), now)
+    return passes < PASSES[level] and watches.used_today(home, now) < watches.ALLOWANCE[level]
+
+
+def _passes(state: dict[str, Any], now: datetime) -> int:
+    return int((state.get("passes") or {}).get(now.astimezone().date().isoformat(), 0))
+
+
+def _pass(home: Home, now: datetime, prefs: Any, client_factory: Callable | None) -> list[str]:
+    from ombro import watches
+
     state = read_state(home)
     if not state.get("began"):
         state["began"] = now.isoformat()
@@ -507,15 +549,14 @@ def run_due(home: Home, now: datetime | None = None, *, client_factory: Callable
     if offer_calendar(home, state, now) is not None:
         return ["ideas: offered the calendar"]
     today = now.astimezone().date().isoformat()
-    passes = int((state.get("passes") or {}).get(today, 0))
-    if passes >= PASSES[level] or watches.used_today(home, now) >= watches.ALLOWANCE[level]:
+    if not _may_think(home, now, prefs.proactivity):
         return []
     done = {"day": today if why == "daily" else state.get("day"), "passed_at": now.isoformat(), "failed_at": None}
     evidence = gather(home, now)
     if not enough(evidence):
         _write_state(home, {**read_state(home), **done})
         return []
-    counted = {"passes": {today: passes + 1}}
+    counted = {"passes": {today: _passes(state, now) + 1}}
     try:
         ideas, used = think(home, evidence, most, now, client_factory)
     except Exception as e:  # noqa: BLE001 - a model problem: try again later

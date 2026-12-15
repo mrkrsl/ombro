@@ -1084,7 +1084,8 @@ export const useStore = create<State & Actions>((set, get) => {
         return;
       }
       const command = `/take-up ${ref}`;
-      await get().send(command, item && `Let's take this up: ${item.title}`);
+      const asked = item?.action === "settings" ? "I'd like to change a setting." : `Let's take this up: ${item?.title}`;
+      await get().send(command, item && asked);
       if (get().returned === command) return; // it never got there
       // Taken up, and its card says so at once; the server's own list follows.
       set((s) => ({ hub: s.hub.map((i) => (i.ref === ref ? { ...i, state: "completed", status: "done" } : i)) }));
