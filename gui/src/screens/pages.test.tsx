@@ -265,6 +265,28 @@ describe("the Hub's item pages", () => {
     expect(went).toEqual(["watching"]);
   });
 
+  it("leads from a tip to its page or a chat, and ends the tips with Not this kind", async () => {
+    const tip = (over: Partial<HubItem>) => item({ ref: "i:tip", type: "idea", state: "new", source: "tips", title: "Share a folder with me", ...over });
+    const did: string[] = [];
+    useStore.setState({
+      hub: [tip({ action: "page", page: "settings/folders", button: "Share a folder" })],
+      screenArgs: "i:tip",
+      hubAct: async (_ref, action) => { did.push(action); },
+      showSettings: (page) => { did.push(String(page)); },
+      takeUp: async (ref) => { did.push(ref); },
+      say: (text) => { if (text) did.push(text); },
+    });
+    const { unmount } = render(<AlertPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Share a folder" }));
+    expect(did).toEqual(["done", "folders"]);
+    act(() => useStore.setState({ screenArgs: "i:tip", hub: [tip({ action: "settings", button: "Change a setting" })] }));
+    await userEvent.click(screen.getByRole("button", { name: "Change a setting" }));
+    expect(did.slice(2)).toEqual(["i:tip"]);
+    await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
+    expect(did.slice(3)).toEqual(["not_this_kind", "No more tips from now on."]);
+    unmount();
+  });
+
   it("offers to discuss a brief in a new chat", async () => {
     const discussed: string[] = [];
     useStore.setState({

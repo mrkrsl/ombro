@@ -1940,7 +1940,13 @@
         "body": {
           "type": "string"
         },
+        "button": {
+          "type": "string"
+        },
         "job_id": {
+          "type": "string"
+        },
+        "page": {
           "type": "string"
         },
         "preview": {

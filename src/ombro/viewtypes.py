@@ -518,8 +518,10 @@ class HubRow(TypedDict):
     source: str  # job:<id>, schedule:<name>, watch:<name>, initiative
     job_id: str  # the job it is about, if any
     approval: str  # for needs-you: the approval's long ref
-    action: NotRequired[str]  # what the app offers besides Done: sign_in (with site)
+    action: NotRequired[str]  # what the app offers besides Done: sign_in (with site), page (with page)
     site: NotRequired[str]
+    page: NotRequired[str]  # the page a tip opens: settings/folders
+    button: NotRequired[str]  # what a tip's button says
 
 
 class HubItem(TypedDict):
@@ -539,8 +541,11 @@ class HubItem(TypedDict):
     job_id: str
     approval: str  # an approval's long ref
     tool: str  # an approval's tool, to say what it does in words
-    action: NotRequired[str]  # what an alert offers: sign_in (with site); an idea: brief, schedule, watch, calendar
+    action: NotRequired[str]  # what an alert offers: sign_in (with site); an idea: brief, schedule, watch, calendar;
+    # a tip: settings (a chat about changing one) or page (with page)
     site: NotRequired[str]
+    page: NotRequired[str]  # the page a tip opens: settings/folders
+    button: NotRequired[str]  # what a tip's button says
 
 
 class HubPage(TypedDict):

@@ -31,8 +31,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ombro import circle as circle_mod
-from ombro import keys, material, mdfile, memory, own_settings, projects, prompts, jobs, skills
+from ombro import keys, material, mdfile, memory, own_settings, projects, prompts, jobs, skills, tips
 from ombro import carry as carry_mod
+from ombro.commands import COMMANDS
 from ombro.client import ChatClient, ModelError, estimate_tokens, make_client
 from ombro.gate import BriefLimit, Gate, LimitReached, ToolRefused
 from ombro.home import Home, crew_phrase, crew_phrases, crew_title, find_crew, words_title
@@ -3178,6 +3179,7 @@ class Chat:
         if made:
             self._changed += 1
             self._changes[self._changed] = made
+            tips.asked_for_a_change(self.home)
             self._say_changed(done, notes, undo=f"/undo {self._changed}")
             self._take_up_settings()
         return done, failed
@@ -3477,7 +3479,8 @@ class Chat:
 
     def _take_up(self, rest: str) -> None:
         """/take-up <ref>: the button on an idea or an alert in the Hub. An idea becomes what it offers
-        (a brief, a schedule or a watch), here in the chat; an alert becomes a brief."""
+        (a brief, a schedule or a watch), here in the chat; an alert becomes a brief. A tip opens its page,
+        or asks which setting to change."""
         from ombro import hub
         from ombro.watches import CAN_SEE
 
@@ -3491,6 +3494,9 @@ class Chat:
         task = str(item.meta.get("task") or item.title).strip()
         what = "idea" if item.kind == "idea" else "alert"
         self.transcript.note(f"You took up this {what} from the Hub: {_short(item.title, 300)}")
+        if tips.is_tip(item):
+            self._take_up_tip(item)
+            return
         if not self.title:  # this chat may have no words of yours to be named after
             self.set_title(item.title, "first words")
         about = f"the {what} from the Hub {item.title!r}. What it would be: {task!r}. The reason given: {why!r}."
@@ -3517,6 +3523,26 @@ class Chat:
             came = f" It comes from job {job_id} (its handover is jobs/{job_id}/report.md)." if job_id else ""
             opening = f"{task}\n\nThe user took this up from the Hub.{came}" + (f" Why: {why}" if why else "")
             self._brief([], self.brief_opening("", item.title, opening))
+
+    def _take_up_tip(self, item: Any) -> None:
+        """A tip needs no model: its page opens, or Ombro asks what to change and the next message says."""
+        page = str(item.meta.get("page") or "")
+        if page:
+            part = {"browser": "Browser use"}.get(name := page.partition("/")[2], name.capitalize())
+            typed = next((f", or {c.name} here" for c in COMMANDS if c.screen == page), "")
+            self.ui.show(OpenPage(page, "", f"{item.title}: that's in Settings › {part}{typed}."))
+            return
+        if not self.title:
+            self.set_title("Changing Ombro's settings", "ombro")
+        self._lead_says(
+            "What would you like to change? For example: “be more proactive”, “use the dark theme” or “pause the "
+            "Monday report”."
+        )
+        self.pending_note += (
+            "[App note: the user opened this from a tip that you can change Ombro's settings when they ask, and "
+            "you have asked what they would like to change. settings__read and settings__change do it.]\n"
+        )
+        self._save()
 
     def _pass_on(self, rest: str) -> None:
         """/pass-on <job> [no]: the buttons on a job's end, offering what its Lead thought someone in your

@@ -469,7 +469,9 @@ export interface HubItem {
   action?: string;
   approval: string;
   body: string;
+  button?: string;
   job_id: string;
+  page?: string;
   preview: string;
   ref: string;
   removable: boolean;

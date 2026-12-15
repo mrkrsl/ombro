@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, schedules, upcoming, views, watches
+from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, schedules, tips, upcoming, views, watches
 from ombro.chat import Chat
 from ombro.client import ModelError, ModelReply, ToolCall, Usage
 from ombro.settings import set_digest_at, set_proactivity
@@ -62,6 +62,7 @@ def ideas(home):
 @pytest.fixture(autouse=True)
 def passes(home, monkeypatch):
     monkeypatch.setattr(initiative, "run_due", RUN_DUE)
+    monkeypatch.setattr(tips, "raise_due", lambda *a, **k: [])  # tested on their own, in test_tips.py
 
 
 @pytest.fixture
