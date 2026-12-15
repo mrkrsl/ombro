@@ -1,11 +1,21 @@
-// An alert's page in the Hub: what Ombro noticed, in full, and what you can do about it.
+// An alert's or an idea's page in the Hub: what Ombro noticed or suggests, in full, and what you can do about it.
 
 import { HubFrame, ItemHead, useBackToHub } from "../components/HubFrame";
 import { MarkdownFile } from "../components/Markdown";
+import type { HubItem } from "../api/types";
 import { useStore } from "../store/store";
 
+const TAKE_UP: Record<string, string> = { brief: "Brief it", schedule: "Schedule it", watch: "Keep an eye on it" };
+
+/** The button that takes an item up in a new chat: what an idea offers, or a brief from an alert.
+ * None for Ombro's own notes (the morning digest, the watches' tokens) and those with another way on. */
+export function takenUpAs(item: HubItem): string {
+  if (item.type === "idea") return TAKE_UP[item.action ?? "brief"] ?? "";
+  return item.action || item.source === "digest" || item.source === "watches" ? "" : TAKE_UP.brief;
+}
+
 export function AlertPage() {
-  const { screenArgs, hub, hubAct, showSettings, readHandover, show, say } = useStore();
+  const { screenArgs, hub, hubAct, showSettings, readHandover, show, say, takeUp } = useStore();
   const back = useBackToHub();
   const item = hub.find((i) => i.ref === screenArgs);
 
@@ -20,12 +30,22 @@ export function AlertPage() {
       <HubFrame>
         {item ? (
           <>
-            <ItemHead type="alert" title={item.title} when={item.when} item={item} back={back} />
+            <ItemHead type={item.type} title={item.title} when={item.when} item={item} back={back} />
             <div className="alert-body">{item.body ? <MarkdownFile text={item.body} /> : <p className="muted">Nothing more to add.</p>}</div>
             <div className="actions">
               {item.action === "sign_in" && (
                 <button className="primary" onClick={() => showSettings("browser")}>
                   Sign in{item.site ? ` to ${item.site}` : ""}
+                </button>
+              )}
+              {item.action === "calendar" && (
+                <button className="primary" onClick={() => showSettings("watching")}>
+                  Connect a calendar
+                </button>
+              )}
+              {takenUpAs(item) && (
+                <button className={item.type === "idea" ? "primary" : "secondary"} onClick={() => void takeUp(item.ref)}>
+                  {takenUpAs(item)}
                 </button>
               )}
               {item.job_id && (
@@ -42,7 +62,7 @@ export function AlertPage() {
             </div>
           </>
         ) : (
-          <p className="muted">This alert is no longer in the Hub.</p>
+          <p className="muted">This is no longer in the Hub.</p>
         )}
       </HubFrame>
     </div>

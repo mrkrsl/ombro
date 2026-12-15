@@ -9,6 +9,7 @@
   --job: #0069a6;
   --approval: #87a558;
   --alerted: #d79300;
+  --idea: #c97356;
   --star: #ffd400;
   --star-off: #c4c4c4;
   --hub-running: #1a1a1a; /* a job at work: a dark bar in the list */
@@ -36,6 +37,8 @@
   --hover: #f0f0f0;
   --menu-bg: #ffffff;
   --menu-pick: #ebebeb;
+  --card-line: #a8a8a8; /* a card in the conversation: its outline, and its foot under the buttons */
+  --card-foot: #ececec;
   --feed-text: #1e1e1e;
   --input-border: #d7d7d7;
   --report-bg: var(--bg);
@@ -111,6 +114,8 @@
   --hover: #2c2c2c;
   --menu-bg: #262626;
   --menu-pick: #363636;
+  --card-line: #5a5a5a;
+  --card-foot: #2c2c2c;
   --feed-text: #e6e6e6;
   --input-border: #4b4b4b;
   --report-bg: var(--bg);

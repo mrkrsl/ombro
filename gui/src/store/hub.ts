@@ -4,8 +4,8 @@
 import type { HubItem } from "../api/types";
 import { toolAction } from "./approvals";
 
-export type HubFilter = "all" | "approvals" | "jobs" | "alerts" | "starred";
-export const HUB_FILTERS: HubFilter[] = ["all", "approvals", "jobs", "alerts", "starred"];
+export type HubFilter = "all" | "approvals" | "jobs" | "alerts" | "ideas" | "starred";
+export const HUB_FILTERS: HubFilter[] = ["all", "approvals", "jobs", "alerts", "ideas", "starred"];
 
 /** Kept on this computer: `narrow` the menu folded to its icons; `running` and `completed` whether
  * those sections show; `summary` whether a handover opens with its summary unfolded. */
@@ -32,12 +32,39 @@ export function keepHubPrefs(prefs: HubPrefs): void {
   }
 }
 
-const TYPE_OF: Partial<Record<HubFilter, HubItem["type"]>> = { approvals: "approval", jobs: "job", alerts: "alert" };
+const TYPE_OF: Partial<Record<HubFilter, HubItem["type"]>> = { approvals: "approval", jobs: "job", alerts: "alert", ideas: "idea" };
 
-/** The items of one type ("approvals", "jobs", "alerts"), or all of them. */
+/** The items of one type ("approvals", "jobs", "alerts", "ideas"), or all of them. */
 export function ofFilter(items: HubItem[], filter: HubFilter): HubItem[] {
   const type = TYPE_OF[filter];
   return type ? items.filter((i) => i.type === type) : items;
+}
+
+export function hubItem(items: HubItem[], ref: string): HubItem | undefined {
+  return items.find((i) => i.ref === ref);
+}
+
+const CLOSED_KEY = "ombro.closedCards";
+const CLOSED_KEPT = 200;
+
+/** The chat's idea cards closed on this computer, by the idea's ref: a chat shown again leaves them out. */
+export function keptClosedCards(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((r) => typeof r === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function keepClosedCard(refs: string[], ref: string): string[] {
+  const next = [...refs.filter((r) => r !== ref), ref].slice(-CLOSED_KEPT);
+  try {
+    localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+  } catch {
+    // no storage: it stays closed until the window closes
+  }
+  return next;
 }
 
 export type Section = { id: "running" | "new" | "starred" | "completed"; title: string; items: HubItem[] };

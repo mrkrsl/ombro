@@ -7,7 +7,7 @@ import { approvalTitle, argumentLines } from "../store/approvals";
 import { splitReport } from "../store/conversation";
 import { hubDate, hubSections } from "../store/hub";
 import { useStore } from "../store/store";
-import { AlertPage } from "./AlertPage";
+import { AlertPage, takenUpAs } from "./AlertPage";
 import { ApprovalPage } from "./ApprovalPage";
 import { BriefPage } from "./BriefPage";
 import { Hub } from "./Hub";
@@ -117,6 +117,8 @@ describe("the Hub", () => {
     expect(shown("jobs")).toEqual(["running 1", "new 1", "completed 1"]);
     expect(shown("approvals")).toEqual(["new 1", "starred 1"]);
     expect(shown("alerts")).toEqual(["new 1"]);
+    const thought = item({ ref: "i:idea", type: "idea", state: "new" });
+    expect(hubSections([alert, thought], "ideas", ALL).map((s) => s.items)).toEqual([[thought]]);
     expect(shown("starred")).toEqual(["starred 1"]);
   });
 
@@ -125,9 +127,9 @@ describe("the Hub", () => {
     render(<Hub />);
     const menu = screen.getByRole("navigation", { name: "Hub" });
     const names = () => within(menu).getAllByRole("button").slice(1).map((b) => b.textContent?.trim());
-    expect(names()).toEqual(["All (1)", "Approvals", "Jobs (1)", "Alerts", "Starred"]);
+    expect(names()).toEqual(["All (1)", "Approvals", "Jobs (1)", "Alerts", "Ideas", "Starred"]);
     await userEvent.click(within(menu).getByRole("button", { name: "Hide the menu's names" }));
-    expect(names()).toEqual(["", "", "", "", ""]);
+    expect(names()).toEqual(["", "", "", "", "", ""]);
     expect(within(menu).getByRole("button", { name: "Jobs (1)" })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("ombro.hub")!).narrow).toBe(true);
   });
@@ -219,6 +221,30 @@ describe("the Hub's item pages", () => {
     act(() => useStore.setState({ screenArgs: alert.ref }));
     await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
     expect(did).toEqual([[alert.ref, "snooze", "tomorrow"], [alert.ref, "not_this_kind", undefined]]);
+  });
+
+  it("takes an idea up by what it offers, and an alert as a brief", async () => {
+    const idea = (over: Partial<HubItem>) => item({ ref: "i:idea", type: "idea", state: "new", title: "Schedule the roundup?", job_id: "", ...over });
+    expect(takenUpAs(idea({ action: "brief" }))).toBe("Brief it");
+    expect(takenUpAs(idea({ action: "watch" }))).toBe("Keep an eye on it");
+    expect(takenUpAs(idea({ action: "calendar" }))).toBe("");
+    expect(takenUpAs(alert)).toBe("Brief it");
+    expect(takenUpAs({ ...alert, source: "digest" })).toBe("");
+    expect(takenUpAs({ ...alert, action: "sign_in" })).toBe("");
+    const taken: string[] = [];
+    useStore.setState({ hub: [idea({ action: "schedule" })], screenArgs: "i:idea", takeUp: async (ref) => { taken.push(ref); } });
+    render(<AlertPage />);
+    expect(screen.getByText("Idea")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Schedule it" }));
+    expect(taken).toEqual(["i:idea"]);
+  });
+
+  it("leads from the calendar idea to Watching", async () => {
+    const went: string[] = [];
+    useStore.setState({ hub: [item({ ref: "i:cal", type: "idea", action: "calendar", title: "Connect your calendar?" })], screenArgs: "i:cal", showSettings: (page) => { went.push(String(page)); } });
+    render(<AlertPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Connect a calendar" }));
+    expect(went).toEqual(["watching"]);
   });
 
   it("offers to discuss a brief in a new chat", async () => {

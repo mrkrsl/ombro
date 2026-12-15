@@ -1,4 +1,4 @@
-// The Hub: every job, approval and alert in one list. Running at the top, then New, Starred (an
+// The Hub: every job, approval, alert and idea in one list. Running at the top, then New, Starred (an
 // item is here as well as where it belongs) and Completed. A line opens its item; its star and,
 // under the pointer, its cross work from the list. A running job has nothing to open yet.
 
@@ -65,10 +65,11 @@ function Line({ item }: { item: HubItem }) {
 }
 
 const NOTHING: Record<string, string> = {
-  all: "Nothing here yet. Jobs, approvals and alerts all land in the Hub.",
+  all: "Nothing here yet. Jobs, approvals, alerts and ideas all land in the Hub.",
   approvals: "No approvals.",
   jobs: "No jobs. Brief a task in a chat, and its job shows here.",
   alerts: "No alerts. Settings › Watching says what Ombro keeps an eye on.",
+  ideas: "No ideas just now. When Ombro thinks of something worth doing, it shows here.",
   starred: "Nothing starred. Star an item to keep it to hand here.",
 };
 

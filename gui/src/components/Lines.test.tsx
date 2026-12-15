@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useStore } from "../store/store";
+import { keptClosedCards } from "../store/hub";
+import { newConversation, type Conversation, type Line } from "../store/conversation";
 import { Lines } from "./Lines";
 
 describe("the offer to carry on a job that didn't finish", () => {
@@ -17,6 +19,53 @@ describe("the offer to carry on a job that didn't finish", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume with 4 hours" }));
     expect(send).toHaveBeenCalledWith("/resume x more");
     expect(screen.getByRole("button", { name: "Resume it" })).toBeDisabled();
+  });
+});
+
+const realTakeUp = useStore.getState().takeUp;
+
+describe("a job's next task, as a card", () => {
+  const card: Line = { key: "i", kind: "idea", idea: "i:replies", title: "Draft replies", why: "Three need an answer." };
+  const inHub = { ref: "i:replies", type: "idea", state: "new", starred: false, removable: true, title: "Draft replies",
+    preview: "", body: "", when: "", status: "new", source: "job:x", job_id: "x", approval: "", tool: "" } as const;
+
+  it("is briefed in this chat, or seen in the Hub, and says when it's taken up", () => {
+    const takeUp = vi.fn(async () => undefined);
+    const openItem = vi.fn();
+    useStore.setState({ takeUp, openItem, hub: [inHub], closedCards: [] });
+    render(<Lines lines={[card]} />);
+    expect(screen.getByText("Idea")).toBeInTheDocument();
+    expect(screen.getByText("Three need an answer.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Brief it" }));
+    expect(takeUp).toHaveBeenCalledWith("i:replies", true);
+    fireEvent.click(screen.getByRole("button", { name: "View in Hub" }));
+    expect(openItem).toHaveBeenCalledWith(inHub);
+    act(() => useStore.setState({ hub: [{ ...inHub, state: "completed", status: "done" }] }));
+    expect(screen.getByText("Taken up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Brief it" })).toBeNull();
+  });
+
+  it("isn't sent as the answer to an open question", async () => {
+    const send = vi.fn(async () => undefined);
+    const c = { ...newConversation("s1", "chat"), question: { type: "question" } as unknown as Conversation["question"] };
+    useStore.setState({ takeUp: realTakeUp, send, hub: [inHub], current: "s1", conversations: { s1: c } });
+    await useStore.getState().takeUp("i:replies", true);
+    expect(send).not.toHaveBeenCalled();
+    useStore.setState({ conversations: { s1: { ...c, question: null } } });
+    await useStore.getState().takeUp("i:replies", true);
+    expect(send).toHaveBeenCalledWith("/take-up i:replies", "Let's take this up: Draft replies");
+    expect(useStore.getState().hub[0]).toMatchObject({ state: "completed", status: "done" });
+    useStore.setState({ current: null, conversations: {} });
+  });
+
+  it("closes for good, leaving the idea in the Hub", () => {
+    localStorage.removeItem("ombro.closedCards");
+    useStore.setState({ hub: [inHub], closedCards: [] });
+    const { container } = render(<Lines lines={[card]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Close this card" }));
+    expect(container.querySelector(".turn")).toBeNull(); // its avatar goes with it
+    expect(keptClosedCards()).toEqual(["i:replies"]);
+    expect(useStore.getState().hub).toEqual([inHub]);
   });
 });
 

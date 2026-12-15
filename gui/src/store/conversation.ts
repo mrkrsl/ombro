@@ -24,6 +24,7 @@ export type Line =
   | { key: string; kind: "livereport"; jobId: string }
   | { key: string; kind: "page"; screen: string; args: string; text: string }
   | { key: string; kind: "again"; text: string; offers: JobOffer[] }
+  | { key: string; kind: "idea"; idea: string; title: string; why: string }
   // A crew member the Lead asked, mid-chat: working (with its stop), then what came of it.
   | { key: string; kind: "consult"; id: string; who: string; why: string; status: string }
   // Its answer, credited to it.
@@ -126,8 +127,11 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       const passOn: Line[] = e.pass_on?.length
         ? [{ key: `${key}-pass-on`, kind: "again", text: e.pass_on_text ?? "", offers: e.pass_on }]
         : [];
-      // A next task Ombro suggests, for a job started from a chat: offered once, with Brief it / Not now.
-      const next: Line[] = e.next_offers?.length
+      // A next task Ombro suggests, for a job started from a chat: a card (a server from before 0.12.0
+      // has no idea to show on one, and offers it in words).
+      const next: Line[] = e.idea
+        ? [{ key: `${key}-next`, kind: "idea", idea: e.idea.ref, title: e.idea.title, why: e.idea.why }]
+        : e.next_offers?.length
         ? [{ key: `${key}-next`, kind: "again", text: e.next_text ?? "", offers: e.next_offers }]
         : [];
       const said: Line[] =

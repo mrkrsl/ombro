@@ -2032,14 +2032,17 @@ class Engine:
 
     def _next_step(self, status: str) -> None:
         """One small Lead call for a job started from a chat: is there a next task worth offering? A
-        suggestion goes in the job's record, and the chat offers it once, with Brief it / Not now.
-        Skipped for scheduled and other jobs with no chat, for a job that didn't finish, and with too
+        suggestion goes in the Hub as an idea (ombro.initiative), with Brief it. Skipped for scheduled
+        and other jobs with no chat, for a job that didn't finish, with Proactivity off, and with too
         little of the token limit left."""
-        from ombro import followups
+        from ombro import followups, initiative
+        from ombro.settings import load_preferences
 
         if status != "completed" or not jobs.read_job(self.job_dir)[0].get("chat"):
             return
         if self.lead is None or self.lead.model not in self.models:
+            return
+        if load_preferences(self.home).proactivity == "off":
             return
         self.gate.enter_report_phase("next")
         facts = report.gather_facts(self.home, self.job_dir, status)
@@ -2078,7 +2081,20 @@ class Engine:
             return
         task, _ = keys.scrub(self.home, _short(task, 300))
         why, _ = keys.scrub(self.home, _short(why, 300))
-        jobs.update_job(self.job_dir, next_suggestion={"task": task, "why": why})
+        item = initiative.raise_idea(
+            self.home,
+            title=task,
+            why=why,
+            task=task,
+            action="brief",
+            key=f"next:{self.job_dir.name}",
+            source=f"job:{self.job_dir.name}",
+            job_id=self.job_dir.name,
+        )
+        if item is None:
+            self.journal.write("lead", "next", f"suggested before, so left out: {task}", outcome="none")
+            return
+        jobs.update_job(self.job_dir, next_idea={"ref": item.ref, "task": task})
         self.journal.write("lead", "next", f"next task suggested: {task}", outcome="suggested", task=task, why=why)
 
     # -- report ------------------------------------------------------------

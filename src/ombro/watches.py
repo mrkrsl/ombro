@@ -351,7 +351,7 @@ def used_today(home: Home, now: datetime) -> int:
     return int(data.get(now.astimezone().date().isoformat(), 0))
 
 
-def _add_usage(home: Home, now: datetime, tokens: int, lookups: int = 0) -> None:
+def add_usage(home: Home, now: datetime, tokens: int, lookups: int = 0) -> None:
     try:
         data = json.loads(_usage_path(home).read_text())
     except (OSError, ValueError):
@@ -903,7 +903,7 @@ def check(
                     out.problems.append(f"couldn't judge: {type(e).__name__}: {str(e)[:200]}")
                     break
                 out.tokens += used
-                _add_usage(home, now, used)
+                add_usage(home, now, used)
                 by_key = {str(d.get("key")): d for d in decisions}
                 for f in batch:
                     d = by_key.get(f.key)
@@ -1046,7 +1046,7 @@ def start_lookup(
         )
     except (SetupError, OSError, mdfile.FrontMatterError):
         return None
-    _add_usage(home, now, 0, lookups=1)
+    add_usage(home, now, 0, lookups=1)
     try:
         (starter or jobs.start_detached)(home, job_dir)
     except Exception:  # noqa: BLE001 - it couldn't start: the alert goes out without an answer
@@ -1081,7 +1081,7 @@ def finish_lookup(home: Home, job_dir: Path, status: str, summary: str, tokens: 
         job_id=job_dir.name,
         now=now,
     )
-    _add_usage(home, now, tokens)
+    add_usage(home, now, tokens)
     jobs.update_job(job_dir, seen_at=utc_now())
 
 
@@ -1136,8 +1136,14 @@ def run_due(
             bits.append(c.skipped)
         bits += c.problems
         lines.append(f"watch {w.name}: " + "; ".join(bits))
-    from ombro import digest
+    from ombro import digest, initiative
 
+    try:
+        lines.extend(
+            initiative.run_due(home, now, client_factory=client_factory)
+        )  # before the digest, which tells them
+    except Exception as e:  # noqa: BLE001 - ideas never stop the digest
+        lines.append(f"ideas: failed: {type(e).__name__}: {str(e)[:200]}")
     try:
         if digest.raise_if_due(home, now):
             lines.append("digest: raised")

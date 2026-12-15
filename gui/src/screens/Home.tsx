@@ -3,7 +3,7 @@
 // Typing starts a chat.
 
 import type { ReactElement } from "react";
-import { Bell, CalendarClock, Check, Layers, SquarePlay, UserRoundGroup } from "lucide-react";
+import { Bell, CalendarClock, Check, Layers, Lightbulb, SquarePlay, UserRoundGroup } from "lucide-react";
 import { HomeAvatar, ReplyAvatar } from "../components/Avatar";
 import { Markdown } from "../components/Markdown";
 import { opening } from "../store/conversation";
@@ -85,6 +85,7 @@ export function Home() {
               <Fact icon={<CalendarClock size={22} />} count={counts?.scheduled ?? c.scheduled_jobs} one="scheduled job" go={() => show("scheduled")} />
               <Fact icon={<Check size={22} />} count={counts?.waiting ?? c.waiting} one="approval" go={() => show("approvals")} />
               <Fact icon={<Bell size={22} />} count={counts?.alerts ?? c.alerts ?? 0} one="alert" go={() => show("alerts")} />
+              <Fact icon={<Lightbulb size={22} />} count={counts?.ideas ?? c.ideas ?? 0} one="idea" go={() => show("ideas")} />
             </section>
             <InTheHub />
             <section className="home-block" aria-label="Crews">

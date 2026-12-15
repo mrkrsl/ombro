@@ -24,7 +24,7 @@ import type {
   SpecRow,
   Summary,
 } from "../api/types";
-import { hubTitle, keepHubPrefs, keptHubPrefs, type HubFilter, type HubPrefs } from "./hub";
+import { hubTitle, keepClosedCard, keepHubPrefs, keptClosedCards, keptHubPrefs, type HubFilter, type HubPrefs } from "./hub";
 import { bringForward, isMac, notify, openFile, openLink, revealFile } from "../platform";
 import { readCopy, saveCopy, saveFolder } from "../copies";
 import { behind, PROTOCOL, startConnection, tooOld, whereNow, type Where } from "../where";
@@ -96,7 +96,7 @@ export type FeedLine = { key: number; jobId: string; name: string; line: string;
 
 export type Screen = "home" | "chat" | "hub" | "scheduled" | "settings" | "report" | "brief" | "approval" | "alert";
 /** A screen, or a part of the Hub by name: the menu bar, shortcuts and commands open those. */
-export type Place = Screen | "jobs" | "approvals" | "alerts";
+export type Place = Screen | "jobs" | "approvals" | "alerts" | "ideas";
 /** An item's own page, with the Hub's menu beside it. */
 export const HUB_ITEM_SCREENS: Screen[] = ["report", "brief", "approval", "alert"];
 export type Theme = "light" | "dark";
@@ -201,7 +201,7 @@ type Actions = {
   goHome: () => void;
   resumeSetup: () => void;
   show: (screen: Place, args?: string) => void;
-  send: (text: string) => Promise<void>;
+  send: (text: string, as?: string) => Promise<void>; // `as`: what your line shows instead, for a button
   answer: (value: string | boolean, shown?: string) => Promise<void>;
   interrupt: () => Promise<void>;
   /** Stop a crew member the Lead asked mid-chat; the chat carries on. */
@@ -236,6 +236,9 @@ type Actions = {
   decide: (approve: boolean, refs: string[]) => Promise<string[]>;
   /** One of a Hub item's actions: star, unstar, remove, seen, not_this_kind, snooze (until "1h", "tomorrow"…). */
   hubAct: (ref: string, action: string, until?: string) => Promise<void>;
+  takeUp: (ref: string, here?: boolean) => Promise<void>; // `here`: in the chat on screen
+  closedCards: string[];
+  closeCard: (ref: string) => void;
   /** Open an item of the Hub on its own page. A running job has none yet. */
   openItem: (item: HubItem) => void;
   /** Take an item off the Hub, with a notice to undo it. Nothing is deleted. */
@@ -777,7 +780,8 @@ export const useStore = create<State & Actions>((set, get) => {
             before.active !== m.active ||
             before.scheduled !== m.scheduled ||
             before.unseen !== m.unseen ||
-            (before.alerts ?? 0) !== (m.alerts ?? 0))
+            (before.alerts ?? 0) !== (m.alerts ?? 0) ||
+            (before.ideas ?? 0) !== (m.ideas ?? 0))
         ) {
           void get().load();
         }
@@ -924,8 +928,8 @@ export const useStore = create<State & Actions>((set, get) => {
     },
 
     show(place, args = "") {
-      // Jobs, Approvals and Alerts are parts of the Hub.
-      const part = place === "jobs" || place === "approvals" || place === "alerts" ? place : null;
+      // Jobs, Approvals, Alerts and Ideas are parts of the Hub.
+      const part = place === "jobs" || place === "approvals" || place === "alerts" || place === "ideas" ? place : null;
       const screen: Screen = part ? "hub" : (place as Screen);
       if (part) set({ hubFilter: part });
       // A notice belongs to the page it came from (such as "That job made no files." in the Hub).
@@ -1057,6 +1061,27 @@ export const useStore = create<State & Actions>((set, get) => {
       if (page?.items) set({ hub: page.items });
     },
 
+    closedCards: keptClosedCards(),
+
+    closeCard(ref) {
+      set((s) => ({ closedCards: keepClosedCard(s.closedCards, ref) }));
+    },
+
+    async takeUp(ref, here = false) {
+      // From the Hub, in a chat of its own: what comes next (a brief, a schedule, a watch) is asked there.
+      const item = get().hub.find((i) => i.ref === ref);
+      if (!here) set({ current: null, chatOn: null, opener: null });
+      else if (get().conversations[get().current ?? ""]?.question) {
+        get().say("Answer Ombro's question first, then take this up."); // or it would be taken as the answer
+        return;
+      }
+      const command = `/take-up ${ref}`;
+      await get().send(command, item && `Let's take this up: ${item.title}`);
+      if (get().returned === command) return; // it never got there
+      // Taken up, and its card says so at once; the server's own list follows.
+      set((s) => ({ hub: s.hub.map((i) => (i.ref === ref ? { ...i, state: "completed", status: "done" } : i)) }));
+    },
+
     openItem(item) {
       if (item.state === "running") return;
       if (item.type === "job") void get().readHandover(item.job_id);
@@ -1108,7 +1133,7 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    async send(text) {
+    async send(text, as) {
       const files = get().attached;
       // Files alone are a message too: it says what was attached.
       const trimmed = text.trim() || (files.length ? `I've attached ${files.map((a) => a.name).join(", ")}.` : "");
@@ -1144,7 +1169,7 @@ export const useStore = create<State & Actions>((set, get) => {
           await get().answer(trimmed);
           return;
         }
-        const shown = files.length ? `${trimmed}\n\n${files.map((a) => `📎 ${a.name}`).join("  ")}` : trimmed;
+        const shown = as ?? (files.length ? `${trimmed}\n\n${files.map((a) => `📎 ${a.name}`).join("  ")}` : trimmed);
         set((s) => ({ conversations: { ...s.conversations, [id!]: addLocal(s.conversations[id!], "you", shown) } }));
         const body = files.length ? { text: trimmed, attachments: files.map((a) => a.path) } : { text: trimmed };
         if (files.length && !cmd) set({ attached: [] });

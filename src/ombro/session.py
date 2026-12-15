@@ -25,6 +25,7 @@ from ombro.ui import (
     Field,
     JobEnded,
     JobFile,
+    JobIdea,
     JobOffer,
     JobProgress,
     JobStarted,
@@ -406,7 +407,8 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         kind = plan["kind"]
         again_text, offers = again_offer(job_id, plan)
     pass_on_text, pass_on = pass_on_offer(job_id, job_dir)
-    next_text, next_offers = next_offer(job_id, job_dir)
+    idea = next_idea(home, job_dir)
+    next_text, next_offers = idea_offer(idea) if idea else next_offer(job_id, job_dir)
     try:
         quiet = jobs.read_job(job_dir)[0].get("nothing_new") is True
     except (OSError, mdfile.FrontMatterError):
@@ -428,6 +430,7 @@ def job_ended(home: Home, job_id: str) -> JobEnded:
         pass_on=pass_on,
         next_text=next_text,
         next_offers=next_offers,
+        idea=idea,
         quiet=quiet,
     )
 
@@ -448,9 +451,30 @@ def pass_on_offer(job_id: str, job_dir: Path) -> tuple[str, list[JobOffer]]:
     return text, [JobOffer(f"Tell {first}", f"/pass-on {job_id}"), JobOffer("Not now", f"/pass-on {job_id} no")]
 
 
+def next_idea(home: Home, job_dir: Path) -> JobIdea | None:
+    """The next task this job suggested, while it's still in the Hub to take up."""
+    from ombro import hub
+
+    try:
+        kept = jobs.read_job(job_dir)[0].get("next_idea")
+        item = hub.find(home, kept["ref"]) if isinstance(kept, dict) and kept.get("ref") else None
+    except (OSError, mdfile.FrontMatterError, hub.HubError):
+        return None
+    if item is None or item.status in hub.CLOSED:
+        return None
+    return JobIdea(f"i:{item.ref}", item.title, item.body)
+
+
+def idea_offer(idea: JobIdea) -> tuple[str, list[JobOffer]]:
+    """The idea in words, for an interface with no card. Leaving it needs no answer."""
+    text = f"A next step, if you'd like it: {idea.title.rstrip('.')}. {idea.why}".rstrip()
+    return f"{text} It's in the Hub too.", [JobOffer("Brief it", f"/take-up {idea.ref}")]
+
+
 def next_offer(job_id: str, job_dir: Path) -> tuple[str, list[JobOffer]]:
     """Ombro's suggestion of a next task after a job started from a chat, and the buttons that answer
-    it, or ("", []). Offered once, in that chat; nothing starts here."""
+    it, or ("", []). Offered once, in that chat; nothing starts here. Only for jobs from before 0.12.0:
+    the next task is now an idea in the Hub (ombro.initiative)."""
     try:
         s = jobs.read_job(job_dir)[0].get("next_suggestion")
     except (OSError, mdfile.FrontMatterError):

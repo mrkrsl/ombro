@@ -14,7 +14,8 @@ two MCP servers (one local, one remote), two keys (dummy values), a shared folde
 saved specs, a skill folder to add (next to the home, in <path>-skill), three chats, four finished jobs
 (one that made a file and proposes a skill, one with two actions waiting for approval, one that failed), four
 schedules (one a one-off that has ended, one every morning for the next week), and two saved specs that don't finish (token-limit-demo and timeout-demo), to try the restart and
-resume offers.
+resume offers, and one whose job suggests a next task (supplier-emails), to see its card: /start it in
+a chat.
 
 The model is Ombro's fake one: it answers chat with canned replies and never
 reaches the internet. Jobs it runs come from the scripts below. A brief interview
@@ -140,6 +141,48 @@ def unfinished_demo() -> list[dict]:
                 "out."
             ),
             "needs": "text:Stopped by limit `job_timeout`",
+        },
+    ]
+
+
+def demo_follow_up_spec(home) -> None:
+    """A saved spec whose job ends with a next task, to see its card: say anything in a chat, then
+    /start supplier-emails (/start as a chat's first line has no chat to put the card in)."""
+    from ombro import mdfile
+
+    home.specs_dir.mkdir(parents=True, exist_ok=True)
+    mdfile.write(
+        home.specs_dir / "supplier-emails.md",
+        {"name": "supplier-emails", "crews": ["ops"], "outward": "balanced"},
+        "# Sort the invented supplier emails\n\nSort the invented supplier emails into those that need an "
+        "answer and those that don't.\n",
+    )
+
+
+def follow_up_demo() -> list[dict]:
+    """Replies for that job, each for words or a tool only its own calls have."""
+    from ombro import fake
+
+    words = "text:invented supplier emails"
+    return [
+        {**fake.finish("Sorted twelve invented emails: three need an answer by Friday."), "needs": words, "sleep": 3},
+        {**fake.keep_notes(), "needs": "keep_notes"},
+        {
+            **fake.call(
+                "suggest_next",
+                {
+                    "task": "Draft replies to the three supplier emails",
+                    "why": "Three of the emails this job sorted need an answer by Friday.",
+                },
+            ),
+            "needs": "suggest_next",
+        },
+        {
+            **fake.say(
+                "## Summary\nTwelve invented emails are sorted: three need an answer by Friday, and nine don't."
+                "\n\n## What was done\nThe sorting.\n\n## What was not done and why\nNothing else was asked."
+            ),
+            "needs": words,
         },
     ]
 
@@ -491,6 +534,7 @@ def build(root: Path) -> None:
     for name, (body, crews) in specs.items():
         mdfile.write(home.specs_dir / f"{name}.md", {"name": name, "crews": crews, "outward": "balanced"}, body + "\n")
     demo_unfinished_specs(home)
+    demo_follow_up_spec(home)
 
     report = lambda title, summary: fake.say(  # noqa: E731
         f"# {title}\n\n## Summary\n{summary}\n\n- One invented point.\n- Another invented point.\n\n"
@@ -601,7 +645,7 @@ def build(root: Path) -> None:
     )
 
     replies = [fake.say(CHAT_REPLIES[i % len(CHAT_REPLIES)]) for i in range(300)]
-    (home.root / "script.json").write_text(json.dumps(unfinished_demo() + consult_demo() + replies))
+    (home.root / "script.json").write_text(json.dumps(unfinished_demo() + follow_up_demo() + consult_demo() + replies))
     print(f"done: {root}")
 
 
