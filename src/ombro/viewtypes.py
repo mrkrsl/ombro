@@ -584,14 +584,13 @@ class WatchRow(TypedDict):
 
 class WatchList(TypedDict):
     watches: list[WatchRow]
-    calendars: list[dict[str, str]]  # ICS links by name: {"name", "host"} (the rest of a link is secret)
+    calendars: list[dict[str, str]]  # ICS links: {"name", "title", "host"} (the rest of a link is secret)
     tokens_today: int  # what watches have used judging today
     allowance: int  # what they may use a day, by Proactivity
     upcoming: list[UpcomingRow]  # lead/upcoming.md, what hasn't passed
-    upcoming_text: str  # the same as written, to change by hand
     not_interested: list[str]  # what Ombro shouldn't suggest ("2026-12-14: Alert: …"), newest last
     composio: bool  # Composio is connected, so its Google Calendar can be watched
-    folders: list[str]  # the shared folders' names, for a notes-folder watch
+    folders: list[dict[str, str]]  # the shared folders ({"name", "path"}), for a notes-folder watch
 
 
 class HubView(TypedDict):

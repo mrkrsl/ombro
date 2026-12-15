@@ -117,6 +117,44 @@ def test_ics_links_are_kept_as_secrets(home):
         calendars.add_link(home, "not a link")
 
 
+def named(title, body=None):
+    return (body or ics()).replace(b"BEGIN:VCALENDAR", b"BEGIN:VCALENDAR\r\nX-WR-CALNAME:" + title, 1)
+
+
+@pytest.mark.parametrize(
+    "line,title",
+    [
+        (b"Linda and Mark", "Linda and Mark"),
+        (b"Work\\, home\\; all", "Work, home; all"),
+        (b"A long na\r\n me", "A long name"),
+        ("Café".encode(), "Café"),
+        (b"", ""),
+    ],
+)
+def test_a_feed_says_what_its_calendar_is_called(line, title):
+    assert calendars.feed_title(named(line)) == title
+
+
+def test_a_calendar_goes_by_its_own_title(home, monkeypatch, tmp_path):
+    body = {"now": named(b"Linda and Mark")}
+    monkeypatch.setattr(calendars, "_http_get", lambda url, h: (200, body["now"], {}))
+    link = "https://calendar.google.com/calendar/ical/x/private-y/basic.ics"
+    n, title = calendars.try_link(link, tmp_path)
+    name = calendars.add_link(home, link, title=title)
+    assert (n, name, calendars.titles(home)) == (0, "linda-and-mark", {"linda-and-mark": "Linda and Mark"})
+    assert calendars.add_link(home, link, title=title) == name and len(calendars.links(home)) == 1  # the same link
+    assert calendars.suggest_name(home, link + "2", "Linda and Mark") == "linda-and-mark-2"
+    # One kept before titles were has its name in words, until it's next read.
+    calendars.add_link(home, link + "3", "google-2")
+    assert calendars.titles(home)["google-2"] == "Google 2"
+    body["now"] = named(b"Family")
+    calendars.events(home, ["google-2"], NOW, NOW + timedelta(days=1), tmp_path)
+    assert calendars.titles(home)["google-2"] == "Family"
+    assert (home.secrets / "calendar-titles.json").stat().st_mode & 0o077 == 0
+    calendars.remove_link(home, "google-2")
+    assert calendars.titles(home) == {"linda-and-mark": "Linda and Mark"}
+
+
 def test_a_feed_unchanged_is_read_from_the_cache(home, feed, tmp_path):
     cache = tmp_path / "cal.ics"
     first = calendars.fetch_ics("https://calendar.example/x.ics", cache)
@@ -250,7 +288,7 @@ def test_a_calendar_that_cant_be_read_isnt_reported_empty(home, feed, monkeypatc
 
 def test_the_daily_allowance_stops_judging_and_says_so_once(home, feed):
     w = watch(home)
-    watches.add_usage(home, NOW, watches.ALLOWANCE["standard"])
+    watches.add_usage(home, NOW, watches.ALLOWANCE["attentive"])
     judge = Judge()
     c = watches.check(home, w, NOW, client_factory=judge)
     assert judge.calls == [] and c.skipped
@@ -352,9 +390,9 @@ def test_views_and_cli(home, feed, capsys):
     watch(home)
     v = views.watch_list(home)
     assert v["watches"][0]["name"] == "calendar" and v["calendars"] == [
-        {"name": "personal", "host": "calendar.example"}
+        {"name": "personal", "title": "Personal", "host": "calendar.example"}
     ]
-    assert v["allowance"] == watches.ALLOWANCE["standard"]
+    assert v["allowance"] == watches.ALLOWANCE["attentive"]
     assert main(["watch"]) == 0
     out = capsys.readouterr().out
     assert "calendar" in out and "personal (calendar.example)" in out and "private-abc" not in out
@@ -380,41 +418,28 @@ def test_upcoming_lines_are_added_once_read_and_tidied(home):
         upcoming.add(home, "next Thursday", "Vague", "", today)
     assert upcoming.tidy(home, date(2026, 12, 24)) == 1  # the 15th is over a week past
     assert [i.text for i in upcoming.ahead(home, date(2026, 12, 16))] == ["Meeting in Manchester"]
-    with pytest.raises(upcoming.UpcomingError, match="can't find a date in “- tomorrow · Lunch”"):
-        upcoming.set_text(home, "- tomorrow · Lunch")
-    assert [i.text for i in upcoming.set_text(home, "- 2026-12-20 · Lunch with Sam\n")] == ["Lunch with Sam"]
 
 
-@pytest.mark.parametrize(
-    "line,kept",
-    [
-        ("2026-12-18 10:00 Meeting in Manchester", "- 2026-12-18 10:00 · Meeting in Manchester"),
-        ("18 Dec 10:00 Meeting in Manchester", "- 2026-12-18 10:00 · Meeting in Manchester"),
-        ("Fri 18th December 2026 at 9:30: Dentist", "- 2026-12-18 09:30 · Dentist"),
-        ("* 18/12/2026 - Dentist", "- 2026-12-18 · Dentist"),
-        ("3 Jan Back to work", "- 2027-01-03 · Back to work"),  # no year: the next one
-        ("- 2026-12-18 · Trip (from chat, 14 Dec)", "- 2026-12-18 · Trip (from chat, 14 Dec)"),
-    ],
-)
-def test_coming_up_reads_lines_as_people_type_them(home, line, kept):
+def test_something_coming_up_is_changed_and_keeps_where_it_came_from(home):
     from datetime import date
 
     from ombro import upcoming
 
-    assert [i.line() for i in upcoming.set_text(home, f"{line}\n\n", date(2026, 12, 15))] == [kept]
-    assert [i.line() for i in upcoming.items(home)] == [kept]
-
-
-@pytest.mark.parametrize("line", ["Dentist on Friday", "45 Dec Nothing", "18 Decide what to do", "2026-12-18"])
-def test_coming_up_never_drops_a_line_it_cant_read(home, line):
-    from datetime import date
-
-    from ombro import upcoming
-
-    before = upcoming.set_text(home, "18 Dec Trip", date(2026, 12, 15))
-    with pytest.raises(upcoming.UpcomingError, match="Nothing was saved"):
-        upcoming.set_text(home, f"18 Dec Trip\n{line}", date(2026, 12, 15))
-    assert upcoming.items(home) == before
+    today = date(2026, 12, 14)
+    trip, _ = upcoming.add(home, "2026-12-18 10:00", "Meeting in Manchester", "from chat, 14 Dec", today)
+    upcoming.add(home, "2026-12-20", "Proposal due", "", today)
+    upcoming.change(home, trip.key, "2026-12-21", "Meeting in Leeds", today)
+    assert [i.line() for i in upcoming.items(home)] == [
+        "- 2026-12-20 · Proposal due",
+        "- 2026-12-21 · Meeting in Leeds (from chat, 14 Dec)",
+    ]
+    with pytest.raises(upcoming.UpcomingError, match="gone from the list"):
+        upcoming.change(home, trip.key, "2026-12-21", "Again", today)
+    leeds = upcoming.items(home)[1]
+    for when, text in (("2026-12-01", "Past"), ("2026-12-22", " "), ("", "No date")):
+        with pytest.raises(upcoming.UpcomingError):
+            upcoming.change(home, leeds.key, when, text, today)
+    assert len(upcoming.items(home)) == 2
 
 
 def test_a_long_page_tells_only_its_change_however_far_down(home):
@@ -675,6 +700,8 @@ def test_the_cli_adds_a_web_watch(home):
 
 
 def test_watching_page_routes(home):
+    from urllib.parse import quote
+
     from starlette.testclient import TestClient
 
     from ombro import followups
@@ -700,6 +727,15 @@ def test_watching_page_routes(home):
     keep = [ln for ln in v["not_interested"] if "Tidy" in ln]
     v = c.put("/not-interested", headers=headers, json={"lines": keep}).json()
     assert v["not_interested"] == keep and "Standing" not in followups.declined_text(home)
+    # Coming up: one at a time, added, changed and removed. Far ahead, as the real clock is used.
+    v = c.post("/upcoming", headers=headers, json={"day": "2099-12-18", "time": "10:00", "text": "Trip"}).json()
+    [row] = v["upcoming"]
+    v = c.post("/upcoming", headers=headers, json={"key": row["key"], "day": "2099-12-19", "time": "", "text": "Trip"})
+    [row] = v.json()["upcoming"]
+    assert (row["day"], row["time"], row["text"]) == ("2099-12-19", None, "Trip")
+    bad = c.post("/upcoming", headers=headers, json={"day": "2020-01-01", "time": "", "text": "Past"})
+    assert bad.status_code == 400 and "That date has passed." in bad.text
+    assert c.delete(f"/upcoming/{quote(row['key'], safe='')}", headers=headers).json()["upcoming"] == []
 
 
 # -- the question at set-up ------------------------------------------------------------------

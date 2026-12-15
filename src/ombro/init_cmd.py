@@ -592,8 +592,8 @@ def _connect_calendar(home: Home, ui: UI, client_factory: Callable | None) -> No
             ui.say("All right. You can add it later in Settings › Watching.", level="lead")
             return
         try:
-            n = calendars.try_link(link, watches.state_dir(home))
-            name = calendars.add_link(home, link)
+            n, title = calendars.try_link(link, watches.state_dir(home))
+            name = calendars.add_link(home, link, title=title)
             watches.write(home, "calendar", title="Calendar", rule=CALENDAR_RULE, calendars=[name])
         except (calendars.CalendarError, watches.WatchError) as e:
             ui.say(f"That didn't work: {e}", level="lead")

@@ -114,11 +114,12 @@ describe("the Hub", () => {
 
   it("filters by type, and to the starred alone", () => {
     const shown = (f: Parameters<typeof hubSections>[1]) => hubSections([running, fresh, asks, alert, done], f, ALL).map((s) => `${s.id} ${s.items.length}`);
-    expect(shown("jobs")).toEqual(["running 1", "new 1", "completed 1"]);
-    expect(shown("approvals")).toEqual(["new 1", "starred 1"]);
-    expect(shown("alerts")).toEqual(["new 1"]);
+    expect(shown("jobs")).toEqual(["running 1", "new 1", "starred 0", "completed 1"]);
+    expect(shown("approvals")).toEqual(["new 1", "starred 1", "completed 0"]);
+    expect(shown("alerts")).toEqual(["new 1", "starred 0", "completed 0"]);
+    expect(shown("ideas")).toEqual([]);
     const thought = item({ ref: "i:idea", type: "idea", state: "new" });
-    expect(hubSections([alert, thought], "ideas", ALL).map((s) => s.items)).toEqual([[thought]]);
+    expect(hubSections([alert, thought], "ideas", ALL).map((s) => s.items)).toEqual([[thought], [], []]);
     expect(shown("starred")).toEqual(["starred 1"]);
   });
 
@@ -174,11 +175,17 @@ describe("the Hub", () => {
     expect(did).toEqual(["open j:fresh", "star j:fresh", "remove j:fresh", "star j:busy", "stop busy"]);
   });
 
-  it("says when the rest is only hidden", () => {
-    useStore.setState({ hub: [done], hubPrefs: { ...ALL, completed: false } });
+  it("keeps New, Starred and Completed when they're empty, each with a line; Running only while one runs", () => {
+    useStore.setState({ hub: [done] });
+    const { unmount } = render(<Hub />);
+    expect(sections()).toEqual(["New", "Starred", "Completed (1)"]);
+    expect(screen.getByText("You're up to date.")).toBeInTheDocument();
+    expect(screen.getByText("Starred items appear here.")).toBeInTheDocument();
+    unmount();
+    useStore.setState({ hub: [] });
     render(<Hub />);
-    expect(screen.getByText("Nothing new.")).toBeInTheDocument();
-    expect(screen.getByText(/^Running or completed items are hidden/)).toBeInTheDocument();
+    expect(sections()).toEqual(["New", "Starred", "Completed"]);
+    expect(screen.getByText("Completed items appear here.")).toBeInTheDocument();
   });
 });
 
@@ -237,6 +244,7 @@ describe("the Hub's item pages", () => {
     const idea = (over: Partial<HubItem>) => item({ ref: "i:idea", type: "idea", state: "new", title: "Schedule the roundup?", job_id: "", ...over });
     expect(takenUpAs(idea({ action: "brief" }))).toBe("Brief it");
     expect(takenUpAs(idea({ action: "watch" }))).toBe("Keep an eye on it");
+    expect(takenUpAs(idea({ action: "fix" }))).toBe("Fix the brief");
     expect(takenUpAs(idea({ action: "calendar" }))).toBe("");
     expect(takenUpAs(alert)).toBe("Brief it");
     expect(takenUpAs({ ...alert, source: "digest" })).toBe("");

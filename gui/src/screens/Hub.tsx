@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { Badge, HubFrame, StarButton, partName } from "../components/HubFrame";
-import { counted, hubDate, hubSections, hubTitle, type HubFilter } from "../store/hub";
+import { counted, hubDate, hubSections, hubTitle, type HubFilter, type Section } from "../store/hub";
 import { useStore } from "../store/store";
 
 // How far down the list was, to come back to from an item's page.
@@ -73,10 +73,16 @@ const NOTHING: Record<HubFilter, [string, string]> = {
   ideas: ["No ideas just now.", "When Ombro thinks of something worth doing, it shows here."],
   starred: ["Nothing starred.", "Star an item to keep it to hand here."],
 };
-const HIDDEN: [string, string] = ["Nothing new.", "Running or completed items are hidden: the switches in the menu show them."];
+/** An empty section of the list, in a line. Running has none: it shows only while something runs. */
+const EMPTY_SECTION: Record<Section["id"], string> = {
+  running: "",
+  new: "You're up to date.",
+  starred: "Starred items appear here.",
+  completed: "Completed items appear here.",
+};
 
-function Empty({ filter, hidden }: { filter: HubFilter; hidden: boolean }) {
-  const [first, rest] = hidden ? HIDDEN : NOTHING[filter];
+function Empty({ filter }: { filter: HubFilter }) {
+  const [first, rest] = NOTHING[filter];
   return (
     <section className="hub-section hub-empty" aria-label={partName(filter)}>
       <h2>{partName(filter)}</h2>
@@ -102,15 +108,17 @@ export function Hub() {
   return (
     <div className="page" ref={page}>
       <HubFrame list>
-        {sections.length === 0 && (
-          <Empty filter={hubFilter} hidden={hubSections(hub, hubFilter, { running: true, completed: true }).length > 0} />
-        )}
+        {sections.length === 0 && <Empty filter={hubFilter} />}
         {sections.map((s) => (
           <section key={s.id} className="hub-section" aria-label={s.title}>
             <h2>{counted(s.title, s.items.length)}</h2>
-            <ul className="hub-lines">
-              {s.items.map((i) => (i.state === "running" ? <RunningLine key={i.ref} item={i} /> : <Line key={i.ref} item={i} />))}
-            </ul>
+            {s.items.length === 0 ? (
+              <p className="hub-none">{EMPTY_SECTION[s.id]}</p>
+            ) : (
+              <ul className="hub-lines">
+                {s.items.map((i) => (i.state === "running" ? <RunningLine key={i.ref} item={i} /> : <Line key={i.ref} item={i} />))}
+              </ul>
+            )}
           </section>
         ))}
       </HubFrame>

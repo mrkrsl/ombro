@@ -811,7 +811,7 @@ class Preferences:
     outward: Any = None
     background_feed: bool = True  # jobs' progress lines in the conversation
     notifications: bool = True  # system notifications (banners): a job ended, an approval, an alert
-    proactivity: str = "standard"  # how much Ombro looks ahead and tells you by itself (PROACTIVITY)
+    proactivity: str = "attentive"  # how much Ombro looks ahead and tells you by itself (PROACTIVITY)
     quiet_hours: str = "22:00-07:30"  # alerts wait until it ends; "" for none (DEFAULT_QUIET_HOURS)
     digest_at: str = "07:30"  # the morning digest's time (ombro.digest); "" for none
     open_handover: bool = True  # the desktop app opens its side panel on a job's handover when it's delivered
@@ -820,9 +820,9 @@ class Preferences:
 
 # Proactivity: how much Ombro keeps an eye on things and tells you by itself.
 # off: no watches run and no alert is pushed (the Hub still holds what jobs raise);
-# standard: alerts that can't wait are banners and chat-app messages; looks two days ahead;
+# attentive: alerts that can't wait are banners and chat-app messages; looks two days ahead;
 # keen: today's alerts are banners too; looks a week ahead and does more by itself.
-PROACTIVITY = ("off", "standard", "keen")
+PROACTIVITY = ("off", "attentive", "keen")
 DEFAULT_QUIET_HOURS = "22:00-07:30"
 
 
@@ -930,8 +930,8 @@ def load_preferences(home: Home) -> Preferences:
         prefs.outward = meta.get("outward")
         prefs.background_feed = meta.get("background_feed") is not False
         prefs.notifications = meta.get("notifications") is not False
-        level = str(meta.get("proactivity") or "standard").strip().lower()
-        prefs.proactivity = level if level in PROACTIVITY else "standard"
+        level = str(meta.get("proactivity") or "attentive").strip().lower()
+        prefs.proactivity = level if level in PROACTIVITY else "attentive"
         quiet = str(meta.get("quiet_hours", DEFAULT_QUIET_HOURS) or "")
         prefs.quiet_hours = quiet if parse_quiet_hours(quiet) is not False else DEFAULT_QUIET_HOURS
         at = str(meta.get("digest_at", "07:30") or "").strip()

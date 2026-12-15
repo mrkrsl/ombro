@@ -4780,7 +4780,10 @@
         },
         "folders": {
           "items": {
-            "type": "string"
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "type": "array"
         },
@@ -4799,9 +4802,6 @@
           },
           "type": "array"
         },
-        "upcoming_text": {
-          "type": "string"
-        },
         "watches": {
           "items": {
             "$ref": "#/$defs/WatchRow"
@@ -4815,7 +4815,6 @@
         "tokens_today",
         "allowance",
         "upcoming",
-        "upcoming_text",
         "not_interested",
         "composio",
         "folders"

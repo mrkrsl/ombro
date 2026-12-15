@@ -3,7 +3,8 @@
 ICS links are secrets (anyone with one can read the calendar), so they live in the home's
 owner-only secrets/ folder, in secrets/calendars.env, one `name=link` a line, never in a watch
 file or a log. A watch names the calendars it reads: an ICS link by its name, or
-`composio:googlecalendar`.
+`composio:googlecalendar`. What you see is the calendar's own title ("Linda and Mark"), which its
+feed gives; titles are kept beside the links, in secrets/calendar-titles.json.
 
 Every source becomes the same list of `Event`s for a window of time, with recurring events
 expanded into their occurrences. Nothing here calls a model.
@@ -111,9 +112,53 @@ def normal_link(url: str) -> str:
     return u
 
 
-def suggest_name(home: Home, url: str) -> str:
+def _titles_path(home: Home) -> Path:
+    return home.secrets / "calendar-titles.json"
+
+
+def _kept_titles(home: Home) -> dict[str, str]:
+    try:
+        data = json.loads(_titles_path(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if v} if isinstance(data, dict) else {}
+
+
+def _keep_title(home: Home, name: str, title: str) -> None:
+    """Keep what a calendar calls itself; "" forgets it."""
+    kept = _kept_titles(home)
+    if kept.get(name, "") == title:
+        return
+    kept.pop(name, None)
+    if title:
+        kept[name] = title
+    home.ensure_secrets()
+    mdfile.write_atomic(_titles_path(home), json.dumps(kept, ensure_ascii=False), mode=0o600)
+
+
+def titles(home: Home) -> dict[str, str]:
+    """Every ICS link's title by its name: the calendar's own, or its name in words ("google-2" → "Google 2")."""
+    kept = _kept_titles(home)
+    return {n: kept.get(n) or re.sub(r"[-_]+", " ", n).capitalize() for n in links(home)}
+
+
+def feed_title(data: bytes) -> str:
+    """What a feed says its calendar is called, or ""."""
+    head = data.split(b"BEGIN:VEVENT", 1)[0].decode("utf-8", errors="replace")
+    head = re.sub(r"\r?\n[ \t]", "", head)  # a long line is folded over several
+    for prop in ("X-WR-CALNAME", "NAME"):
+        m = re.search(rf"^{prop}(?:;[^:\r\n]*)?:([^\r\n]*)", head, re.MULTILINE | re.IGNORECASE)
+        if m:
+            said = re.sub(r"\\([,;\\])", r"\1", re.sub(r"\\[nN]", " ", m.group(1)))
+            if title := " ".join(said.split())[:80]:
+                return title
+    return ""
+
+
+def suggest_name(home: Home, url: str, title: str = "") -> str:
+    """A link's name: from the calendar's title, or its host when it has none."""
     host = re.sub(r"^https?://", "", url).split("/", 1)[0].lower()
-    base = (
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:30].strip("-") or (
         "google"
         if "google" in host
         else "outlook"
@@ -128,15 +173,19 @@ def suggest_name(home: Home, url: str) -> str:
     return name
 
 
-def add_link(home: Home, url: str, name: str = "") -> str:
-    """Keep one ICS link under a name (made up from its host if not given). Returns the name."""
+def add_link(home: Home, url: str, name: str = "", title: str = "") -> str:
+    """Keep one ICS link under a name (made from its title or host if not given). Returns the name; a
+    link already kept keeps the one it has."""
     u = normal_link(url)
-    name = (name or "").strip().lower() or suggest_name(home, u)
+    found = links(home)
+    name = (name or "").strip().lower()
+    if not name:
+        name = next((n for n, kept in found.items() if kept == u), "") or suggest_name(home, u, title)
     if not NAME.match(name):
         raise CalendarError("A calendar's name uses lower-case letters, digits, - and _.")
-    found = links(home)
     found[name] = u
     _write(home, found)
+    _keep_title(home, name, title)
     return name
 
 
@@ -146,6 +195,7 @@ def remove_link(home: Home, name: str) -> bool:
         return False
     del found[name]
     _write(home, found)
+    _keep_title(home, name, "")
     return True
 
 
@@ -371,6 +421,8 @@ def events(
             elif name in have:
                 data = fetch_ics(have[name], cache_dir / f"cal-{name}.ics")
                 out += parse_ics(data, start, end, calendar=name)
+                if title := feed_title(data):  # renamed, or added before titles were kept
+                    _keep_title(home, name, title)
             else:
                 problems.append(f"{name}: there's no calendar of that name (Settings › Watching)")
         except CalendarError as e:
@@ -378,13 +430,15 @@ def events(
     return sorted(out, key=lambda x: x.start), problems
 
 
-def try_link(url: str, cache_dir: Path, days: int = 14) -> int:
-    """For adding a link: read it now; how many events in the next `days`. Raises CalendarError."""
+def try_link(url: str, cache_dir: Path, days: int = 14) -> tuple[int, str]:
+    """For adding a link: read it now; how many events in the next `days`, and the calendar's title
+    ("" if it gives none). Raises CalendarError."""
     u = normal_link(url)
     now = datetime.now().astimezone()
     tmp = cache_dir / f"try-{os.getpid()}.ics"
     try:
-        return len(parse_ics(fetch_ics(u, tmp), now, now + timedelta(days=days)))
+        data = fetch_ics(u, tmp)
+        return len(parse_ics(data, now, now + timedelta(days=days))), feed_title(data)
     finally:
         for p in (tmp, tmp.with_suffix(".json")):
             try:

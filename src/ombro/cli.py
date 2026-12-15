@@ -1293,8 +1293,8 @@ def cmd_watch(args) -> int:
             if not args.name:
                 raise watches.WatchError("Give the calendar's ICS link: ombro watch calendar <link> [--as name].")
             if args.name.startswith(("http://", "https://", "webcal://")):
-                n = calendars.try_link(args.name, watches.state_dir(home))
-                name = calendars.add_link(home, args.name, args.as_name or "")
+                n, title = calendars.try_link(args.name, watches.state_dir(home))
+                name = calendars.add_link(home, args.name, args.as_name or "", title)
                 print(f"Kept calendar {name}: {n} event{'s' if n != 1 else ''} in the next two weeks.")
             elif calendars.remove_link(home, args.name):
                 print(f"Forgot calendar {args.name}.")

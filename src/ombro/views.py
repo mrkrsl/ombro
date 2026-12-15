@@ -251,7 +251,7 @@ def chat_list(home: Home) -> list[vt.ChatRow]:
         updated = str(meta.get("updated_at") or meta.get("started_at") or "")
         title = str(meta.get("title") or "").strip()
         if not title:  # untitled (a thinking model once often gave no title): its first words
-            first = re.search(r"^\*\*You \(Chat\):\*\* (.+)$", body, re.M)
+            first = re.search(r"^\*\*You \([^)]*\):\*\* (.+)$", body, re.M)
             title = words_title(first.group(1)) if first else ""
         if not title:
             m = jobs.WHEN.search(p.stem)
@@ -686,10 +686,12 @@ def watch_list(home: Home) -> vt.WatchList:
                 "looked": st.get("looked"),
             }
         )
-    prefs = load_preferences(home)
+    prefs, titles = load_preferences(home), calendars.titles(home)
     return {
         "watches": rows,
-        "calendars": [{"name": n, "host": calendars.describe(u)} for n, u in calendars.links(home).items()],
+        "calendars": [
+            {"name": n, "title": titles[n], "host": calendars.describe(u)} for n, u in calendars.links(home).items()
+        ],
         "tokens_today": watches.used_today(home, now),
         "allowance": watches.ALLOWANCE.get(prefs.proactivity, 0),
         "upcoming": [
@@ -702,10 +704,9 @@ def watch_list(home: Home) -> vt.WatchList:
             }
             for i in upcoming.ahead(home)
         ],
-        "upcoming_text": "\n".join(i.line() for i in upcoming.items(home)),
         "not_interested": followups.lines(home),
         "composio": bool(load_tool_settings(home).composio),
-        "folders": sorted(folders.load(home)[0]),
+        "folders": [{"name": n, "path": str(g.path)} for n, g in sorted(folders.load(home)[0].items())],
     }
 
 

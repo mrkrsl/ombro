@@ -202,3 +202,23 @@ def test_a_watch_with_no_calendar_asks_for_one(home):
     )
     assert "no calendar is connected" in s.tool_replies()[0]["error"]
     assert watches.all_watches(home) == []
+
+
+def test_a_watch_on_a_shared_folder_of_notes(home):
+    from ombro import watches
+
+    mdfile.write(home.folders, {"folders": {"notes": {"path": "~/Documents/notes", "access": "read"}}}, "")
+    s = ChatSession(home)
+    offer = {"name": "client-notes", "rule": "client deadlines"}
+    s(
+        [
+            fake.call("offer_watch", {**offer, "folder": "vault"}),
+            fake.call("offer_watch", {**offer, "folder": "notes"}),
+            fake.say("Done."),
+        ],
+        ["Tell me when things in my notes come due", "y"],
+    )
+    assert "Shared: notes." in s.tool_replies()[0]["error"]
+    assert "I can keep an eye on the notes folder and tell you about client deadlines." in s.output
+    w = watches.find(home, "client-notes")
+    assert (w.source, w.folder, w.rule) == ("folder", "notes", "client deadlines")

@@ -764,20 +764,31 @@ def _action_routes(s: Serve) -> list[Route]:
 
         url = _need(data, "url")
         try:
-            n = calendars.try_link(url, watches.state_dir(home))
-            name = calendars.add_link(home, url, str(data.get("name") or ""))
+            n, title = calendars.try_link(url, watches.state_dir(home))
+            name = calendars.add_link(home, url, str(data.get("name") or ""), title)
         except calendars.CalendarError as e:
             raise HttpError(400, str(e)) from None
-        return {"name": name, "events": n, **views.watch_list(home)}
+        return {"name": name, "title": calendars.titles(home)[name], "events": n, **views.watch_list(home)}
 
     def set_upcoming(r: Request, data: dict[str, Any]) -> Any:
-        """upcoming.md as changed by hand in Settings › Watching."""
+        """One dated thing from Settings › Watching: added, or with `key`, changed."""
         from ombro import upcoming
 
+        when = " ".join(x for x in (str(data.get("day") or ""), str(data.get("time") or "")) if x)
+        text, key = str(data.get("text") or ""), str(data.get("key") or "")
         try:
-            upcoming.set_text(home, str(data.get("text") or ""))
+            if key:
+                upcoming.change(home, key, when, text)
+            else:
+                upcoming.add(home, when, text)
         except upcoming.UpcomingError as e:
             raise HttpError(400, str(e)) from None
+        return views.watch_list(home)
+
+    def remove_upcoming(r: Request) -> Any:
+        from ombro import upcoming
+
+        upcoming.remove(home, r.path_params["key"])  # already gone: the list says so
         return views.watch_list(home)
 
     def set_not_interested(r: Request, data: dict[str, Any]) -> Any:
@@ -1077,7 +1088,8 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/watches/{name}", _handler(remove_watch), methods=["DELETE"]),
         Route("/calendars", _handler(add_calendar, status=201, with_body=True), methods=["POST"]),
         Route("/calendars/{name}", _handler(remove_calendar), methods=["DELETE"]),
-        Route("/upcoming", _handler(set_upcoming, with_body=True), methods=["PUT"]),
+        Route("/upcoming", _handler(set_upcoming, with_body=True), methods=["POST"]),
+        Route("/upcoming/{key:path}", _handler(remove_upcoming), methods=["DELETE"]),
         Route("/not-interested", _handler(set_not_interested, with_body=True), methods=["PUT"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),

@@ -32,18 +32,6 @@ BODY = (
 )
 LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))? · (.+?)(?: \((from [^)]*)\))?\s*$")
 
-MONTHS = (
-    "january february march april may june july august september october november december".split()
-)  # or their first three letters or more
-# A line as someone might type it: "18 Dec 10:00 Meeting", "Fri 18th December 2026: Meeting", "18/12/2026 Meeting".
-TYPED = re.compile(
-    r"^(?:[-*•]\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
-    r"(?:(?P<iso>\d{4}-\d{1,2}-\d{1,2})|(?P<d>\d{1,2})/(?P<m>\d{1,2})/(?P<y>\d{4})"
-    r"|(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?P<month>[a-z]{3,9})\.?(?:,?\s+(?P<year>\d{4}))?)"
-    r"(?:[T,]?\s*(?:at\s+)?(?P<at>\d{1,2}:\d{2}))?(?:\s*[·:,–—-]\s*|\s+)(?P<text>\S.*)$",
-    re.IGNORECASE,
-)
-
 
 class UpcomingError(ValueError):
     """Shown to the user as it is."""
@@ -93,30 +81,6 @@ def parse(text: str) -> list[Item]:
     return out
 
 
-def typed(line: str, today: date) -> Item | None:
-    """One line written by hand: as Ombro writes them, or with the date as people do. With no year,
-    it's the next such day. None if there's no date and words in it."""
-    if found := parse("- " + line.strip().lstrip("-*•").strip()):
-        return found[0]
-    m = TYPED.match(line.strip())
-    if not m:
-        return None
-    try:
-        if m["iso"]:
-            day = date(*(int(x) for x in m["iso"].split("-")))
-        elif m["y"]:
-            day = date(int(m["y"]), int(m["m"]), int(m["d"]))
-        else:
-            month = next(n for n, name in enumerate(MONTHS, 1) if name.startswith(m["month"].lower()))
-            day = date(int(m["year"] or today.year), month, int(m["day"]))
-            if not m["year"] and day < today:
-                day = day.replace(year=today.year + 1)
-        at = datetime.strptime(m["at"], "%H:%M").time() if m["at"] else None
-    except (ValueError, StopIteration):
-        return None
-    return Item(day, at, " ".join(m["text"].split())[:TEXT_CHARS].replace("·", "-"))
-
-
 def items(home: Home) -> list[Item]:
     try:
         return parse(mdfile.read(path(home))[1])
@@ -142,17 +106,19 @@ def parse_when(when: str) -> tuple[date, time | None]:
     return day, at
 
 
-def add(home: Home, when: str, text: str, source: str = "", today: date | None = None) -> tuple[Item, bool]:
-    """Note one dated thing. The same day and words again changes nothing. Returns (item, new)."""
+def _item(when: str, text: str, source: str, today: date | None) -> Item:
     day, at = parse_when(when)
-    today = today or date.today()
-    if day < today:
+    if day < (today or date.today()):
         raise UpcomingError("That date has passed.")
     text = " ".join(str(text or "").split())
     if not text:
         raise UpcomingError("Say what it is.")
-    text = text[:TEXT_CHARS].replace("·", "-")
-    item = Item(day, at, text, source)
+    return Item(day, at, text[:TEXT_CHARS].replace("·", "-"), source)
+
+
+def add(home: Home, when: str, text: str, source: str = "", today: date | None = None) -> tuple[Item, bool]:
+    """Note one dated thing. The same day and words again changes nothing. Returns (item, new)."""
+    item = _item(when, text, source, today)
     found = items(home)
     same = next((i for i in found if i.key == item.key), None)
     if same is not None:
@@ -170,22 +136,15 @@ def remove(home: Home, key: str) -> bool:
     return True
 
 
-def set_text(home: Home, text: str, today: date | None = None) -> list[Item]:
-    """The whole list as edited by hand. A line that can't be read is refused, with which: nothing
-    written there is ever dropped without a word."""
-    found = []
-    for line in str(text or "").splitlines():
-        if not line.strip():
-            continue
-        item = typed(line, today or date.today())
-        if item is None:
-            raise UpcomingError(
-                f"I can't find a date in “{line.strip()[:80]}”. Start the line with one, like “18 Dec 10:00 "
-                "Meeting in Manchester”. Nothing was saved."
-            )
-        found.append(item)
-    _write(home, found)
-    return sorted(found, key=lambda i: (i.day, i.at or time()))
+def change(home: Home, key: str, when: str, text: str, today: date | None = None) -> Item:
+    """One thing as edited by hand: it keeps where it came from. Raises UpcomingError."""
+    found = items(home)
+    old = next((i for i in found if i.key == key), None)
+    if old is None:
+        raise UpcomingError("That one has gone from the list. Add it again if you still want it.")
+    new = _item(when, text, old.source, today)
+    _write(home, [*(i for i in found if i.key not in (key, new.key)), new])
+    return new
 
 
 def tidy(home: Home, today: date | None = None) -> int:

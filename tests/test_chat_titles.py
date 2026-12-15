@@ -3,7 +3,7 @@ All invented; fake model; no network."""
 
 from __future__ import annotations
 
-from ombro import fake, mdfile, views
+from ombro import fake, hub, mdfile, views
 from test_chat import SPEC_ARGS, ChatSession
 
 
@@ -279,3 +279,17 @@ def test_a_chat_saved_before_the_lead_was_ombro_reads_with_the_labels_used_now()
         ("lead", "I can brief that."),
         ("note", "The job ended."),
     ]
+
+
+def test_a_chat_that_is_a_brief_from_the_start_is_named(home):
+    s = ChatSession(home)
+    s([fake.say("What's the task?"), fake.say("Which shops?")], ["/brief", "Research Wellington boots", "/chat"])
+    assert s.chat.title == "Research Wellington boots" and s.chat.titled_by == "first words"
+
+
+def test_a_chat_started_from_an_idea_is_named_after_it(home):
+    it = hub.raise_item(home, kind="idea", title="Watch the boots page", body="Twice.", extra={"action": "watch"})[0]
+    s = ChatSession(home)
+    s([fake.say("Which page?")], [f"/take-up {it.ref}"])
+    assert s.chat.title == "Watch the boots page"
+    assert [c["title"] for c in views.chat_list(home)] == ["Watch the boots page"]

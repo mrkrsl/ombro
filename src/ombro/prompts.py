@@ -1397,8 +1397,11 @@ returns) can change them.
   calendar_link) or Google Calendar connected in Composio. To keep an eye on a
   page or a few (a shop for a dress, a flight's price, a listing), call
   offer_watch with `sites`: it reads them every few hours and tells them when
-  something they care about changes. A search that takes real work each time
-  (job hunting across many sites) is a schedule with only_new instead.
+  something they care about changes. For tasks and notes coming due in a
+  shared folder, give `folder`. A watch can't see your own jobs or schedules:
+  if a job's results are in doubt, offer to change its brief. A search that
+  takes real work each time (job hunting across many sites) is a schedule
+  with only_new instead.
 - Dated things: when the user mentions something with a date that's still
   to come (a meeting, a trip, a deadline, a birthday), call note_upcoming with
   the date (YYYY-MM-DD, and HH:MM if there's a time) and a few words, so you
@@ -1769,8 +1772,8 @@ CHAT_TOOLS = [
     ),
     _fn(
         "offer_watch",
-        "Offer to keep an eye on the user's calendar (every quarter of an hour) or on a few web pages (every six "
-        "hours): a watch that tells them only what their rule says matters. The app shows them the watch and asks; it is made only if they say "
+        "Offer to keep an eye on the user's calendar (every quarter of an hour), a few web pages (every six "
+        "hours) or due dates in a shared folder of notes: a watch that tells them only what their rule says matters. The app shows them the watch and asks; it is made only if they say "
         "yes. Write nothing else in the reply that calls it.",
         {
             "name": {"type": "string", "description": "A short name, lower-case with -, e.g. 'calendar'."},
@@ -1793,6 +1796,11 @@ CHAT_TOOLS = [
                 "items": {"type": "string"},
                 "description": "Instead of a calendar: up to five web pages (https://…) to keep an eye on, "
                 "e.g. a shop's page for a dress or a flight search. Read every six hours.",
+            },
+            "folder": {
+                "type": "string",
+                "description": "Instead of a calendar: a shared folder's name, to tell them as its notes' tasks and "
+                "due dates come up. Other changes to its files aren't seen.",
             },
         },
         ["name", "rule"],
