@@ -44,13 +44,16 @@ from ombro.ui import (
     LeadSaid,
     ModeChanged,
     Note,
+    OpenPage,
     PastTurn,
     Progress,
     ProposalShown,
     SetAside,
+    SettingsChanged,
     Usage,
     field_prompt,
     parse_answer,
+    render,
     sets_aside,
 )
 
@@ -519,6 +522,15 @@ class OmbroApp(App):
         self.query_one(HeaderBlock).refresh()
         self.update_footer()
 
+    def take_up_theme(self) -> None:
+        """A theme Ombro changed in the chat, at once. "auto" waits for the next start: it asks the
+        terminal for its background, which can't be done while the app has the screen."""
+        from ombro.settings import load_preferences
+
+        theme = load_preferences(self.home).theme
+        if theme in ("light", "dark") and self.dark != (theme == "dark"):
+            self.set_dark(theme == "dark")
+
     # -- layout --------------------------------------------------------------
 
     def compose(self) -> ComposeResult:
@@ -747,6 +759,11 @@ class OmbroApp(App):
             self.update_footer()
             if event.text:
                 self.add_line(Note(event.text.strip("─ ").strip()), "note")
+            return
+        if isinstance(event, (SettingsChanged, OpenPage)):
+            self.add_line(Note("\n".join(render(event))), "note")
+            if isinstance(event, SettingsChanged):
+                self.take_up_theme()
             return
         kind = {LeadSaid: "lead", Progress: "progress", Failure: "error", ProposalShown: "proposal"}.get(
             type(event), "note"

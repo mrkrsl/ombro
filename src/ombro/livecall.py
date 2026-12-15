@@ -234,7 +234,13 @@ def tool_line(tool: str, args: str = "") -> str:
     that says nothing of its own (an offer, which asks you next)."""
     name = tool.replace("__", ".")
     q, path, url = _arg(args, "query"), _arg(args, "path"), _arg(args, "url")
-    if name.startswith("offer_") or name in ("suggest_next", "no_next", "no_update", "no_skill", "insufficient"):
+    if name.startswith(("offer_", "settings.")) or name in (
+        "suggest_next",
+        "no_next",
+        "no_update",
+        "no_skill",
+        "insufficient",
+    ):
         return ""
     simple = {
         "web.search": f"Searching the web for {_quoted(q)}" if q else "Searching the web",

@@ -6,7 +6,7 @@ import { ArrowRight, Check, Paperclip } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { leadsIn, reportSummary, splitReport, type Line, type QuestionLine } from "../store/conversation";
 import type { Place } from "../store/store";
-import { useStore } from "../store/store";
+import { screenFor, useStore } from "../store/store";
 import { unreachable } from "../api/serve";
 import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
@@ -76,6 +76,7 @@ function LeadWords({ text, typing }: { text: string; typing: string }) {
 
 function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
   const show = useStore((s) => s.show);
+  const showSettings = useStore((s) => s.showSettings);
   const feedOn = useStore((s) => s.prefs?.background_feed !== false);
   switch (line.kind) {
     case "lead":
@@ -96,6 +97,8 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
           {line.items.length > 0 && <Items items={line.items} />}
         </div>
       );
+    case "settings":
+      return <SettingsLine line={line} />;
     case "progress":
       return <div className="line progress">{line.text}</div>;
     case "job":
@@ -107,15 +110,17 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
       ) : null;
     case "livereport":
       return <Delivered jobId={line.jobId} />;
-    case "page":
+    case "page": {
+      const { page } = screenFor(line.screen);
       return (
         <div className="line note done">
           {line.text}{" "}
-          <button className="link-button" onClick={() => show(line.screen as Place, line.args)}>
-            Open {line.screen[0].toUpperCase() + line.screen.slice(1)}
+          <button className="link-button" onClick={() => (page ? showSettings(page) : show(line.screen as Place, line.args))}>
+            Open {page ? "Settings" : line.screen[0].toUpperCase() + line.screen.slice(1)}
           </button>
         </div>
       );
+    }
     case "again":
       return <AgainOffer title={line.title} text={line.text} offers={line.offers} />;
     case "question":
@@ -294,6 +299,24 @@ function QuestionCard({ line }: { line: QuestionLine }) {
 }
 
 /** The Lead's offer after a job (restart or resume one that didn't finish, or pass something on to your circle): a button sends the command, once. */
+/** Ombro changed its own settings: what changed, with a way back for as long as there is one. */
+function SettingsLine({ line }: { line: Extract<Line, { kind: "settings" }> }) {
+  const send = useStore((s) => s.send);
+  // Ombro may still be finishing its reply: the undo waits for it, as any message does.
+  const busy = useStore((s) => !!s.current && s.conversations[s.current]?.state !== "idle");
+  return (
+    <div className="line note done">
+      {line.text}{" "}
+      {line.undo && (
+        <button className="link-button" disabled={busy} onClick={() => void send(line.undo, "Undo")}>
+          Undo
+        </button>
+      )}
+      {line.items.length > 0 && <Items items={line.items} />}
+    </div>
+  );
+}
+
 function AgainOffer({ title, text, offers }: { title: string; text: string; offers: JobOffer[] }) {
   const send = useStore((s) => s.send);
   const [chosen, setChosen] = useState("");

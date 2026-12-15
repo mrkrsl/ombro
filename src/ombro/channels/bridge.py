@@ -13,7 +13,9 @@ ignored without a reply, so the bot doesn't even confirm it is Ombro. Group chat
 Only one bridge runs per home (a file lock), since a chat app allows one reader per bot; a serve
 that can't take the lock leaves the bot to the serve that has it.
 
-Commands from the chat can't change settings, keys or crews: those stay in the app.
+Settings commands stay in the app. Ombro, asked in the chat, may change the everyday settings from
+here, but none that gives it more freedom or access, rewrites standing text or deletes anything
+(Chat.from_phone): someone else may be holding the phone.
 """
 
 from __future__ import annotations
@@ -339,6 +341,7 @@ class Bridge:
         state = self.store.read()
         live = self.serve.sessions.new("chat")
         live.session.ensure_chat().via = self.adapter.name
+        live.session.ensure_chat().from_phone = True
         path = self.home.chats_dir / f"{state.ombro_chat}.md" if state.ombro_chat else None
         self.live = live
         if path is not None and path.is_file():

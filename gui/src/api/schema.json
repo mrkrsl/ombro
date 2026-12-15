@@ -1373,6 +1373,9 @@
           "$ref": "#/$defs/ProposalShown"
         },
         {
+          "$ref": "#/$defs/SettingsChanged"
+        },
+        {
           "$ref": "#/$defs/Usage"
         }
       ],
@@ -1659,6 +1662,9 @@
             },
             {
               "$ref": "#/$defs/OpenPage"
+            },
+            {
+              "$ref": "#/$defs/SettingsChanged"
             },
             {
               "$ref": "#/$defs/ConsultStarted"
@@ -4393,6 +4399,38 @@
       "title": "SessionView",
       "type": "object"
     },
+    "SettingsChanged": {
+      "description": "Ombro changed its own settings, asked to in the chat: what changed, in the app's words, and the\ncommand that puts it back (\"/undo 2\"; \"\" when it can't be). `undone` is the command of an earlier\nchange this one put back, whose Undo has gone.",
+      "properties": {
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "const": "settings_changed",
+          "type": "string"
+        },
+        "undo": {
+          "default": "",
+          "type": "string"
+        },
+        "undone": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "SettingsChanged",
+      "type": "object"
+    },
     "SignIn": {
       "properties": {
         "server": {
@@ -4954,6 +4992,9 @@
         },
         {
           "$ref": "#/$defs/ProposalShown"
+        },
+        {
+          "$ref": "#/$defs/SettingsChanged"
         },
         {
           "$ref": "#/$defs/Usage"
