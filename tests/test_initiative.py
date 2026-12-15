@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, upcoming, views, watches
+from ombro import digest, fake, followups, hub, initiative, jobs, mdfile, schedules, upcoming, views, watches
 from ombro.chat import Chat
 from ombro.client import ModelError, ModelReply, ToolCall, Usage
 from ombro.settings import set_digest_at, set_proactivity
@@ -100,6 +100,18 @@ def test_an_idea_with_its_reason_goes_in_the_hub(board):
     assert (row["type"], row["action"], row["state"]) == ("idea", "brief", "new")
     c = views.summary(board)["counts"]
     assert (c["alerts"], c["ideas"]) == (0, 1)
+
+
+def test_the_pass_is_told_what_is_already_set_up(board):
+    schedules.write_schedule(board, "digest", "0 8 * * 1-5", "email-digest", True)
+    schedules.write_schedule(board, "switched-off", "0 9 * * *", "old-brief", False)
+    watches.write(board, "calendar", rule="Clashes and travel.")
+    model = Thinker(idea("prepare", "d1"))
+    assert initiative.run_due(board, NOW, client_factory=model) == ["ideas: raised 1; 9,500 tokens"]
+    told = model.calls[0][1]["content"]
+    [digest_schedule] = [s for s in schedules.all_schedules(board) if s.enabled]
+    assert f"- digest: {digest_schedule.spec}, {digest_schedule.when}" in told
+    assert "switched-off" not in told and "Clashes and travel." in told
 
 
 @pytest.mark.parametrize("cited", [[], ["d9"], ["nonsense"], "d1"])

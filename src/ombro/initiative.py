@@ -249,7 +249,7 @@ def _background(home: Home) -> str:
         lines += [_short(n.text) for n in memory.note_lines(memory.read_notes(home, crew))]
     if lines:
         parts.append("What Ombro remembers:\n" + "\n".join(f"- {ln}" for ln in lines[:40]))
-    running = [f"- {s.name}: {s.spec}, {s.when()}" for s in schedules.all_schedules(home) if s.enabled]
+    running = [f"- {s.name}: {s.spec}, {s.when}" for s in schedules.all_schedules(home) if s.enabled]
     parts.append("Schedules they already have:\n" + ("\n".join(running) or "(none)"))
     eyes = [f"- {w.title or w.name}: {_short(w.rule)}" for w in watches.all_watches(home) if w.enabled]
     parts.append("Watches they already have:\n" + ("\n".join(eyes) or "(none)"))
