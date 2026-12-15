@@ -1,7 +1,7 @@
 // The input: the slash menu, quick answers, and a hidden field for a secret.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandView, QuestionMessage } from "../api/types";
 import { newConversation } from "../store/conversation";
 import { useStore } from "../store/store";
@@ -57,7 +57,7 @@ describe("the composer", () => {
     expect(useStore.getState().attached).toEqual([]);
   });
 
-  it("hides what is typed for a secret, and offers buttons for yes or no", () => {
+  it("hides what is typed for a secret, and leaves yes or no to its card", () => {
     const field = { name: "key", label: "Paste your API key", kind: "secret", default: null, options: [], required: true,
       pattern: null, invalid: "", help: "", multiline: false, other: "", mode: "" };
     const q: QuestionMessage = { type: "question", session: "s", seq: 1, id: "q", prompt: "", field };
@@ -65,8 +65,18 @@ describe("the composer", () => {
     expect(container.querySelector("input[type=password]")).toBeInTheDocument();
     const yn = { ...q, field: { ...field, kind: "yesno", label: "Start it now?" } };
     rerender(<Composer conversation={{ ...newConversation("s"), question: yn }} />);
-    expect(screen.getByRole("button", { name: "Yes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "No" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+  });
+
+  it("still takes a typed answer to a question with a card", async () => {
+    const answer = vi.fn(async () => undefined);
+    useStore.setState({ answer });
+    const field = { name: "start_now", label: "Start it now?", kind: "yesno", default: true, options: [], required: false,
+      pattern: null, invalid: "", help: "", multiline: false, other: "", mode: "" };
+    const q: QuestionMessage = { type: "question", session: "s", seq: 1, id: "q", prompt: "", field };
+    render(<Composer conversation={{ ...newConversation("s"), question: q }} />);
+    await userEvent.type(screen.getByRole("textbox"), "yes{Enter}");
+    expect(answer).toHaveBeenCalledWith("yes");
   });
 
   it("lists a long choice, such as the providers, to pick from", async () => {

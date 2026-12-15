@@ -29,3 +29,34 @@ describe("a new chat whose Lead is still answering", () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+describe("answering a question from its card", () => {
+  const question = { type: "question", session: "s1", seq: 1, id: "q1", prompt: "", field: { name: "go", label: "Go ahead?",
+    kind: "yesno", default: true, options: [], required: false, pattern: null, invalid: "", help: "", multiline: false, other: "", mode: "" } };
+  function open(post: () => Promise<unknown>) {
+    useStore.setState({ api: { post, get: vi.fn(async () => ({})) } as unknown as Client, conversations: { s1: newConversation("s1") },
+      current: "s1", welcome: false, attached: [] });
+    useStore.getState().receive(question as ServerMessage);
+  }
+  const lines = () => useStore.getState().conversations.s1.lines;
+
+  it("shows the answer on the card, with no message of yours; typed, your words stay yours", async () => {
+    const post = vi.fn(async () => ({}));
+    open(post);
+    await useStore.getState().answer(true, "Yes", "q1");
+    expect(post).toHaveBeenCalledWith("/sessions/s1/answer", { id: "q1", value: true });
+    expect(lines()).toMatchObject([{ kind: "question", picked: "Yes" }]);
+    open(post);
+    await useStore.getState().answer("yes");
+    expect(lines()).toMatchObject([{ kind: "question" }, { kind: "you", text: "yes" }]);
+  });
+
+  it("gives the buttons back when the answer doesn't get there, and ignores another question's card", async () => {
+    const post = vi.fn(async () => { throw new Error("Invented failure"); });
+    open(post);
+    await useStore.getState().answer(true, "Yes", "an older question");
+    expect(post).not.toHaveBeenCalled();
+    await useStore.getState().answer(true, "Yes", "q1");
+    expect((lines()[0] as { picked?: string }).picked).toBeUndefined();
+  });
+});

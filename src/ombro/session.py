@@ -739,7 +739,12 @@ class Session:
             self.ui.say(f"Saved spec {shown}")
         try:
             go = not ask or self.ui.yes(
-                "start_now", "Start it now? It works in the background, and its progress shows here.", True, aside=aside
+                "start_now",
+                "Start it now? It works in the background, and its progress shows here.",
+                True,
+                aside=aside,
+                title="Start it now?",
+                about="It works in the background, and its progress shows here.",
             )
         except SetAside as e:
             self.chat.set_aside(e)

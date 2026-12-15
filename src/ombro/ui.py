@@ -84,13 +84,15 @@ class Live(Event):
 @dataclass
 class Note(Event):
     """Something Ombro says. `items` is a list shown beneath it. `spaced` starts
-    a new paragraph. `level` is info, warning or done."""
+    a new paragraph. `level` is info, warning or done. `lead_in`: it leads up to the
+    question asked next, so an interface that shows questions as cards puts it on the card."""
 
     kind: ClassVar[str] = "note"
     text: str
     items: list[str] = field(default_factory=list)
     spaced: bool = False
     level: str = "info"
+    lead_in: bool = False
 
 
 @dataclass
@@ -296,6 +298,11 @@ class Field:
     what the user sends is not an answer to it, the interface raises SetAside
     from `ask` and passes the message to the session, which sends it to the
     Lead once the chat has dealt with the question going unanswered.
+
+    `title` and `about`: the question as a card shows it, a heading and a line under it. Without
+    them the heading is the label, and the line is what led up to the question (a Note with
+    `lead_in`), if anything did. An `about` stands in for that line, so it must say all that
+    matters in it. Interfaces that show questions as text use the label alone.
     """
 
     name: str
@@ -311,6 +318,8 @@ class Field:
     other: str = ""
     mode: str = ""  # the conversation mode it is asked in (Chat, Brief), shown by some interfaces
     aside: bool = False
+    title: str = ""
+    about: str = ""
 
     def __post_init__(self) -> None:
         if self.kind not in FIELD_KINDS:

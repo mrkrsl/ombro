@@ -11,14 +11,48 @@ describe("the offer to carry on a job that didn't finish", () => {
     useStore.setState({ send });
     render(
       <Lines
-        lines={[{ key: "a", kind: "again", text: "It ran out of time (2 hours) before it finished.",
+        lines={[{ key: "a", kind: "again", title: "Resume this job?", text: "It ran out of time (2 hours) before it finished.",
           offers: [{ label: "Resume it", command: "/resume x" }, { label: "Resume with 4 hours", command: "/resume x more" }] }]}
       />,
     );
     expect(screen.getByText("It ran out of time (2 hours) before it finished.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Resume with 4 hours" }));
     expect(send).toHaveBeenCalledWith("/resume x more");
-    expect(screen.getByRole("button", { name: "Resume it" })).toBeDisabled();
+    expect(screen.queryByRole("button")).toBeNull(); // the card says which, where the buttons were
+    expect(screen.getByRole("region", { name: "Resume this job?" })).toHaveTextContent("Resume with 4 hours");
+  });
+});
+
+describe("a question with set answers, as a card", () => {
+  const card: Line = { key: "q", kind: "question", id: "q1", title: "Shall we start the brief?", text: "I can **brief** it.",
+    items: ["to: client@example.invalid"], plain: false, answers: [{ label: "Yes", value: true }, { label: "No", value: false }] };
+
+  it("has its answers along the foot, the first standing out, and no cross", () => {
+    const answer = vi.fn(async () => undefined);
+    useStore.setState({ answer });
+    render(<Lines lines={[card]} />);
+    expect(screen.getByRole("heading", { name: "Shall we start the brief?" })).toBeInTheDocument();
+    expect(screen.getByText("brief").tagName).toBe("STRONG");
+    expect(screen.getByText("to: client@example.invalid")).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => [b.textContent, b.className])).toEqual([["Yes", "primary"], ["No", "secondary"]]);
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    expect(answer).toHaveBeenCalledWith(false, "No", "q1");
+  });
+
+  it("waits once a button is chosen, then stays with the answer in place of the buttons", () => {
+    const { rerender } = render(<Lines lines={[{ ...card, picked: "Yes" }]} />);
+    expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
+    rerender(<Lines lines={[{ ...card, closed: "Yes" }]} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("region", { name: "Shall we start the brief?" })).toHaveTextContent("Yes");
+  });
+
+  it("isn't shown in two parts: what leads up to it waits for the card", () => {
+    const lead: Line = { key: "l", kind: "lead", text: "I can brief it.", leadIn: true };
+    const { rerender } = render(<Lines lines={[lead]} />);
+    expect(screen.queryByText("I can brief it.")).toBeNull();
+    rerender(<Lines lines={[lead, { key: "p", kind: "progress", text: "Something else." }]} />);
+    expect(screen.getByText("I can brief it.")).toBeInTheDocument(); // something came instead: it's a line after all
   });
 });
 

@@ -463,7 +463,13 @@ def _crew_step(home: Home, ui: UI, crew: str) -> str:
             return crew
         ensure_crew(home, name, f"The {new}.", new)
         ui.say(f"Created {crew_phrase(home, name)}.", level="done")
-        if ui.yes("default_crew", "Make it your default crew, so briefs use it unless you say otherwise?", True):
+        if ui.yes(
+            "default_crew",
+            "Make it your default crew, so briefs use it unless you say otherwise?",
+            True,
+            title="Make it your default crew?",
+            about="Briefs use it unless you say otherwise.",
+        ):
             set_preference(home, "default_crew", name)
         return name
     return crew
@@ -492,7 +498,12 @@ def _set_up(home: Home, ui: UI, client_factory, next_steps: bool = True) -> None
         go = ui.yes("setup", f"Start it now{', ' + name if name else ''}?", True)
     else:
         ui.say("")
-        go = ui.yes("setup", "Your preferences are already set. Hold the set-up interview again?")
+        go = ui.yes(
+            "setup",
+            "Your preferences are already set. Hold the set-up interview again?",
+            title="Hold the set-up interview again?",
+            about="Your preferences are already set.",
+        )
     if go:
         outcome = start(home, SetupPurpose(home, crew), crew, limits, **kwargs)
         if outcome.confirmed:
@@ -559,6 +570,8 @@ def _watching_step(home: Home, ui: UI, client_factory: Callable | None = None) -
                 Option("s", "Something else", ("other", "else")),
                 Option("n", "Not now", ("no", "skip", "later")),
             ],
+            title="Is there anything you'd like me to keep an eye on for you?",
+            about="Most people start with their calendar.",
         )
     )
     if answer == "c":
@@ -632,7 +645,13 @@ def _watch_something(home: Home, ui: UI, client_factory: Callable | None) -> Non
         from ombro.carry import site_of
 
         where = ", ".join(dict.fromkeys(site_of(s) for s in sites))
-        if ui.yes("watch", f"I'll read {where} every six hours and tell you about {rule}. Shall I?", True):
+        if ui.yes(
+            "watch",
+            f"I'll read {where} every six hours and tell you about {rule}. Shall I?",
+            True,
+            title=f"Keep an eye on {where}?",
+            about=f"I'll read it every six hours and tell you about {rule}.",
+        ):
             name = watches.free_name(home, title or where)
             try:
                 watches.write(home, name, source="web", title=title or where, rule=rule, sites=sites)

@@ -14,16 +14,19 @@ import type {
 export type Line =
   // past: from a reopened chat's record, so its avatar shows still, never animating.
   // streamed: it came in live as Ombro wrote it, so it doesn't type itself out again.
-  | { key: string; kind: "lead"; text: string; items?: string[]; past?: boolean; streamed?: boolean }
+  // leadIn: it leads up to the question coming next, whose card takes it in.
+  | { key: string; kind: "lead"; text: string; items?: string[]; past?: boolean; streamed?: boolean; leadIn?: boolean }
   | { key: string; kind: "you"; text: string }
-  | { key: string; kind: "note"; text: string; items: string[]; level: string }
+  | { key: string; kind: "note"; text: string; items: string[]; level: string; leadIn?: boolean }
+  // A question with set answers, as a card; closed once it's answered (or set aside, or stopped).
+  | QuestionLine
   | { key: string; kind: "progress"; text: string }
   | { key: string; kind: "error"; text: string }
   | { key: string; kind: "proposal"; files: FileView[]; warnings: string[] }
   | { key: string; kind: "job"; text: string; jobId: string }
   | { key: string; kind: "livereport"; jobId: string }
   | { key: string; kind: "page"; screen: string; args: string; text: string }
-  | { key: string; kind: "again"; text: string; offers: JobOffer[] }
+  | { key: string; kind: "again"; title: string; text: string; offers: JobOffer[] }
   | { key: string; kind: "idea"; idea: string; title: string; why: string }
   // A crew member the Lead asked, mid-chat: working (with its stop), then what came of it.
   | { key: string; kind: "consult"; id: string; who: string; why: string; status: string }
@@ -31,6 +34,20 @@ export type Line =
   | { key: string; kind: "crew"; who: string; text: string; files: string[] }
   // Ombro needs you in the browser: the way there (the page here, or the browser's window), until it's done.
   | { key: string; kind: "needs"; text: string; browser: string; pid: number; live: string; done: boolean; jobId?: string };
+
+export type Answer = { label: string; value: string | boolean };
+export type QuestionLine = {
+  key: string;
+  kind: "question";
+  id: string;
+  title: string;
+  text: string;
+  items: string[];
+  plain: boolean; // its text is shown as it is, not as Markdown
+  answers: Answer[];
+  picked?: string; // the button you chose, until serve says the question has closed
+  closed?: string; // your answer, or what became of the question
+};
 
 export type Mode = "Chat" | "Brief";
 export type SessionState = "working" | "waiting" | "idle" | "ended";
@@ -94,8 +111,9 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       if (!e.text && !(e.items ?? []).length) return [];
       // Set-up's own lines are written in the Lead's voice, with what they list beneath (such as
       // every argument of an action it asks you to approve) kept in full.
-      if (e.level === "lead") return [{ key, kind: "lead", text: e.text, ...((e.items ?? []).length ? { items: e.items } : {}) }];
-      return [{ key, kind: "note", text: e.text, items: e.items ?? [], level: e.level ?? "info" }];
+      if (e.level === "lead")
+        return [{ key, kind: "lead", text: e.text, ...((e.items ?? []).length ? { items: e.items } : {}), ...(e.lead_in ? { leadIn: true } : {}) }];
+      return [{ key, kind: "note", text: e.text, items: e.items ?? [], level: e.level ?? "info", ...(e.lead_in ? { leadIn: true } : {}) }];
     case "progress":
       return [{ key, kind: "progress", text: e.text }];
     case "error":
@@ -121,18 +139,18 @@ function eventLines(e: CoreEvent, key: string): Line[] {
       const waiting = e.waiting ? ` ${e.waiting} ${e.waiting === 1 ? "action waits" : "actions wait"} for your approval.` : "";
       // One that didn't finish: the Lead offers to restart or resume it, with a button for each way.
       const again: Line[] = e.offers?.length
-        ? [{ key: `${key}-again`, kind: "again", text: e.again_text ?? "", offers: e.offers }]
+        ? [{ key: `${key}-again`, kind: "again", title: e.again === "resume" ? "Resume this job?" : "Restart this job?", text: e.again_text ?? "", offers: e.offers }]
         : [];
       // Something in it someone in your circle may want to know: offered once, with Tell / Not now.
       const passOn: Line[] = e.pass_on?.length
-        ? [{ key: `${key}-pass-on`, kind: "again", text: e.pass_on_text ?? "", offers: e.pass_on }]
+        ? [{ key: `${key}-pass-on`, kind: "again", title: `${e.pass_on[0].label}?`, text: (e.pass_on_text ?? "").replace(/ Shall I tell [^?]+\?$/, ""), offers: e.pass_on }]
         : [];
       // A next task Ombro suggests, for a job started from a chat: a card (a server from before 0.12.0
       // has no idea to show on one, and offers it in words).
       const next: Line[] = e.idea
         ? [{ key: `${key}-next`, kind: "idea", idea: e.idea.ref, title: e.idea.title, why: e.idea.why }]
         : e.next_offers?.length
-        ? [{ key: `${key}-next`, kind: "again", text: e.next_text ?? "", offers: e.next_offers }]
+        ? [{ key: `${key}-next`, kind: "again", title: "Another task?", text: e.next_text ?? "", offers: e.next_offers }]
         : [];
       const said: Line[] =
         e.status === "completed" && !waiting
@@ -196,6 +214,7 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
       return { ...next, lines: [...c.lines, ...eventLines(e, key)] };
     }
     case "question": {
+      if (quickAnswers(m).length) return { ...next, question: m, lines: withCard(c.lines, m, key) };
       const text = questionText(m);
       const lines = showsPrompt(m) && text ? [...c.lines, { key, kind: "lead" as const, text }] : c.lines;
       return { ...next, question: m, lines };
@@ -207,29 +226,66 @@ export function apply(c: Conversation, m: ServerMessage): Conversation {
         ...next,
         question: c.question && c.question.id === m.id ? null : c.question,
         editing: c.editing && c.editing.id === m.id ? null : c.editing,
+        lines: c.lines.map((l) =>
+          l.kind === "question" && l.id === m.id ? { ...l, picked: undefined, closed: outcome(l, m.answer, m.aside) } : l,
+        ),
       };
     case "session":
+      // A question that never came (you stopped first): what led up to it is a line like any other.
+      if (m.state === "idle" && c.lines.some(leadsIn)) next.lines = c.lines.map((l) => (leadsIn(l) ? { ...l, leadIn: false } : l));
       return { ...next, state: m.state, kind: m.kind || c.kind, now: m.state === "working" ? c.now : null };
     default:
       return next;
   }
 }
 
-/** The question as the Lead asks it. Choices and yes or no show as buttons, so the label alone,
- * or nothing when the buttons already say it all; a choice with many options keeps its list,
- * which buttons would crowd. */
-export function questionText(q: QuestionMessage): string {
+/** A line held back for the card of the question it leads up to. */
+export const leadsIn = (l: Line) => (l.kind === "lead" || l.kind === "note") && !!l.leadIn;
+
+/** The lines with a question's card at the end. What led up to it moves onto the card: its words,
+ * unless the question brings its own, and always what it lists (what exactly you'd be approving). */
+function withCard(lines: Line[], q: QuestionMessage, key: string): Line[] {
   const f = q.field;
-  if (quickAnswers(q).length) return f.label;
-  return f.label || q.prompt;
+  const said = lines.find(leadsIn);
+  const before = said && (said.kind === "lead" || said.kind === "note") ? said : undefined;
+  const title = f.title || f.label;
+  const card: QuestionLine = {
+    key,
+    kind: "question",
+    id: q.id,
+    title: title || "Which would you like?",
+    text: f.about || before?.text || "",
+    items: before?.items ?? [],
+    plain: !f.about && before?.kind === "note",
+    answers: quickAnswers(q),
+  };
+  return [...lines.filter((l) => l !== before), card];
 }
 
-/** The answers offered as buttons above the input: a choice's options, or yes and no. */
-export function quickAnswers(q: QuestionMessage | null): { label: string; value: string | boolean }[] {
+/** What a card says once its question has closed: your answer, or that there wasn't one. */
+function outcome(l: QuestionLine, answer: string | boolean | null | undefined, aside?: boolean): string {
+  if (aside) return "Set aside";
+  if (answer === null || answer === undefined) return l.picked ?? "Not answered"; // (a server before 0.12.0 doesn't say)
+  return l.answers.find((a) => a.value === answer)?.label ?? String(answer);
+}
+
+/** A question's card with the button you chose, or none again if it didn't reach serve. */
+export function pick(c: Conversation, id: string, picked: string | undefined): Conversation {
+  return { ...c, lines: c.lines.map((l) => (l.kind === "question" && l.id === id && l.closed === undefined ? { ...l, picked } : l)) };
+}
+
+/** A question without a card, as the Lead asks it. */
+export function questionText(q: QuestionMessage): string {
+  return q.field.label || q.prompt;
+}
+
+/** The answers on a question's card: a choice's options, or yes and no. None for a question that has
+ * no card (open-ended, a secret, or more options than buttons suit). */
+export function quickAnswers(q: QuestionMessage | null): Answer[] {
   if (!q) return [];
   const f = q.field;
   if (f.kind === "yesno") {
-    const out: { label: string; value: string | boolean }[] = [
+    const out: Answer[] = [
       { label: "Yes", value: true },
       { label: "No", value: false },
     ];
@@ -237,7 +293,8 @@ export function quickAnswers(q: QuestionMessage | null): { label: string; value:
     return out;
   }
   if (f.kind === "choice" && (f.options ?? []).length <= 6) {
-    return (f.options ?? []).map((o) => ({ label: o.label, value: o.key }));
+    // A numbered option is a name (a model, say), shown as it is; the others are words for a button.
+    return (f.options ?? []).map((o) => ({ label: /^\d+$/.test(o.key) ? o.label : capitalise(o.label), value: o.key }));
   }
   return [];
 }

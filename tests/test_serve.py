@@ -38,6 +38,7 @@ def test_hello_is_a_real_ui_event():
         "items": [],
         "spaced": False,
         "level": "done",
+        "lead_in": False,
     }
 
 

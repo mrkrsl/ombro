@@ -20,7 +20,7 @@ export function FlowCard({ title, badge, children, foot, onClose }: {
         {badge}
         <div className="flow-card-words">
           <h3>{title}</h3>
-          {children && <p>{children}</p>}
+          {children && <div className="flow-card-about">{children}</div>}
         </div>
         {onClose && (
           <button className="flow-card-close" aria-label="Close this card" title="Close this card" onClick={onClose}>

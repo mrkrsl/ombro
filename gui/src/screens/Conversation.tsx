@@ -42,11 +42,13 @@ export function withDraft(c: C): Line[] {
 export function Conversation({ conversation }: { conversation: C }) {
   const page = useRef<HTMLDivElement>(null);
   const count = conversation.lines.length + (conversation.now?.text ? 1 : 0);
+  // A question's card takes the place of the line that led up to it: as many lines, but a new one.
+  const newest = conversation.lines.at(-1)?.key;
   // All the way to the end, the page's own bottom padding included, so there's nothing left to scroll.
   useEffect(() => {
     const el = page.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [count, conversation.id]);
+  }, [count, newest, conversation.id]);
   useStayAtEnd(page);
   return (
     <div className="page" ref={page}>

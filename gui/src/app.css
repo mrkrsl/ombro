@@ -433,7 +433,6 @@
 
 .lines > .line.lead,
 .lines > .line-with-items,
-.lines > .again,
 .lines > .flow-card {
   margin-left: var(--gutter);
 }
@@ -760,6 +759,7 @@ a:visited {
 }
 
 
+/* The buttons for a draft you're editing by hand. */
 .quick {
   display: flex;
   flex-wrap: wrap;
@@ -3464,13 +3464,6 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 /* The Lead's offer to restart or resume a job that didn't finish, and its buttons. */
-.again-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 9px 0 12px; /* a little air between the offer and its buttons */
-}
-
 /* A card in the conversation: what Ombro offers, and the buttons that answer it along its foot. */
 .flow-card {
   margin: 4px 0 14px;
@@ -3504,10 +3497,34 @@ input[type="checkbox"]:not([role="switch"]) {
   line-height: 1.4;
 }
 
-.flow-card-words p {
+.flow-card-about {
   margin: 5px 0 0;
   font-size: 14px;
   line-height: 1.45;
+}
+
+/* A question's own words: Markdown, at the card's size, or plain with its lines kept. */
+.flow-card-about .line {
+  max-width: none;
+  margin: 0;
+  font: inherit;
+}
+
+.flow-card-about .plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.flow-card-about .line-items {
+  margin-top: 8px;
+}
+
+.flow-card-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .flow-card-close {
