@@ -121,6 +121,19 @@ def test_the_next_waits_while_one_is_unread(home):
     assert told(home) == ["settings", "folder"]
 
 
+def test_one_back_from_its_snooze_is_unread_again(home):
+    run(home, 0, 0.25, reading=False)
+    [tip] = hub.items(home)
+    hub.snooze(home, tip.ref, days(1), now=days(0.5))
+    hub.raise_item(home, title="Clash on Thursday", now=START)
+    tick(home, days(2.5))
+    assert told(home) == ["settings"] and tip.title in digest.build(home, days(2.5))[1]
+    hub.set_status(home, tip.ref, "seen", now=days(2.5))
+    assert tip.title not in digest.build(home, days(2.5))[1]
+    tick(home, days(2.5))
+    assert told(home) == ["settings", "folder"]
+
+
 @pytest.mark.parametrize("action", ["dismiss", "done", "remove"])
 def test_one_dealt_with_never_comes_again_and_the_next_does(home, action):
     run(home, 0, 0.25, reading=False)

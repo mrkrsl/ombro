@@ -133,6 +133,10 @@ class Item:
             return until is not None and until <= now
         return True
 
+    def is_unread(self, now: datetime | None = None) -> bool:
+        """Showing, and not opened yet: new, or back after its snooze."""
+        return self.status in ("new", "snoozed") and self.is_open(now)
+
 
 # -- the folder ---------------------------------------------------------------------
 
@@ -288,8 +292,8 @@ def set_status(home: Home, ref: str, status: str, *, now: datetime | None = None
     now = now or _now()
     with _lock(home):
         item = find(home, ref)
-        if status == "seen" and item.status != "new":
-            return item  # seen only moves new on; it never reopens or closes anything
+        if status == "seen" and not item.is_unread(now):
+            return item  # seen only moves on what's unread: it never reopens or closes anything, nor ends a snooze
         item.meta["status"] = status
         item.meta.pop("snoozed_until", None)
         item.meta[f"{status}_at"] = _stamp(now)
@@ -568,7 +572,7 @@ def page(home: Home, *, now: datetime | None = None) -> list[dict[str, Any]]:
     for it in _all(home):
         if it.status == "dismissed" or (it.status == "snoozed" and not it.is_open(now) and not _expired(it, now)):
             continue
-        fresh = it.status in ("new", "snoozed") and it.is_open(now)
+        fresh = it.is_unread(now)
         add(
             f"i:{it.ref}",
             type="idea" if it.kind == "idea" else "alert",

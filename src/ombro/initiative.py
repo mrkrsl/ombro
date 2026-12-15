@@ -107,7 +107,7 @@ def room(home: Home, now: datetime | None = None) -> int:
     if not most:
         return 0
     ideas = _proper(home, now)
-    if level == "attentive" and any(it.status == "new" and it.is_open(now) for it in ideas):
+    if level == "attentive" and any(it.is_unread(now) for it in ideas):
         return 0
     return max(0, most - _raised_today(ideas, now))
 

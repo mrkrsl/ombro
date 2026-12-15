@@ -113,7 +113,7 @@ TIPS: list[Tip] = [
         since="0.12.0",
         after=timedelta(days=6),
         title="I can use sites you're signed in to",
-        body="Sign in to a site once in my own browser, and jobs whose brief names it can work there as you.",
+        body="Sign in to a site once in my own browser, and I can work there as you when you ask.",
         button="Sign in to a site",
         known=_has_a_sign_in,
         page="settings/browser",
@@ -219,7 +219,7 @@ def raise_due(home: Home, now: datetime) -> list[str]:
     last = max((t for v in shown.values() if (t := hub.parse_time(v))), default=None)
     if last is not None and now - last < GAP:
         return []
-    if any(is_tip(it) and it.status == "new" for it in hub.items(home, now=now)):
+    if any(is_tip(it) and it.is_unread(now) for it in hub.items(home, now=now)):
         return []
     skipped = []
     due = None

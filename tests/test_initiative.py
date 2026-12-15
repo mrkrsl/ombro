@@ -187,6 +187,16 @@ def test_standard_raises_one_a_day_and_none_while_one_is_unread(board):
     assert initiative.room(board, NOW) == 0 and initiative.room(board, tomorrow) == 1
 
 
+def test_an_idea_back_from_its_snooze_is_unread_until_opened(board):
+    it = raised(board, "brief", now=NOW)
+    hub.snooze(board, it.ref, NOW + timedelta(days=1), now=NOW)
+    later = NOW + timedelta(days=2)
+    assert initiative.room(board, NOW + timedelta(hours=20)) == 1  # put off: the next day has its own
+    assert initiative.room(board, later) == 0
+    hub.set_status(board, it.ref, "seen", now=later)
+    assert initiative.room(board, later) == 1
+
+
 def test_keen_raises_up_to_three(board):
     set_proactivity(board, "keen")
     upcoming.add(board, "2026-12-18", "Proposal due", "from chat, 14 Dec", date(2026, 12, 14))

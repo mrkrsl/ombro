@@ -131,7 +131,7 @@ def build(home: Home, now: datetime) -> tuple[str, str]:
         parts.append("**Done overnight**\n" + "\n".join(f"- {x}" for x in overnight[:MAX_LINES]))
 
     still = [it for it in hub.items(home, now=now) if not it.meta.get("digest")]
-    told = [it.title for it in still if tips.is_tip(it) and it.status == "new"]
+    told = [it.title for it in still if tips.is_tip(it) and it.is_unread(now)]
     still = [it for it in still if not tips.is_tip(it)]
     for head, kind in (("Still open", "heads-up"), ("An idea", "idea")):
         titles = [it.title for it in still if it.kind == kind]
