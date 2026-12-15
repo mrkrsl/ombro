@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import type { MemoryLine, MemoryView } from "../../api/types";
+import { useStore } from "../../store/store";
 import { Problem, Saved, useAction, useView } from "./common";
 
 /** "2026-11-11" → "11 Nov". */
@@ -20,6 +21,7 @@ function whose(line: MemoryLine): string {
 export function Memory() {
   const view = useView<MemoryView>("/memory");
   const { run, problem, busy } = useAction();
+  const showSettings = useStore((s) => s.showSettings);
   const [draft, setDraft] = useState<Record<string, MemoryLine[]>>({});
   const [saved, setSaved] = useState(0);
   if (!view.data) return <Problem text={view.problem} />;
@@ -34,7 +36,11 @@ export function Memory() {
       <h1 className="page-title">What Ombro remembers</h1>
       <p className="lede">
         Things Ombro has picked up along the way, kept for each crew. Change or remove anything that's out of date. A
-        line you change becomes yours, and jobs won't rewrite it.
+        line you change becomes yours, and jobs won't rewrite it. Dates Ombro has heard are coming up are in{" "}
+        <button className="link-button" onClick={() => showSettings("watching")}>
+          Watching
+        </button>
+        .
       </p>
       <section className="settings-section">
       {crews.map((c) => {

@@ -169,6 +169,8 @@ class Engine:
         self.instructions = ""
         self.finished = False
         self.nothing_new = False  # a job that tells only what's new found nothing new (finish's nothing_new)
+        self.finish_summary = ""  # the Lead's summary when it finished
+        self.finish_upcoming: list[dict] = []  # dates still to come it found (finish's upcoming)
         # The local date, fixed for the job, so roles do not guess it.
         self.today = prompts.format_date(today or date.today())
 
@@ -642,12 +644,48 @@ class Engine:
         if status == "completed" and self.nothing_new:
             # Nothing new since the last run: it ends quietly, as if its handover had been seen.
             jobs.update_job(self.job_dir, nothing_new=True, seen_at=utc_now())
+        if status == "completed" and self.finish_upcoming:
+            self._note_upcoming()
+        try:
+            self._lookup_step(status)
+        except Exception as e:  # never leave a job without its ending
+            self.journal.write("harness", "warning", f"the look-up's alert couldn't be raised: {type(e).__name__}: {e}")
         self.journal.write("harness", "job_ended", status)
         try:
             memory.add_index_entry(self.home, self.job_dir)
         except OSError as e:
             print(f"ombro: could not add the job to index.md: {e}", file=sys.stderr)
         return status
+
+    def _note_upcoming(self) -> None:
+        """Dates the job found that are still to come: into lead/upcoming.md, for Ombro to look ahead at."""
+        from ombro import upcoming
+
+        noted = []
+        for d in self.finish_upcoming:
+            try:
+                item, new = upcoming.add(
+                    self.home, str(d.get("when") or ""), str(d.get("what") or ""), f"from job {self.job_dir.name}"
+                )
+            except (upcoming.UpcomingError, OSError):
+                continue
+            if new:
+                noted.append(item.line()[2:])
+        if noted:
+            self.journal.write("harness", "upcoming", f"noted {len(noted)} date(s) to look ahead at", dates=noted)
+
+    def _lookup_step(self, status: str) -> None:
+        """A look-up a watch started: its answer goes to the Inbox as the watch's alert."""
+        if not isinstance(jobs.read_job(self.job_dir)[0].get("lookup"), dict):
+            return
+        from ombro import watches
+
+        try:
+            text = (self.job_dir / "report.md").read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        summary = report.summary_of(text) or self.finish_summary
+        watches.finish_lookup(self.home, self.job_dir, status, summary, int(self.gate.snapshot()["total_tokens"]))
 
     def _only_new(self) -> bool:
         """A scheduled job whose schedule tells the person only what's new (read once)."""
@@ -908,6 +946,9 @@ class Engine:
             if outcome not in ("done", "cannot_proceed"):
                 outcome = "done"
             summary = str(tc.arguments.get("summary") or "").strip()
+            self.finish_summary = summary
+            dated = tc.arguments.get("upcoming")
+            self.finish_upcoming = [d for d in dated if isinstance(d, dict)][:10] if isinstance(dated, list) else []
             said = tc.arguments.get("red_team")
             extra = {"red_team": said} if isinstance(said, dict) and self._red_team_stages else {}
             if self._only_new() and outcome == "done" and tc.arguments.get("nothing_new") is True:

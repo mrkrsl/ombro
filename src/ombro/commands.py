@@ -46,6 +46,13 @@ COMMANDS = [
     Command("/stop", "stop a job; it writes its handover first", "session"),
     Command("/open", "open a job's workspace folder", "screen", "open"),
     Command("/approvals", "what waits for your approval", "screen", "approvals"),
+    Command("/inbox", "everything that wants your attention: approvals, alerts, ideas", "screen", "approvals"),
+    Command(
+        "/watching",
+        "what Ombro keeps an eye on: calendars, notes, pages, what's coming up",
+        "screen",
+        "settings/watching",
+    ),
     Command("/schedule", "scheduled jobs; /schedule add <spec> <when> puts one on a schedule", "screen", "scheduled"),
     Command("/crew", "crews and their roles", "screen", "settings/crews"),
     Command("/role", "add or edit a role", "flow"),

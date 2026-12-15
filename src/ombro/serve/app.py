@@ -573,6 +573,9 @@ PREFERENCE_KEYS = {
     "instructions": str,
     "outward": str,
     "thinking": str,
+    "proactivity": str,
+    "quiet_hours": str,
+    "digest_at": str,
 }
 
 
@@ -772,6 +775,16 @@ def _action_routes(s: Serve) -> list[Route]:
             raise HttpError(400, str(e)) from None
         return views.watch_list(home)
 
+    def set_not_interested(r: Request, data: dict[str, Any]) -> Any:
+        """What Ombro shouldn't suggest, as kept after lines were taken out on the Watching page."""
+        from ombro import followups
+
+        lines = data.get("lines")
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            raise HttpError(400, "send `lines`: the lines to keep")
+        followups.keep_only(home, lines)
+        return views.watch_list(home)
+
     def remove_calendar(r: Request) -> Any:
         from ombro import calendars
 
@@ -838,7 +851,17 @@ def _action_routes(s: Serve) -> list[Route]:
 
     def preferences(r: Request, data: dict[str, Any]) -> Any:
         from ombro.outward import PRESETS
-        from ombro.settings import THEMES, set_instructions, set_outward, set_preference, set_thinking
+        from ombro.settings import (
+            THEMES,
+            SetupError,
+            set_digest_at,
+            set_instructions,
+            set_outward,
+            set_preference,
+            set_proactivity,
+            set_quiet_hours,
+            set_thinking,
+        )
         from ombro.thinking import LEVELS
 
         for key, value in data.items():
@@ -852,7 +875,19 @@ def _action_routes(s: Serve) -> list[Route]:
                 raise HttpError(400, f"the approval mode is one of {', '.join(PRESETS)}")
             if key == "thinking" and value not in LEVELS:
                 raise HttpError(400, f"thinking is one of {', '.join(LEVELS)}")
+        try:
+            for key, value in data.items():
+                if key == "proactivity":
+                    set_proactivity(home, value)
+                elif key == "quiet_hours":
+                    set_quiet_hours(home, value)
+                elif key == "digest_at":
+                    set_digest_at(home, value)
+        except SetupError as e:
+            raise HttpError(400, str(e)) from None
         for key, value in data.items():
+            if key in ("proactivity", "quiet_hours", "digest_at"):
+                continue
             if key == "instructions":
                 set_instructions(home, value)  # the profile, in its own file
             elif key == "outward":
@@ -1038,6 +1073,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/calendars", _handler(add_calendar, status=201, with_body=True), methods=["POST"]),
         Route("/calendars/{name}", _handler(remove_calendar), methods=["DELETE"]),
         Route("/upcoming", _handler(set_upcoming, with_body=True), methods=["PUT"]),
+        Route("/not-interested", _handler(set_not_interested, with_body=True), methods=["PUT"]),
         Route("/jobs/seen", _handler(seen_all, after=after), methods=["POST"]),
         Route("/jobs/{job_id}/seen", _handler(seen, after=after), methods=["POST"]),
         Route("/jobs/clear", _handler(clear_all, after=after), methods=["POST"]),

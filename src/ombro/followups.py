@@ -76,6 +76,17 @@ def not_interested(home: Home, what: str, today: date | None = None, label: str 
     _write(home, [*_lines(home), f"- {(today or date.today()).isoformat()}: {text}"])
 
 
+def lines(home: Home) -> list[str]:
+    """What's kept, as written ("2026-12-14: Alert: …"), newest last."""
+    return [ln[2:] for ln in _lines(home)]
+
+
+def keep_only(home: Home, kept: list[str]) -> None:
+    """Keep only these lines (as `lines` gave them): the rest are forgotten."""
+    wanted = set(kept)
+    _write(home, [ln for ln in _lines(home) if ln[2:] in wanted])
+
+
 def declined(home: Home, task: str, today: date | None = None) -> None:
     """You said no to a suggested next task."""
     not_interested(home, task, today)

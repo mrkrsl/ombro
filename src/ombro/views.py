@@ -655,8 +655,8 @@ def watch_list(home: Home) -> vt.WatchList:
     """Settings › Watching: every watch, the calendars it can read, and today's tokens."""
     from datetime import datetime, timezone
 
-    from ombro import calendars, upcoming, watches
-    from ombro.settings import format_duration
+    from ombro import calendars, folders, followups, upcoming, watches
+    from ombro.settings import format_duration, load_tool_settings
 
     now = datetime.now(timezone.utc)
     rows: list[vt.WatchRow] = []
@@ -696,6 +696,9 @@ def watch_list(home: Home) -> vt.WatchList:
             for i in upcoming.ahead(home)
         ],
         "upcoming_text": "\n".join(i.line() for i in upcoming.items(home)),
+        "not_interested": followups.lines(home),
+        "composio": bool(load_tool_settings(home).composio),
+        "folders": sorted(folders.load(home)[0]),
     }
 
 
@@ -805,6 +808,9 @@ def preferences(home: Home) -> vt.Preferences:
         "background_feed": p.background_feed,
         "notifications": p.notifications,
         "open_handover": p.open_handover,
+        "proactivity": p.proactivity,
+        "quiet_hours": p.quiet_hours,
+        "digest_at": p.digest_at,
         "thinking": p.thinking or thinking.DEFAULT,
         "thinking_set": bool(p.thinking),
         "files": {"config": str(home.preferences_config), "instructions": str(home.instructions)},

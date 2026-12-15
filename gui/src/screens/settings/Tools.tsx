@@ -745,6 +745,7 @@ function BuiltinForm({ tool, tools, onDone, onCancel }: {
 }
 
 export function Tools() {
+  const showSettings = useStore((st) => st.showSettings);
   const tools = useView<ToolList>("/tools");
   const { run, problem } = useAction();
   const removal = useRemoval();
@@ -813,6 +814,13 @@ export function Tools() {
       <h1 className="page-title">Connected tools</h1>
       <p className="lede">
         The MCP servers, APIs and Composio services your crews can use on their jobs. These are currently offered to every crew member.
+      </p>
+      <p className="field-hint">
+        Just want Ombro to keep an eye on your calendar? Paste its link in{" "}
+        <button className="link-button" onClick={() => showSettings("watching")}>
+          Watching
+        </button>
+        .
       </p>
       <Problem text={tools.problem} />
       {t && (

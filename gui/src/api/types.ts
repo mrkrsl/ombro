@@ -697,6 +697,7 @@ export interface Preferences {
   background_feed: boolean;
   default_crew: string;
   default_crew_title: string;
+  digest_at?: string;
   editor: string;
   files: {
     [k: string]: string;
@@ -707,6 +708,8 @@ export interface Preferences {
   notifications: boolean;
   open_handover: boolean;
   outward: string;
+  proactivity?: string;
+  quiet_hours?: string;
   theme: string;
   thinking: string;
   thinking_set: boolean;
@@ -1517,6 +1520,9 @@ export interface WatchList {
   calendars: {
     [k: string]: string;
   }[];
+  composio: boolean;
+  folders: string[];
+  not_interested: string[];
   tokens_today: number;
   upcoming: UpcomingRow[];
   upcoming_text: string;

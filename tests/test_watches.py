@@ -29,6 +29,14 @@ def vevent(uid, start, end, summary, location="", extra=""):
     )
 
 
+@pytest.fixture(autouse=True)
+def no_digest(home):
+    """The morning digest has tests of its own (test_proactivity_levels)."""
+    from ombro.settings import set_digest_at
+
+    set_digest_at(home, "")
+
+
 class Feed:
     """The calendar's server: what it serves now, and the requests it saw."""
 
@@ -602,3 +610,34 @@ def test_the_cli_adds_a_web_watch(home):
     assert main(["watch", "add", "flight", "--sites", "https://flights.example/lis", "--rule", "under £80"]) == 0
     w = watches.find(home, "flight")
     assert (w.source, w.sites, w.rule) == ("web", ["https://flights.example/lis"], "under £80")
+
+
+# -- the Watching page's routes -----------------------------------------------------------------
+
+
+def test_watching_page_routes(home):
+    from starlette.testclient import TestClient
+
+    from ombro import followups
+    from ombro.serve.app import build_app
+
+    token = "t0ken-for-tests"
+    headers = {"Authorization": f"Bearer {token}", "Origin": "tauri://localhost"}
+    c = TestClient(build_app(token, home=home), base_url="http://127.0.0.1")
+    r = c.put(
+        "/preferences",
+        headers=headers,
+        json={"proactivity": "keen", "quiet_hours": "23:00-07:00", "digest_at": "08:15"},
+    )
+    assert r.status_code == 200
+    p = r.json()
+    assert (p["proactivity"], p["quiet_hours"], p["digest_at"]) == ("keen", "23:00-07:00", "08:15")
+    for bad in ({"proactivity": "eager"}, {"quiet_hours": "late"}, {"digest_at": "25:00"}):
+        assert c.put("/preferences", headers=headers, json=bad).status_code == 400
+    followups.not_interested(home, "Standing 1:1 moved", label="Alert")
+    followups.declined(home, "Tidy the inbox again")
+    v = c.get("/watches", headers=headers).json()
+    assert len(v["not_interested"]) == 2 and v["composio"] is False and v["allowance"] == watches.ALLOWANCE["keen"]
+    keep = [ln for ln in v["not_interested"] if "Tidy" in ln]
+    v = c.put("/not-interested", headers=headers, json={"lines": keep}).json()
+    assert v["not_interested"] == keep and "Standing" not in followups.declined_text(home)

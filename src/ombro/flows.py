@@ -239,6 +239,43 @@ class Flows:
 
     # -- approvals (10e) ----------------------------------------------------------
 
+    def cmd_inbox(self, words: list[str], rest: str) -> None:
+        """/inbox [done|dismiss|snooze|seen <ref>]: what wants your attention, or one item's action."""
+        from ombro import inbox
+
+        action = words[0].lower().replace("-", "_") if words else "list"
+        if action != "list":
+            if len(words) < 2:
+                self.say(f"Say which item: /inbox {words[0]} <ref>.")
+                return
+            try:
+                inbox.act(self.home, words[1], action, until=" ".join(words[2:]))
+            except (inbox.InboxError, LookupError) as e:
+                self.say(str(e))
+                return
+            self.say(f"{words[1]}: {action.replace('_', ' ')}.")
+            return
+        rows = inbox.feed(self.home)
+        if not rows:
+            self.say("Nothing in your Inbox.")
+            return
+        labels = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
+        self.say("\n".join(f"{labels.get(r['kind'], r['kind'])}: {r['title']}  ({r['ref']})" for r in rows[:20]))
+
+    def cmd_watching(self, words: list[str], rest: str) -> None:
+        """/watching: the watches, the calendars they read and what's coming up."""
+        from ombro import views
+
+        v = views.watch_list(self.home)
+        lines = [
+            f"{w['title']}: {w['source']}, every {w['every']}{'' if w['enabled'] else ' (off)'}" for w in v["watches"]
+        ]
+        lines = lines or ["No watches yet. Ask Ombro to keep an eye on your calendar, a notes folder or a page."]
+        if v["upcoming"]:
+            lines.append("Coming up: " + "; ".join(f"{u['day']} {u['text']}" for u in v["upcoming"][:5]))
+        lines.append(f"Watches used {v['tokens_today']:,} of {v['allowance']:,} tokens today.")
+        self.say("\n".join(lines))
+
     def cmd_approvals(self, words: list[str], rest: str) -> None:
         action = words[0].lower() if words else "list"
         refs = words[1:]

@@ -129,7 +129,10 @@ class Plan:
 def plan(item: inbox.Item, *, proactivity: str, banners: bool, quiet_hours: str, now: datetime) -> Plan:
     if proactivity == "off":
         return Plan()
-    if item.urgency == "now":
+    if item.meta.get("digest"):
+        # The morning digest: to the chat app, and a banner only on keen.
+        p = Plan(banner=banners and proactivity == "keen", chat=True)
+    elif item.urgency == "now":
         p = Plan(banner=banners, chat=True)
     elif item.urgency == "today" and proactivity == "keen":
         p = Plan(banner=banners)
@@ -258,7 +261,9 @@ def run(home: Home, out: Out, *, now: datetime | None = None, everything: bool =
             )
             if p.hold_until is not None or not (p.banner or p.chat):
                 continue
-            send(f"i:{it.ref}", it.title, _first_line(it.body), p.banner, p.chat)
+            # The digest goes whole (to the chat app especially); other alerts by their first line.
+            body = it.body.replace("**", "") if it.meta.get("digest") else _first_line(it.body)
+            send(f"i:{it.ref}", it.title, body, p.banner, p.chat)
 
         if everything and prefs.notifications:
             _jobs_and_approvals(home, led, t, send)

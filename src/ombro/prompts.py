@@ -513,6 +513,14 @@ LEAD_TOOLS = [
                 "properties": {
                     "outcome": {"type": "string", "enum": ["done", "cannot_proceed"]},
                     "summary": {"type": "string", "description": "One paragraph on how the job ended."},
+                    "upcoming": {
+                        "type": "array",
+                        "description": "Optional: future dates found to remind them of (deadline, appointment).",
+                        "items": {
+                            "type": "object",
+                            "properties": {"when": {"type": "string"}, "what": {"type": "string"}},
+                        },
+                    },
                 },
                 "required": ["outcome", "summary"],
             },
