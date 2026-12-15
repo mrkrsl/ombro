@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, Paperclip } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { reportSummary, splitReport, type Line } from "../store/conversation";
-import type { Screen } from "../store/store";
+import type { Place } from "../store/store";
 import { useStore } from "../store/store";
 import { unreachable } from "../api/serve";
 import { bringForward, isMac, whenVisible } from "../platform";
@@ -107,7 +107,7 @@ function LineView({ line, typing = "" }: { line: Line; typing?: string }) {
       return (
         <div className="line note done">
           {line.text}{" "}
-          <button className="link-button" onClick={() => show(line.screen as Screen, line.args)}>
+          <button className="link-button" onClick={() => show(line.screen as Place, line.args)}>
             Open {line.screen[0].toUpperCase() + line.screen.slice(1)}
           </button>
         </div>

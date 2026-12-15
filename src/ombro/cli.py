@@ -897,7 +897,7 @@ def cmd_chat(args) -> int:
 
         want = args.resume.strip().lower()
         past = [c for c in views.chat_list(home) if not want or want in c["title"].lower() or want in c["name"]]
-        past.sort(key=lambda c: (c["updated_at"], c["name"]), reverse=True)  # the newest, pinned or not
+        past.sort(key=lambda c: (c["updated_at"], c["name"]), reverse=True)  # the newest, starred or not
         if not past:
             raise CliError(f"No saved chat matches {args.resume!r}. `ombro chats` lists them.")
         chat.reopen(Path(past[0]["path"]))
@@ -915,10 +915,10 @@ def cmd_chats(args) -> int:
     if not rows:
         print("No saved chats yet.")
         return 0
-    from ombro.chat import PIN
+    from ombro.chat import STAR
 
     for c in rows[:40]:
-        print(f"{c['when']:<16} {PIN if c['pinned'] else ''}{c['title']}")
+        print(f"{c['when']:<16} {STAR if c['pinned'] else ''}{c['title']}")
     print("\nCarry one on with `ombro chat --resume <part of its title>`.")
     return 0
 
@@ -1333,35 +1333,32 @@ def cmd_watch(args) -> int:
     return 0
 
 
-INBOX_LABELS = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
-
-
-def cmd_inbox(args) -> int:
-    """`ombro inbox`: everything that wants your attention; and its actions on one item."""
-    from ombro import inbox, views
+def cmd_hub(args) -> int:
+    """`ombro hub`: everything that wants your attention; and its actions on one item."""
+    from ombro import hub, views
 
     home = _home()
     action = args.action or "list"
     if action == "list":
-        view = views.inbox_view(home, args.kind)
+        view = views.hub_view(home, args.kind)
         if args.json:
             _print_json(view)
             return 0
         if not view["items"]:
-            print("Nothing in your Inbox.")
+            print("Nothing in the Hub.")
             return 0
         for row in view["items"]:
             when = (row["when"] or "")[:16].replace("T", " ")
-            print(f"{INBOX_LABELS.get(row['kind'], row['kind']):<10} {row['ref']:<44} {when:<16}  {row['title']}")
+            print(f"{hub.KIND_LABELS.get(row['kind'], row['kind']):<10} {row['ref']:<44} {when:<16}  {row['title']}")
         if view["counts"]["needs_you"]:
             print("\nDecide approvals with `ombro approvals approve|decline <ref>`.")
         return 0
     if not args.ref:
-        print(f"Say which item: ombro inbox {action} <ref> (see `ombro inbox`).", file=sys.stderr)
+        print(f"Say which item: ombro hub {action} <ref> (see `ombro hub`).", file=sys.stderr)
         return 2
     try:
-        result = inbox.act(home, args.ref, action.replace("-", "_"), until=args.until or "")
-    except (inbox.InboxError, LookupError) as e:
+        result = hub.act(home, args.ref, action.replace("-", "_"), until=args.until or "")
+    except (hub.HubError, LookupError) as e:
         print(str(e), file=sys.stderr)
         return 1
     if args.json:
@@ -1723,7 +1720,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.set_defaults(func=cmd_chat)
 
-    s = sub.add_parser("chats", help="saved chats by title, pinned first, then most recent first")
+    s = sub.add_parser("chats", help="saved chats by title, starred first, then most recent first")
     s.add_argument("--json", action="store_true", help="print JSON, for interfaces")
     s.set_defaults(func=cmd_chats)
 
@@ -1928,18 +1925,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true", help="for list: print JSON, for interfaces")
     s.set_defaults(func=cmd_watch)
 
-    s = sub.add_parser("inbox", help="everything that wants your attention: approvals, finished jobs, alerts, ideas")
+    s = sub.add_parser("hub", help="everything that wants your attention: approvals, finished jobs, alerts, ideas")
     s.add_argument(
         "action",
         nargs="?",
-        choices=["list", "seen", "done", "dismiss", "not-this-kind", "snooze"],
+        choices=["list", "star", "unstar", "remove", "restore", "seen", "done", "dismiss", "not-this-kind", "snooze"],
         help="default: list",
     )
-    s.add_argument("ref", nargs="?", help="an item's ref, from `ombro inbox`")
+    s.add_argument("ref", nargs="?", help="an item's ref, from `ombro hub`")
     s.add_argument("--kind", help="for list: only these kinds (needs-you, done, heads-up, idea; comma-separated)")
     s.add_argument("--until", help='for snooze: "1h", "3h", "tomorrow", or an ISO time (default 1h)')
     s.add_argument("--json", action="store_true", help="print JSON, for interfaces")
-    s.set_defaults(func=cmd_inbox)
+    s.set_defaults(func=cmd_hub)
 
     s = sub.add_parser("approvals", help="what waits for your approval: list, show, approve, decline, edit, resolve")
     s.add_argument(

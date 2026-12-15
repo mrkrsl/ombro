@@ -14,7 +14,7 @@ An API lives in tools.md under `apis:`:
 
 Every crew member is offered it. A role gets `api.<name>.get` (GET only: a lookup) and
 `api.<name>.request` (any method: a change of the API's class, so it follows the outward presets and
-may wait in Approvals). An API whose class is read-only has one tool, `api.<name>.request`, that takes
+may wait in the Hub). An API whose class is read-only has one tool, `api.<name>.request`, that takes
 any method as a lookup: some APIs search with POST.
 
 Some APIs act on a GET (a bot's /sendMessage?text=…, a webhook, a trigger), so a GET isn't always a

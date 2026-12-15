@@ -5,7 +5,7 @@ export type ShortcutAction =
   | "sidebar"
   | "inspector"
   | "settings"
-  | "jobs"
+  | "hub"
   | "approvals"
   | "scheduled"
   | "commands";
@@ -20,7 +20,7 @@ export const SHORTCUTS: { key: string; shift: boolean; action: ShortcutAction; l
   // Beside Cmd B for the sidebar: Shift for the panel on the other side.
   { key: "b", shift: true, action: "inspector", label: "Show or hide the side panel" },
   { key: ",", shift: false, action: "settings", label: "Settings" },
-  { key: "j", shift: false, action: "jobs", label: "Jobs" },
+  { key: "j", shift: false, action: "hub", label: "Hub" },
   // Cmd A stays Select All in the input box.
   { key: "a", shift: true, action: "approvals", label: "Approvals" },
   { key: "d", shift: false, action: "scheduled", label: "Scheduled" },

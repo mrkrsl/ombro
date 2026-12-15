@@ -200,7 +200,7 @@ def test_an_api_that_only_reads_or_changes_your_own_things_is_not_asked_about(ho
 
 
 def test_the_briefs_answer_lets_an_api_change_run_in_the_job(home, api, job):
-    """Allowed in the brief, the API's change runs at once rather than waiting in Approvals."""
+    """Allowed in the brief, the API's change runs at once rather than waiting in the Hub."""
     save = fake.call(
         "api__podcasts__request",
         {

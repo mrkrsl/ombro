@@ -158,7 +158,7 @@ function When({
         <Info label="About telling you only what's new">
           <p>
             Each run compares what it finds with the last run's handover. If nothing has changed, it ends quietly: no
-            notification, and it doesn't wait in Jobs as new. Good for searches you repeat, like job listings or prices.
+            notification, and it isn't new in the Hub. Good for searches you repeat, like job listings or prices.
           </p>
         </Info>
       </span>

@@ -21,7 +21,7 @@ folder can go back to them. An address a role builds with private words in it ca
 opened before, because it would have been held the first time. The record is one-way hashes in
 `run/opened`, not a readable history.
 
-Only then does the user decide: a held form waits in Approvals (in chat, the user is asked).
+Only then does the user decide: a held form waits in the Hub (in chat, the user is asked).
 Text typed and addresses opened are recorded, for the report.
 
 The material is the same the engine already marks as read (its taint);

@@ -1,4 +1,4 @@
-"""Reach: which Inbox items become banners and chat-app messages, and when they stay quiet."""
+"""Reach: which Hub items become banners and chat-app messages, and when they stay quiet."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from ombro import inbox, mdfile, outbox, reach, schedules
+from ombro import hub, mdfile, outbox, reach, schedules
 from ombro.settings import load_preferences, set_preference, set_proactivity, set_quiet_hours
 
 # Midday local time, well clear of the default quiet hours.
@@ -31,7 +31,7 @@ def started(home):
 
 
 def alert(home, title="Clash on Thursday", urgency="now", now=NOON, **kw):
-    item, _ = inbox.raise_item(home, title=title, key=kw.pop("key", title), urgency=urgency, now=now, **kw)
+    item, _ = hub.raise_item(home, title=title, key=kw.pop("key", title), urgency=urgency, now=now, **kw)
     return item
 
 
@@ -163,8 +163,8 @@ def test_a_tick_with_nothing_running_shows_banners_itself(started, banners_shown
     titles = [t for t, _ in banners_shown]
     bodies = [b for _, b in banners_shown]
     assert "Leave now for the dentist" in titles
-    assert "2 jobs finished. Their handovers are in Jobs." in bodies
-    assert "An approval is requested in your Inbox." in bodies
+    assert "2 jobs finished. Their handovers are in the Hub." in bodies
+    assert "An approval is requested in the Hub." in bodies
     shown = len(banners_shown)
     schedules.tick(started)
     assert len(banners_shown) == shown  # told once
@@ -187,14 +187,14 @@ def test_what_serve_told_isnt_told_again_by_a_tick(started, banners_shown):
 
 def test_serve_publishes_notices(home):
     from ombro.serve.app import ServeOut
-    from ombro.serve.live import Hub
+    from ombro.serve.live import Relay
 
-    hub = Hub()
+    relay = Relay()
     seen = []
-    hub.listeners.append(seen.append)
-    reach.run(home, ServeOut(hub), now=NOON - timedelta(hours=1))
+    relay.listeners.append(seen.append)
+    reach.run(home, ServeOut(relay), now=NOON - timedelta(hours=1))
     item = alert(home)
-    reach.run(home, ServeOut(hub), now=NOON)
+    reach.run(home, ServeOut(relay), now=NOON)
     assert seen == [
         {
             "type": "notice",
@@ -214,9 +214,9 @@ def test_the_chat_app_words():
     assert words.notice(m, full=True) == "🔔 <b>Clash &lt;Thursday&gt;</b>\nMove one?"
     assert "Open Ombro" in words.notice(m, full=False)
     rows = [{"kind": "needs-you", "title": "Post it"}, {"kind": "heads-up", "title": "Clash"}]
-    text = words.inbox_list(rows, full=True)
-    assert "Needs you: 1, Heads-up: 1" in text and "/approvals" in text
-    assert words.inbox_list([], full=True) == "Nothing in your Inbox."
+    text = words.hub_list(rows, full=True)
+    assert "Approval: 1, Alert: 1" in text and "/approvals" in text
+    assert words.hub_list([], full=True) == "Nothing in the Hub."
 
 
 def test_the_app_binary_is_found_next_to_a_frozen_sidecar(tmp_path, monkeypatch):

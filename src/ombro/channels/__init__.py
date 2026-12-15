@@ -2,7 +2,7 @@
 
 A chat app is a supporting way in, not the main interface. The bridge (bridge.py) runs inside
 whichever serve owns the home: the desktop app's own serve while the app runs, or a server's,
-always. It is one more listener on the hub: what Ombro says goes out as chat messages, and what
+always. It is one more listener on the relay: what Ombro says goes out as chat messages, and what
 you send comes in as the same calls the app makes.
 
 - base.py: what an adapter for one chat app does, and the messages that pass through it.

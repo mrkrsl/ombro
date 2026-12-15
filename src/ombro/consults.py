@@ -1,6 +1,6 @@
 """Consults: the Lead asks one crew member something, mid-chat, and the chat carries on.
 
-A consult is not a job. There's no planner, no handover and nothing in Jobs: one role gets a short
+A consult is not a job. There's no planner, no handover and nothing in the Hub: one role gets a short
 request from the Lead, works on it with its own model, skills and tools, and its answer comes back
 into the chat, credited to it. It runs in a thread of the chat's process, in a small folder of the
 chat's own (Files/chats/<chat id>/consults/<id>/), laid out as a job's folder is, so the role runs
@@ -9,7 +9,7 @@ exactly as it does in a job (ombro.engine), under smaller limits.
 A consult can do what the role can in a job: read, write in the folders shared for writing (backed
 up first, as a job's are), and use outside services. What a job would stage for approval, and
 anything that reaches people outside, is asked of the user in the chat instead, in the crew
-member's name; nothing waits in Approvals. If nobody answers (the user has stepped away), that
+member's name; nothing waits in the Hub. If nobody answers (the user has stepped away), that
 step isn't done and the answer says so.
 
 A consult is for quick work. One that turns out bigger stops early and says so, and the Lead

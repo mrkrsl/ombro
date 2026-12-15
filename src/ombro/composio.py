@@ -14,7 +14,7 @@ Composio marks read-only is a lookup. Where Composio says nothing, a name that s
 word (GET_, LIST_, FIND_…) is a lookup only if no other word in it says it makes or changes something
 (FIND_OR_CREATE, GET_SHARE_LINK, FETCH_AND_MARK_READ): those are classed as changes.
 `ombro tools composio` shows each tool's class and where it came from. A tool whose name sends to other people, deletes or spends is external and waits
-in Approvals; any other change in the organisation's own document tools (Sheets, Docs, Drive,
+in the Hub; any other change in the organisation's own document tools (Sheets, Docs, Drive,
 Notion and the like, OWN_TOOLKITS) or to a draft is internal, so a brief that asks for a sheet gets
 it made and formatted without asking. Anything else follows `class:` above.
 

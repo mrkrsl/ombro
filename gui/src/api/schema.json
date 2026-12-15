@@ -68,8 +68,8 @@
         "folders": {
           "$ref": "#/$defs/FolderList"
         },
-        "inbox": {
-          "$ref": "#/$defs/InboxView"
+        "hub": {
+          "$ref": "#/$defs/HubPage"
         },
         "input_reply": {
           "$ref": "#/$defs/InputReply"
@@ -187,7 +187,7 @@
         "chat_detail",
         "approval",
         "approval_detail",
-        "inbox",
+        "hub",
         "watches",
         "keys",
         "schedule",
@@ -1908,40 +1908,8 @@
       "title": "Form",
       "type": "object"
     },
-    "InboxCounts": {
-      "properties": {
-        "done": {
-          "type": "integer"
-        },
-        "heads_up": {
-          "type": "integer"
-        },
-        "idea": {
-          "type": "integer"
-        },
-        "needs_you": {
-          "type": "integer"
-        },
-        "new": {
-          "type": "integer"
-        },
-        "total": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "needs_you",
-        "done",
-        "heads_up",
-        "idea",
-        "total",
-        "new"
-      ],
-      "title": "InboxCounts",
-      "type": "object"
-    },
-    "InboxRow": {
-      "description": "One thing in the Inbox. `ref` says where it lives: a:<approval>, j:<job id> or i:<item>.",
+    "HubItem": {
+      "description": "One line of the app's Hub: a job, an approval or an alert. `ref` as in HubRow.",
       "properties": {
         "action": {
           "type": "string"
@@ -1955,16 +1923,30 @@
         "job_id": {
           "type": "string"
         },
-        "kind": {
+        "preview": {
           "type": "string"
         },
         "ref": {
           "type": "string"
         },
+        "removable": {
+          "type": "boolean"
+        },
         "site": {
           "type": "string"
         },
         "source": {
+          "type": "string"
+        },
+        "starred": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "new",
+            "completed"
+          ],
           "type": "string"
         },
         "status": {
@@ -1973,7 +1955,15 @@
         "title": {
           "type": "string"
         },
-        "urgency": {
+        "tool": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "job",
+            "approval",
+            "alert"
+          ],
           "type": "string"
         },
         "when": {
@@ -1982,36 +1972,36 @@
       },
       "required": [
         "ref",
-        "kind",
+        "type",
+        "state",
+        "starred",
+        "removable",
         "title",
+        "preview",
         "body",
         "when",
-        "urgency",
         "status",
         "source",
         "job_id",
-        "approval"
+        "approval",
+        "tool"
       ],
-      "title": "InboxRow",
+      "title": "HubItem",
       "type": "object"
     },
-    "InboxView": {
+    "HubPage": {
       "properties": {
-        "counts": {
-          "$ref": "#/$defs/InboxCounts"
-        },
         "items": {
           "items": {
-            "$ref": "#/$defs/InboxRow"
+            "$ref": "#/$defs/HubItem"
           },
           "type": "array"
         }
       },
       "required": [
-        "items",
-        "counts"
+        "items"
       ],
-      "title": "InboxView",
+      "title": "HubPage",
       "type": "object"
     },
     "InputReply": {
@@ -3198,7 +3188,7 @@
       "type": "object"
     },
     "NoticeMessage": {
-      "description": "Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if\n`chat`. Sent once.",
+      "description": "Something in the Hub can't wait (ombro.reach): a banner, if `banner`, and the chat app, if\n`chat`. Sent once.",
       "properties": {
         "banner": {
           "type": "boolean"

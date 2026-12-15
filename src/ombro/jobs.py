@@ -428,7 +428,7 @@ class StillRunning(ValueError):
 
 
 def clear_job(job_dir: Path) -> bool:
-    """Hide a finished job from the app's Jobs list. Nothing is deleted: its folder, report and
+    """Hide a finished job from the app's Hub. Nothing is deleted: its folder, report and
     files stay where chats, approvals and schedules may point. It counts as seen. Returns True if
     it was not cleared before. A running job can't be cleared."""
     with job_lock(job_dir):
@@ -439,23 +439,27 @@ def clear_job(job_dir: Path) -> bool:
             return False
         now = utc_now()
         meta["cleared_at"] = now
-        meta["seen_at"] = meta.get("seen_at") or now
+        if not meta.get("seen_at"):
+            meta["seen_at"] = now
+            meta["cleared_unseen"] = True  # put back, it is new again
         mdfile.write(Path(job_dir) / "job.md", meta, body or JOB_BODY)
     return True
 
 
 def restore_job(job_dir: Path) -> bool:
-    """Put a cleared job back on the Jobs list. Returns True if it was cleared."""
+    """Put a cleared job back in the Hub. Returns True if it was cleared."""
     with job_lock(job_dir):
         meta, body = read_job(job_dir)
         if not meta.pop("cleared_at", None):
             return False
+        if meta.pop("cleared_unseen", None):
+            meta.pop("seen_at", None)
         mdfile.write(Path(job_dir) / "job.md", meta, body or JOB_BODY)
     return True
 
 
 def clear_finished(home: Home) -> int:
-    """Clear every finished job from the Jobs list; running ones stay. Returns how many."""
+    """Clear every finished job from the Hub; running ones stay. Returns how many."""
     n = 0
     for d in all_jobs(home):
         try:

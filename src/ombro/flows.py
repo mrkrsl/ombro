@@ -239,28 +239,29 @@ class Flows:
 
     # -- approvals (10e) ----------------------------------------------------------
 
-    def cmd_inbox(self, words: list[str], rest: str) -> None:
-        """/inbox [done|dismiss|snooze|seen <ref>]: what wants your attention, or one item's action."""
-        from ombro import inbox
+    def cmd_hub(self, words: list[str], rest: str) -> None:
+        """/hub [done|dismiss|snooze|seen <ref>]: what wants your attention, or one item's action."""
+        from ombro import hub
 
         action = words[0].lower().replace("-", "_") if words else "list"
         if action != "list":
             if len(words) < 2:
-                self.say(f"Say which item: /inbox {words[0]} <ref>.")
+                self.say(f"Say which item: /hub {words[0]} <ref>.")
                 return
             try:
-                inbox.act(self.home, words[1], action, until=" ".join(words[2:]))
-            except (inbox.InboxError, LookupError) as e:
+                hub.act(self.home, words[1], action, until=" ".join(words[2:]))
+            except (hub.HubError, LookupError) as e:
                 self.say(str(e))
                 return
             self.say(f"{words[1]}: {action.replace('_', ' ')}.")
             return
-        rows = inbox.feed(self.home)
+        rows = hub.feed(self.home)
         if not rows:
-            self.say("Nothing in your Inbox.")
+            self.say("Nothing in the Hub.")
             return
-        labels = {"needs-you": "Needs you", "done": "Done", "heads-up": "Heads-up", "idea": "Idea"}
-        self.say("\n".join(f"{labels.get(r['kind'], r['kind'])}: {r['title']}  ({r['ref']})" for r in rows[:20]))
+        self.say(
+            "\n".join(f"{hub.KIND_LABELS.get(r['kind'], r['kind'])}: {r['title']}  ({r['ref']})" for r in rows[:20])
+        )
 
     def cmd_watching(self, words: list[str], rest: str) -> None:
         """/watching: the watches, the calendars they read and what's coming up."""

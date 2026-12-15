@@ -74,11 +74,11 @@ describe("slash commands answered in the app", () => {
     expect(useStore.getState().screen).toBe("report");
   });
 
-  it("/jobs with more after it is still the Jobs page", async () => {
+  it("/jobs with more after it is still the Hub's jobs", async () => {
     const api = serve();
     useStore.setState({ api: api as unknown as Client });
     await useStore.getState().send("/jobs extra");
-    expect(useStore.getState().screen).toBe("jobs");
+    expect(useStore.getState()).toMatchObject({ screen: "hub", hubFilter: "jobs" });
     expect(api.post).not.toHaveBeenCalled(); // not sent to a chat as an unknown command
   });
 });

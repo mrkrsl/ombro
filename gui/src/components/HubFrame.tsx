@@ -1,0 +1,152 @@
+// What the Hub's list and its items' pages share: the menu at the left (it folds to its icons),
+// the badge saying what an item is, its star, and the head of an item's page.
+
+import type { ReactElement, ReactNode } from "react";
+import { ArrowLeft, Bell, Check, Layers, Menu, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
+import type { HubItem } from "../api/types";
+import { counted, hubDate, ofFilter, type HubFilter } from "../store/hub";
+import { useStore } from "../store/store";
+
+const PARTS: [HubFilter, string, ReactElement][] = [
+  ["all", "All", <Layers key="a" size={22} />],
+  ["approvals", "Approvals", <Check key="p" size={22} />],
+  ["jobs", "Jobs", <SquarePlay key="j" size={22} />],
+  ["alerts", "Alerts", <Bell key="l" size={22} />],
+];
+
+/** The Hub's menu. Its counts are of what's new; on the list, two switches under a rule hide the
+ * running and the completed items (they stay in the Hub). */
+function HubNav({ list }: { list: boolean }) {
+  const { hub, hubFilter, hubPrefs, setHubPrefs, show } = useStore();
+  const { narrow } = hubPrefs;
+  const go = (filter: HubFilter) => {
+    useStore.setState({ hubFilter: filter });
+    show("hub");
+  };
+  const part = (id: HubFilter, label: string, icon: ReactElement, n: number, apart = false) => (
+    <button
+      key={id}
+      className={apart ? "settings-link apart" : "settings-link"}
+      aria-current={list && hubFilter === id ? "page" : undefined}
+      aria-label={narrow ? counted(label, n) : undefined}
+      title={narrow ? counted(label, n) : undefined}
+      onClick={() => go(id)}
+    >
+      {icon} {!narrow && counted(label, n)}
+    </button>
+  );
+  const here = ofFilter(hub, hubFilter);
+  const toggle = (key: "running" | "completed", label: string) => {
+    const n = counted(label, here.filter((i) => i.state === key).length);
+    const on = hubPrefs[key];
+    return (
+      <button
+        className="settings-link"
+        role="switch"
+        aria-checked={on}
+        aria-label={n}
+        title={`${on ? "Hide" : "Show"} ${label.toLowerCase()} items`}
+        onClick={() => setHubPrefs({ [key]: !on })}
+      >
+        {on ? <ToggleRight size={22} /> : <ToggleLeft size={22} className="off" />} {!narrow && n}
+      </button>
+    );
+  };
+  return (
+    <nav className="settings-nav hub-nav" aria-label="Hub">
+      <button
+        className="hub-fold"
+        aria-label={narrow ? "Show the menu's names" : "Hide the menu's names"}
+        title={narrow ? "Show the menu's names" : "Hide the menu's names"}
+        aria-expanded={!narrow}
+        onClick={() => setHubPrefs({ narrow: !narrow })}
+      >
+        <Menu size={20} />
+      </button>
+      {PARTS.map(([id, label, icon]) => part(id, label, icon, ofFilter(hub, id).filter((i) => i.state === "new").length))}
+      {part("starred", "Starred", <Star size={22} />, hub.filter((i) => i.starred).length, true)}
+      {list && (
+        <>
+          <hr />
+          {toggle("running", "Running")}
+          {toggle("completed", "Completed")}
+        </>
+      )}
+    </nav>
+  );
+}
+
+/** The menu, and beside it the list (`list`) or one item's page. */
+export function HubFrame({ list = false, children }: { list?: boolean; children: ReactNode }) {
+  const narrow = useStore((s) => s.hubPrefs.narrow);
+  return (
+    <div className={`hub-screen${narrow ? " narrow" : ""}`}>
+      <HubNav list={list} />
+      <div className={list ? "hub-list" : "hub-item"}>{children}</div>
+    </div>
+  );
+}
+
+const TYPES: Record<HubItem["type"], string> = { job: "Job", approval: "Approval", alert: "Alert" };
+
+export function Badge({ type }: { type: HubItem["type"] }) {
+  return <span className={`hub-badge ${type}`}>{TYPES[type]}</span>;
+}
+
+export function StarButton({ item, size = 18 }: { item: HubItem; size?: number }) {
+  const hubAct = useStore((s) => s.hubAct);
+  const label = item.starred ? "Take the star off" : "Star it";
+  return (
+    <button
+      className={`hub-star${item.starred ? " on" : ""}`}
+      aria-label={label}
+      title={label}
+      aria-pressed={item.starred}
+      onClick={() => void hubAct(item.ref, item.starred ? "unstar" : "star")}
+    >
+      <Star size={size} />
+    </button>
+  );
+}
+
+/** The head of an item's page: back to where you came from and its title; under it what it is and
+ * when, and at the right its star, what its type adds (`tools`), and Remove. */
+export function ItemHead({ type, title, when, item, back, tools }: {
+  type: HubItem["type"];
+  title: string;
+  when: string | null | undefined;
+  item?: HubItem; // its line in the Hub; none for what isn't listed, such as a removed job
+  back: { label: string; go: () => void };
+  tools?: ReactNode;
+}) {
+  const removeItem = useStore((s) => s.removeItem);
+  return (
+    <header className="item-head">
+      <div className="item-head-title">
+        <button className="item-back" aria-label={back.label} title={back.label} onClick={back.go}>
+          <ArrowLeft size={22} />
+        </button>
+        <h1>{title}</h1>
+      </div>
+      <div className="item-head-facts">
+        <Badge type={type} />
+        <span>{hubDate(when)}</span>
+        <span className="item-head-tools">
+          {item && <StarButton item={item} size={22} />}
+          {tools}
+          {item?.removable && (
+            <button className="item-tool" aria-label="Remove it from the Hub" title="Remove it from the Hub" onClick={() => void removeItem(item)}>
+              <X size={22} />
+            </button>
+          )}
+        </span>
+      </div>
+    </header>
+  );
+}
+
+/** Back to the Hub's list, as it was left. */
+export function useBackToHub(): { label: string; go: () => void } {
+  const show = useStore((s) => s.show);
+  return { label: "Back to the Hub", go: () => show("hub") };
+}

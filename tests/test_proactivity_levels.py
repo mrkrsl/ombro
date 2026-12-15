@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from conftest import LEAD_REPORT
-from ombro import digest, fake, inbox, jobs, mdfile, outbox, reach, upcoming, watches
+from ombro import digest, fake, hub, jobs, mdfile, outbox, reach, upcoming, watches
 from ombro.client import ModelReply, ToolCall, Usage
 from ombro.settings import set_digest_at, set_proactivity
 
@@ -64,7 +64,7 @@ def test_a_watch_starts_a_read_only_look_up_instead_of_an_alert(meeting):
     spec = (job_dir / "spec.md").read_text()
     assert "What to find out: Trains to arrive in Manchester by 12:00 tomorrow" in spec
     assert "Change nothing and send nothing." in spec
-    assert inbox.items(meeting, now=NOW) == []  # the alert waits for the answer
+    assert hub.items(meeting, now=NOW) == []  # the alert waits for the answer
     assert watches.lookups_today(meeting, NOW) == 1
 
 
@@ -81,7 +81,7 @@ def test_with_no_look_ups_left_the_alert_goes_out_without_one(meeting):
     started = []
     watches.run_due(meeting, NOW, client_factory=LookingUp(), starter=lambda h, d: started.append(d))
     assert started == []
-    [item] = inbox.items(meeting, now=NOW)
+    [item] = hub.items(meeting, now=NOW)
     assert item.title == "Manchester tomorrow"
 
 
@@ -98,7 +98,7 @@ def test_a_look_up_ending_raises_its_alert_with_the_answer(job, home):
         job([fake.finish("The 09:36 from Euston gets in at 11:44."), LEAD_REPORT], job_meta={"lookup": alert})
         == "completed"
     )
-    [item] = inbox.items(home)
+    [item] = hub.items(home)
     assert item.title == "Manchester tomorrow" and item.meta["job_id"] == job.job_dir.name
     assert item.body.startswith("Your meeting is at noon.\n\n")
     assert job.meta["seen_at"] and job.job_dir not in jobs.unseen_jobs(home)
@@ -163,7 +163,7 @@ def test_the_digest_gathers_the_day(home):
     assert "**Today**\n- the day: Proposal due to Acme\n- 10:00: Board meeting, Manchester" in body
     assert "**Tomorrow**\n- 15:00: Dentist" in body
     assert "Too far ahead" not in body
-    assert "**Waiting for you**\n- 1 approval in your Inbox" in body
+    assert "**Waiting for you**\n- 1 approval in the Hub" in body
     assert "**Done overnight**\n- Cheap flights to Lisbon" in body
 
 
@@ -181,7 +181,7 @@ def test_the_digest_is_raised_once_a_day_and_only_with_something_to_say(home):
     upcoming.add(home, "2026-12-16", "Lunch with Sam", "", date(2026, 12, 14))
     tomorrow = MORNING + timedelta(days=1)
     ref = digest.raise_if_due(home, tomorrow)
-    [item] = inbox.items(home, now=tomorrow)
+    [item] = hub.items(home, now=tomorrow)
     assert item.ref == ref and item.meta["digest"] and "Lunch with Sam" in item.body
     assert digest.raise_if_due(home, tomorrow + timedelta(hours=1)) is None
 
@@ -200,7 +200,7 @@ def test_the_digest_waits_for_its_time_and_skips_after_midday(home):
 
 
 def test_reach_sends_the_digest_to_the_chat_app_and_bannered_only_when_keen(home):
-    item, _ = inbox.raise_item(
+    item, _ = hub.raise_item(
         home,
         title="Your day",
         body="**Today**\n- x",

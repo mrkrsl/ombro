@@ -87,7 +87,7 @@
   padding: 26px 0 30px;
 }
 
-/* Jobs, Approvals and Scheduled first; a rule; then New and the chats. */
+/* The Hub and Scheduled first; a rule; then New and the chats. */
 .sidebar-nav {
   display: flex;
   flex-direction: column;
@@ -192,7 +192,7 @@
 }
 
 .chat-row .chat-delete,
-.chat-row .chat-pin {
+.chat-row .chat-star {
   position: absolute;
   top: 50%;
   right: 14px;
@@ -210,14 +210,14 @@
   cursor: default;
 }
 
-.chat-row .chat-pin {
+.chat-row .chat-star {
   right: 40px;
 }
 
 .chat-row:hover .chat-delete,
 .chat-row .chat-delete:focus-visible,
-.chat-row:hover .chat-pin,
-.chat-row .chat-pin:focus-visible {
+.chat-row:hover .chat-star,
+.chat-row .chat-star:focus-visible {
   display: flex;
 }
 
@@ -226,21 +226,31 @@
   padding-right: 64px;
 }
 
-/* A pinned chat: a small pin before its title; the last pinned one has a rule under it. */
-.chat-link .pin-mark {
+/* A starred chat: a small star before its title; the last starred one has a rule under it. */
+.chat-link .chat-mark {
   vertical-align: -2px;
   margin-right: 6px;
   color: var(--muted);
 }
 
-.chat-row.pinned:has(+ .chat-row:not(.pinned)) {
+.chat-link .chat-mark.starred,
+.chat-row .chat-star.on {
+  color: var(--star);
+}
+
+.chat-link .chat-mark.starred,
+.chat-row .chat-star.on svg {
+  fill: var(--star);
+}
+
+.chat-row.starred:has(+ .chat-row:not(.starred)) {
   border-bottom: 1px solid var(--rule);
   padding-bottom: 4px;
   margin-bottom: 4px;
 }
 
 .chat-row .chat-delete:hover,
-.chat-row .chat-pin:hover {
+.chat-row .chat-star:hover {
   color: var(--text);
   background: var(--bg);
 }
@@ -1363,78 +1373,133 @@ a:visited {
 .home-grid {
   display: grid;
   grid-template-columns: auto auto;
-  column-gap: clamp(40px, 6vw, 96px);
-  align-items: center;
+  column-gap: clamp(40px, 5vw, 72px);
+  align-items: start;
 }
 
 .home .logo-wrap {
-  grid-column: 1;
-  grid-row: 1;
-  margin: -40px 0; /* taller than the line: let it overhang rather than push the facts down */
+  padding: 0;
 }
 
-/* Square to the page, no tile: its middle on the line's. */
+/* Square to the page, no tile. */
 .home-avatar {
   display: block;
 }
 
+/* Beside the avatar, from a little below its top: who, how things stand, the Hub, the crews. */
+.home-facts {
+  width: min(400px, 46vw);
+  padding-top: 12px;
+}
+
 .home .who {
-  grid-column: 2;
-  grid-row: 1;
+  margin: 0 0 16px;
   font-family: var(--voice); /* Ombro's own words: its voice, a size up to match Geist's */
   font-size: 21px;
-  margin: 0;
   font-weight: 600;
-  color: var(--strong);
   line-height: 1.7;
+  color: var(--strong);
 }
 
-.home .facts {
-  grid-column: 2;
-  grid-row: 2;
-  padding-top: 18px;
+.home-block {
+  margin-top: 34px;
 }
 
-.facts {
+/* A line that opens its page: nothing says so but its tint under the pointer. */
+.home-line,
+.home-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
   font-size: 16px;
-  line-height: 1.7;
+  cursor: default;
 }
 
-.facts h2 {
-  font-size: 18px;
-  margin: 0 0 18px;
-  font-weight: 600;
-  color: var(--strong);
+.home-line:hover,
+.home-item:hover {
+  background: var(--hover);
 }
 
-.facts h3 {
-  font-size: 15px;
-  margin: 18px 0 2px;
-  font-weight: 600;
-  color: var(--strong);
+.home-line {
+  gap: 11px;
+  min-height: 29px;
+  padding: 2px 8px 2px 0;
 }
 
-.facts p {
-  margin: 0;
+.home-line svg {
+  flex: none;
 }
 
-.facts .role {
-  font-size: 14px;
-}
-
-/* The red team, on the new chat page, on a line of its own under the crews while it's on. */
-.facts h3.home-red-team {
-  margin-top: 36px;
-}
-
-.facts h3.home-red-team .role {
-  font-weight: 400;
-  color: var(--muted);
-}
-
-.facts b {
+.home-line b {
   font-weight: 700;
 }
+
+.home-line.heading {
+  margin-bottom: 6px;
+}
+
+.home-line h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.home-item,
+.home-none {
+  width: calc(100% - 24px);
+  margin: 0 0 0 24px; /* its words under the heading's */
+  padding: 0 12px 0 9px;
+}
+
+.home-item {
+  gap: 12px;
+  min-height: 32px;
+  font-weight: 500;
+}
+
+.home-item.crew {
+  font-weight: 400;
+}
+
+.home-item.running {
+  margin-bottom: 2px;
+  background: var(--hub-running);
+  color: #ffffff;
+}
+
+.home-item.more {
+  width: auto;
+}
+
+.home-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-item-state {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.home-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.home-dot.job { background: var(--job); }
+.home-dot.approval { background: var(--approval); }
+.home-dot.alert { background: var(--alerted); }
 
 /* The Lead's first line, as it will be in the conversation: its avatar, the same type, the same
    left edge; over the halftone, just above the foot. */
@@ -1963,7 +2028,7 @@ body.resizing * {
   align-self: center;
 }
 
-/* A handover as a page of its own (Jobs › View handover): the same parts, in one column. */
+/* A handover as a page of its own (from the Hub): the same parts, in one column. */
 .handover-page .handover {
   margin: 0;
   padding: 0 0 24px;
@@ -2017,7 +2082,7 @@ body.resizing * {
   background: var(--bg);
 }
 
-/* -- pages: Jobs, Approvals, Scheduled (designs 07, 08) ------------------------------ */
+/* -- pages: Scheduled, and rows as in Settings ------------------------------ */
 
 .wide-page {
   max-width: 960px;
@@ -2187,16 +2252,6 @@ body.resizing * {
   font-weight: 600;
 }
 
-.check-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  font-size: 14px;
-  color: var(--muted);
-  margin-bottom: 6px;
-  cursor: default;
-}
-
 /* Ticks: a little larger than the system's, in the brand's mid-dark blue. */
 input[type="checkbox"]:not([role="switch"]) {
   width: 18px;
@@ -2204,45 +2259,6 @@ input[type="checkbox"]:not([role="switch"]) {
   margin: 0;
   accent-color: var(--accent);
   cursor: default;
-}
-
-/* Approvals: the title across the width, the crew and job under it, the disclosure arrow at the
-   end. The detail lines up with the title. */
-.approval {
-  display: grid;
-  grid-template-columns: 18px 1fr auto;
-  column-gap: 14px;
-  align-items: start;
-  padding: 12px 0;
-}
-
-.approval > input {
-  margin-top: 3px;
-}
-
-.approval-head {
-  border: 0;
-  background: none;
-  padding: 0;
-  text-align: left;
-  cursor: default;
-  color: inherit;
-  min-width: 0;
-}
-
-.approval-title {
-  display: block;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--strong);
-  overflow-wrap: anywhere;
-}
-
-.approval-meta {
-  display: block;
-  margin-top: 3px;
-  font-size: 13px;
-  color: var(--muted);
 }
 
 .disclose {
@@ -2408,12 +2424,6 @@ input[type="checkbox"]:not([role="switch"]) {
   gap: 16px;
 }
 
-.primary.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .report-body {
   padding: 16px 24px 18px;
   font-size: 16px;
@@ -2427,6 +2437,408 @@ input[type="checkbox"]:not([role="switch"]) {
 .report-body .record {
   color: var(--muted);
   font-size: 14px;
+}
+
+/* -- the Hub: its menu, the list, and an item's page ------------------------------------- */
+
+.hub-screen {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px 32px 40px 12px;
+}
+
+.hub-screen.narrow {
+  grid-template-columns: 46px minmax(0, 1fr);
+}
+
+/* The menu takes Settings' looks (.settings-nav, .settings-link). */
+.hub-nav {
+  gap: 2px;
+  padding-top: 0;
+}
+
+.hub-fold {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: 0 0 14px 6px; /* its middle over the icons' */
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: none;
+  cursor: default;
+}
+
+.hub-fold:hover {
+  background: var(--hover);
+}
+
+.hub-nav .settings-link {
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.hub-nav hr {
+  width: calc(100% - 20px);
+  height: 1px;
+  margin: 22px 10px 14px;
+  border: 0;
+  background: var(--rule);
+}
+
+.hub-nav .off {
+  color: var(--dim);
+}
+
+.hub-list {
+  max-width: 900px;
+}
+
+.hub-item {
+  max-width: 820px;
+}
+
+.hub-section + .hub-section {
+  margin-top: 44px;
+}
+
+.hub-section h2 {
+  margin: 4px 0 16px;
+  padding-left: 14px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.hub-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hub-line {
+  position: relative;
+  padding: 13px 14px 12px;
+  border-radius: 6px;
+}
+
+/* A rule between lines: not above the first or below the last, nor beside one under the pointer. */
+.hub-line + .hub-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--list-rule);
+}
+
+.hub-line:hover {
+  background: var(--hover);
+}
+
+.hub-line:hover::before,
+.hub-line:hover + .hub-line::before {
+  background: transparent;
+}
+
+.hub-line-top,
+.hub-line-under {
+  display: flex;
+  align-items: center;
+}
+
+.hub-line-top {
+  gap: 7px;
+  min-height: 22px;
+}
+
+.hub-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-right: 1px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+}
+
+.hub-dot.on {
+  border-color: var(--alert);
+  background: var(--alert);
+}
+
+.hub-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.hub-badge.job { background: var(--job); }
+.hub-badge.approval { background: var(--approval); }
+.hub-badge.alert { background: var(--alerted); }
+
+.hub-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--strong);
+  cursor: default;
+}
+
+.hub-line.new .hub-title {
+  font-weight: 600;
+}
+
+/* The whole line opens the item; the star and the cross sit above that. */
+.hub-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+
+.hub-open:focus-visible {
+  outline: none;
+}
+
+.hub-open:focus-visible::after {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+
+.hub-when {
+  flex: none;
+  margin-left: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-line-under {
+  gap: 24px;
+  min-height: 24px;
+  padding-left: 19px; /* under the badge */
+}
+
+.hub-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hub-star,
+.hub-remove,
+.item-tool,
+.item-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: default;
+}
+
+.hub-star,
+.hub-remove {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 24px;
+  margin-right: -5px;
+}
+
+.hub-star {
+  color: var(--star-off);
+}
+
+.hub-star:hover {
+  color: var(--text);
+}
+
+.hub-star.on {
+  color: var(--star);
+}
+
+.hub-star.on svg {
+  fill: var(--star);
+}
+
+/* The cross: on the line under the pointer (or reached by the keyboard), which makes room for it. */
+.hub-remove {
+  width: 0;
+  margin: 0 0 0 -7px; /* gives back the gap before it, so the dates line up */
+  overflow: hidden;
+  opacity: 0;
+}
+
+.hub-line:hover .hub-remove,
+.hub-remove:focus-visible {
+  width: 26px;
+  margin: 0 -5px 0 0;
+  opacity: 1;
+}
+
+.hub-line.running,
+.hub-line.running:hover {
+  background: var(--hub-running);
+  color: #ffffff;
+}
+
+.hub-line.running + .hub-line.running {
+  margin-top: 6px;
+}
+
+.hub-line.running::before {
+  display: none;
+}
+
+.hub-line.running {
+  padding: 11px 14px;
+}
+
+.hub-line.running .hub-title {
+  color: #ffffff;
+}
+
+.hub-line.running .hub-star:not(.on):hover {
+  color: #ffffff;
+}
+
+.hub-line.running .hub-when {
+  margin-left: 12px;
+}
+
+.hub-stop .text-button {
+  color: #ffffff;
+}
+
+.hub-stop > .text-button {
+  opacity: 0;
+}
+
+.hub-line.running:hover .hub-stop > .text-button,
+.hub-stop > .text-button:focus-visible {
+  opacity: 1;
+}
+
+/* An item's page: its title and what it is, over a rule; the rest is the item's own. */
+.item-head {
+  margin: 0 0 22px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.item-head-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.item-back,
+.item-tool {
+  width: 34px;
+  height: 34px;
+}
+
+.item-back {
+  margin-left: -8px;
+}
+
+.item-back:hover,
+.item-tool:hover {
+  background: var(--hover);
+}
+
+.item-head h1 {
+  margin: 0;
+  padding-top: 3px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.item-head-facts {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 42px;
+}
+
+.item-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -6px 0 auto;
+}
+
+.item-head-tools .hub-star {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+/* Folded, the deliverables follow straight on: no rule between. */
+.handover.folded + .deliverables {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.handover-fold {
+  margin: 0 0 10px;
+}
+
+.handover-fold button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -2px;
+  padding: 2px 8px 2px 0;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--strong);
+  cursor: default;
+}
+
+.hub-item .approval-open {
+  padding: 0;
+}
+
+.approval-became {
+  font-weight: 500;
+}
+
+.alert-body {
+  margin-bottom: 24px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+@container (max-width: 640px) {
+  .hub-screen {
+    gap: 12px;
+    padding-right: 16px;
+  }
 }
 
 /* -- Settings (designs 09–16) ------------------------------------------------------------ */
@@ -2484,19 +2896,6 @@ input[type="checkbox"]:not([role="switch"]) {
 .settings-page {
   max-width: 820px;
   min-width: 440px; /* narrower than this, the page scrolls sideways rather than breaking its rows */
-}
-
-/* A page title with an action at its right (Jobs' "Clear all finished"). */
-.page-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.rows.cleared {
-  opacity: 0.75;
 }
 
 .settings-page .page-title {
@@ -3230,30 +3629,6 @@ input[type="checkbox"]:not([role="switch"]) {
 .rows.spaced + .form-actions,
 .rows.spaced + .inline-form {
   margin-top: 18px;
-}
-
-/* Jobs: Newly completed, Running and Past Jobs, each only when it has jobs. */
-.jobs-section {
-  margin-bottom: 32px;
-}
-
-.jobs-section h2 {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--strong);
-  margin: 0 0 10px;
-}
-
-/* A job's name on the Jobs page opens its handover: a button that looks like plain text. */
-.item-name-link {
-  all: unset;
-  cursor: default;
-}
-
-.item-name-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 
 /* A new reply typing itself out (components/Typing.tsx): every word laid out, each shown in its turn. */

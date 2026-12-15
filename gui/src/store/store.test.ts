@@ -23,7 +23,7 @@ describe("a new chat whose Lead is still answering", () => {
     expect(useStore.getState().chatOn).toBe(row.name);
     await vi.waitFor(() => expect(useStore.getState().chats).toEqual([row]));
 
-    useStore.setState({ current: null, screen: "jobs" }); // looked at something else meanwhile
+    useStore.setState({ current: null, screen: "hub" }); // looked at something else meanwhile
     await useStore.getState().openChat(row.name);
     expect(useStore.getState().current).toBe("s1"); // the live session, not a second one on the same file
     expect(post).not.toHaveBeenCalled();

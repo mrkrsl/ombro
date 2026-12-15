@@ -1117,7 +1117,7 @@ describe("Settings › Watching", () => {
     render(<Settings />);
     replies["POST /watches/calendar/run"] = { findings: 2, raised: ["x"], problems: [] };
     await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
-    expect(await screen.findByText("1 new in your Inbox")).toBeInTheDocument();
+    expect(await screen.findByText("1 new in the Hub")).toBeInTheDocument();
   });
 
   it("saves what's coming up as changed, and forgets a not-interested line", async () => {

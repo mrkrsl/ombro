@@ -12,7 +12,7 @@ Server to client, each with a `type`:
 - job: progress from any job's journal, and its end
 - job_live: what a running job's step is doing right now (its now.json), or null
 - counts: what the sidebar and tray show
-- notice: an Inbox item that can't wait, for a banner and the chat app (ombro.reach)
+- notice: a Hub item that can't wait, for a banner and the chat app (ombro.reach)
 
 Client to server: subscribe.
 """
@@ -139,7 +139,7 @@ class CountsMessage(TypedDict):
     scheduled: int
     waiting: int
     unseen: int
-    alerts: NotRequired[int]  # alerts and ideas in the Inbox not yet seen; an older server sends none
+    alerts: NotRequired[int]  # alerts and ideas in the Hub not yet seen; an older server sends none
     crews_ready: int
 
 
@@ -152,11 +152,11 @@ class CircleChangedMessage(TypedDict):
 
 
 class NoticeMessage(TypedDict):
-    """Something in the Inbox can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
+    """Something in the Hub can't wait (ombro.reach): a banner, if `banner`, and the chat app, if
     `chat`. Sent once."""
 
     type: Literal["notice"]
-    ref: str  # the Inbox item (i:<item>), or "fold" for "N more things in your Inbox"
+    ref: str  # the Hub item (i:<item>), or "fold" for "N more things in the Hub"
     title: str
     body: str
     banner: bool
@@ -254,7 +254,7 @@ class Api(TypedDict):
     chat_detail: vt.ChatDetail
     approval: vt.ApprovalRow
     approval_detail: vt.ApprovalDetail
-    inbox: vt.InboxView
+    hub: vt.HubPage
     watches: vt.WatchList
     keys: vt.KeyList
     schedule: vt.ScheduleRow

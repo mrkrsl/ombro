@@ -187,26 +187,26 @@ def test_a_job_ending_is_sent_with_its_report(served):
         "files": [],
         "waiting": 1,
     }
-    served.app.state.serve.hub.publish({"type": "job", "job_id": e["job_id"], "event": e})
+    served.app.state.serve.relay.publish({"type": "job", "job_id": e["job_id"], "event": e})
     m = served.chat.wait_for(lambda m: "teapots" in m.get("html", ""))
     assert "<b>invented</b>" in m["html"] and "1 item waiting" in m["html"]
     Store(served.home).change(content="notify")
-    served.app.state.serve.hub.publish({"type": "job", "job_id": e["job_id"], "event": e})
+    served.app.state.serve.relay.publish({"type": "job", "job_id": e["job_id"], "event": e})
     served.chat.wait_for(lambda m: m.get("html") == "A job has ended. Its handover is in Ombro.")
     Store(served.home).change(tell={"approvals": True, "jobs": False, "scheduled": True, "needs_you": True})
     n = len(served.chat.sent)
-    served.app.state.serve.hub.publish({"type": "job", "job_id": e["job_id"], "event": e})
+    served.app.state.serve.relay.publish({"type": "job", "job_id": e["job_id"], "event": e})
     time.sleep(0.5)
     assert len(served.chat.sent) == n
     assert bridge.running
 
 
-def test_inbox_notices_and_the_inbox_command(served):
-    from ombro import inbox
+def test_hub_notices_and_the_hub_command(served):
+    from ombro import hub
 
     _pair(served)
-    hub = served.app.state.serve.hub
-    hub.publish(
+    relay = served.app.state.serve.relay
+    relay.publish(
         {
             "type": "notice",
             "ref": "i:x",
@@ -219,12 +219,12 @@ def test_inbox_notices_and_the_inbox_command(served):
     served.chat.wait_for(lambda m: m.get("html") == "🔔 <b>Leave now</b>\nTrains are delayed.")
     Store(served.home).change(tell={"alerts": False})
     n = len(served.chat.sent)
-    hub.publish({"type": "notice", "ref": "i:y", "title": "Quietly", "body": "", "banner": True, "chat": True})
+    relay.publish({"type": "notice", "ref": "i:y", "title": "Quietly", "body": "", "banner": True, "chat": True})
     time.sleep(0.5)
     assert len(served.chat.sent) == n
-    inbox.raise_item(served.home, title="Dentist at 10:00", key="d", urgency="today")
-    served.chat.say(MARK, "/inbox")
-    served.chat.wait_for(lambda m: "Heads-up: Dentist at 10:00" in m.get("html", ""))
+    hub.raise_item(served.home, title="Dentist at 10:00", key="d", urgency="today")
+    served.chat.say(MARK, "/hub")
+    served.chat.wait_for(lambda m: "Alert: Dentist at 10:00" in m.get("html", ""))
 
 
 def test_a_quiet_run_is_not_sent(served):
@@ -240,7 +240,7 @@ def test_a_quiet_run_is_not_sent(served):
         "quiet": True,
     }
     n = len(served.chat.sent)
-    served.app.state.serve.hub.publish({"type": "job", "job_id": e["job_id"], "event": e})
+    served.app.state.serve.relay.publish({"type": "job", "job_id": e["job_id"], "event": e})
     time.sleep(0.5)
     assert len(served.chat.sent) == n
 

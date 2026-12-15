@@ -378,14 +378,14 @@ def test_the_fake_model_streams_for_a_watcher():
 
 def test_serve_sends_the_live_view_to_windows_but_never_logs_it(home):
     from conftest import use_fake_tools
-    from ombro.serve.live import Hub, Sessions
+    from ombro.serve.live import Relay, Sessions
 
     use_fake_tools(home)
-    hub = Hub()
+    relay = Relay()
     heard: list[dict] = []
-    hub.listeners.append(heard.append)
+    relay.listeners.append(heard.append)
     client = ScriptedClient([{"thinking": "Thinking it over", "content": "Here you are."}])
-    sessions = Sessions(home, hub, client_factory=lambda spec: client, titles=False)
+    sessions = Sessions(home, relay, client_factory=lambda spec: client, titles=False)
     s = sessions.new()
     s.input("Hello")
     for _ in range(200):
@@ -498,7 +498,7 @@ def test_serve_tells_windows_what_a_running_job_is_doing(home, tmp_path, monkeyp
 
     s = Serve(home)
     heard: list[dict] = []
-    s.hub.listeners.append(heard.append)
+    s.relay.listeners.append(heard.append)
     job_dir = tmp_path / "job"
     job_dir.mkdir()
     monkeypatch.setattr("ombro.jobs.find_job", lambda home, job_id: job_dir)

@@ -147,7 +147,7 @@ FOLDER_TOOLS = {
 EDIT_MAX_CHARS = 2_000  # folders.edit is a correction or a filled-in detail, not new writing
 SKILL_TOOLS = {"skills__read": "skills.read"}
 CIRCLE_TOOLS = {"circle__search": "circle.search"}
-PIN = "📌 "  # before a pinned chat's title in /chats and `ombro chats`
+STAR = "★ "  # before a starred chat's title in /chats and `ombro chats`
 # The crew's own tools Ombro uses in chat too, from the registry: the browser and code.run. They work
 # in a folder of the chat's own (Files/chats/<id>/workspace), next to the shared folders.
 NATIVE_TOOLS = {
@@ -189,7 +189,7 @@ It changes a file only after you say yes.
   /brief [@crew] [text]     brief a task; the chat so far is its starting point
   /chat                     stop a brief and keep chatting (nothing is written)
   /new                      save this chat and start a fresh one; nothing carries over
-  /chats                    your past chats, pinned first; reopen one and carry on
+  /chats                    your past chats, starred first; reopen one and carry on
   /rename title             give this chat a title of your own
   /remember [@crew] text    add a dated lesson to a crew's notes.md, after you confirm the wording
   /update [@who,who] text   send an update to people in your circle, after you confirm it
@@ -782,7 +782,7 @@ class Chat:
             "offer_schedule."
         )
         self.pending_note += (
-            f"[App note: the user opened this chat from the Jobs page to discuss the brief of "
+            f"[App note: the user opened this chat from the Hub to discuss the brief of "
             f"job {job_dir.name}, and you have asked what they would like to do with it. {how} "
             f"The brief, as the job ran it, follows.]\n\n{text[:BRIEF_FOUND_CHARS]}\n\n"
             "[App note: end of the brief.]\n"
@@ -3528,7 +3528,7 @@ class Chat:
         return path
 
     def _pick_chat(self, want: str) -> None:
-        """/chats [part of a title]: past chats, pinned ones first (with a pin), then newest first, to reopen one."""
+        """/chats [part of a title]: past chats, starred ones first (with a star), then newest first, to reopen one."""
         from ombro import views
 
         past = [c for c in views.chat_list(self.home) if Path(c["path"]) != self.path]
@@ -3541,14 +3541,14 @@ class Chat:
         pick = self.ui.ask(
             Field(
                 "chat",
-                "Which chat would you like to carry on? (pinned first, then newest)",
+                "Which chat would you like to carry on? (starred first, then newest)",
                 "choice",
                 default="1",
                 invalid="Please choose one of the numbers shown.",
                 mode="Chat",
                 aside=True,
                 options=[
-                    Option(str(i), f"{PIN if c.get('pinned') else ''}{c['title']}  ({c['when']})")
+                    Option(str(i), f"{STAR if c.get('pinned') else ''}{c['title']}  ({c['when']})")
                     for i, c in enumerate(shown, 1)
                 ],
             )

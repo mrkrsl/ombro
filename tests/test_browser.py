@@ -539,7 +539,7 @@ def test_the_user_finishes_a_step_and_the_job_carries_on(real, site):
         left["done"] is False
         and "press Pay, on shop.test" in left["note"]
         and "closes when the job ends" in left["note"]
-        and "run again in Approvals" in left["note"]
+        and "run again in the Hub" in left["note"]
     )
     assert ("missed_step", "no one came to press Pay on shop.test") in w.steps
 

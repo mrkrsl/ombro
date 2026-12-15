@@ -819,7 +819,7 @@ class Preferences:
 
 
 # Proactivity: how much Ombro keeps an eye on things and tells you by itself.
-# off: no watches run and no alert is pushed (the Inbox still holds what jobs raise);
+# off: no watches run and no alert is pushed (the Hub still holds what jobs raise);
 # normal: alerts that can't wait are banners and chat-app messages; looks two days ahead;
 # keen: today's alerts are banners too; looks a week ahead and does more by itself.
 PROACTIVITY = ("off", "normal", "keen")

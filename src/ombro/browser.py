@@ -37,7 +37,7 @@ What a role can do, and what keeps it safe from untrusted pages:
 - Nothing is sent without you. Clicking links and ordinary buttons (tabs, "show more", a
   cookie banner) is reading. Submitting a form, or pressing a button that says it buys, pays,
   sends, posts, books, subscribes, signs up or deletes, is browser.submit: an external action
-  that waits in Approvals. On approval Ombro opens the form's page again in a new browser,
+  that waits in the Hub. On approval Ombro opens the form's page again in a new browser,
   fills it in as staged and submits it, so a form must work from its own address.
 - No passwords and no payment details. Password, card, bank and one-time-code fields are
   never filled in, by a role or on approval: those stay with you.
@@ -2278,7 +2278,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
             )
             return out
         if outcome == "timeout":
-            # A job leaves a Run again in Approvals for it at its end (Engine._stage_run_again).
+            # A job leaves a Run again in the Hub for it at its end (Engine._stage_run_again).
             ctx.record("missed_step", f"no one came to {do} on {site}", do=do, site=site, url=here)
         why = {
             "timeout": f"The user didn't do it within {_minutes(getattr(ctx.limits, 'browser_wait', None) or WAIT_DEFAULT)}.",
@@ -2288,7 +2288,7 @@ def browser_tools(browser: Browser) -> list[Tool]:
         return {
             "done": False,
             "note": f"{why} The page closes when the job ends, and the user is offered a run again in "
-            f"Approvals. Say in did_not_do what's left for the user: {do}, on {site}.",
+            f"the Hub. Say in did_not_do what's left for the user: {do}, on {site}.",
         }
 
     tools = [

@@ -809,7 +809,7 @@ def test_a_pinned_chat_stays_at_the_top_whatever_its_file_does(serve, home, caps
 
     capsys.readouterr()
     assert cli.main(["chats"]) == 0  # the terminal marks them too
-    assert "📌 Invented chat from before ids" in capsys.readouterr().out
+    assert "★ Invented chat from before ids" in capsys.readouterr().out
     serve.post("/chats/old-plan-renamed/archive")  # out of the list, so unpinned
     assert "c-old" not in (home.root / "preferences" / "pinned.md").read_text(encoding="utf-8")
     unpinned = serve.http.put("/chats/no-id/pin", json={"pinned": False}).json()["chats"]
