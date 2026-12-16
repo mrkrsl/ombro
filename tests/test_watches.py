@@ -339,6 +339,52 @@ def test_watch_files_are_checked(home):
     assert watches.remove(home, "cal").is_file()
 
 
+def test_an_edited_watch_judges_again_what_it_let_pass(home, feed):
+    feed.body = ics(
+        vevent("a1", "20261214T150000Z", "20261214T160000Z", "Dentist"),
+        vevent("b2", "20261214T180000Z", "20261214T190000Z", "Birthday tea"),
+    )
+    w = watch(home, every="20m", look_ahead="72h")
+    watches.check(home, w, NOW, client_factory=Judge(ignore=("soon:b2",)))
+    watches.change(home, "calendar", source="calendar", rule="Clashes, travel\nand birthdays.")
+    w = watches.find(home, "calendar")
+    assert (w.rule, w.every, w.look_ahead) == ("Clashes, travel and birthdays.", 1200, 3 * 86400)
+    judge = Judge()
+    c = watches.check(home, w, NOW + timedelta(minutes=20), client_factory=judge)
+    prompt = judge.calls[0][-1]["content"]
+    assert "Birthday tea" in prompt and "key soon:a1" not in prompt and len(c.raised) == 1  # not told twice
+    # Saved with nothing changed: nothing is judged again.
+    watches.change(home, "calendar", source="calendar", rule=w.rule)
+    assert watches.check(home, w, NOW + timedelta(minutes=40), client_factory=judge).findings == 0
+
+
+def test_a_calendar_taken_out_of_a_watch_isnt_events_cancelled(home, feed):
+    calendars.add_link(home, "https://calendar.example/other.ics", "other")
+    watches.check(home, watch(home), NOW, client_factory=Judge())
+    watches.change(home, "calendar", source="calendar", rule="Clashes", calendars=["other"])
+    judge = Judge()
+    watches.check(home, watches.find(home, "calendar"), NOW + timedelta(minutes=15), client_factory=judge)
+    assert not any("cancelled" in it.key for it in hub.items(home, now=NOW))
+
+
+def test_an_edit_is_checked_before_its_kept_and_retitles_only_its_own_titles(home):
+    watches.write(home, "w", source="web", sites=["https://a.example/x"], title="a.example", every="12h", enabled=False)
+    before = watches.find(home, "w").path.read_text()
+    with pytest.raises(watches.WatchError, match="web addresses"):
+        watches.change(home, "w", source="web", sites=["not a page"])
+    assert watches.find(home, "w").path.read_text() == before
+    assert [p.name for p in watches.watches_dir(home).glob("w.*")] == ["w.md"]
+    watches.change(home, "w", source="web", sites=["https://b.example/"])
+    w = watches.find(home, "w")
+    assert (w.title, w.every, w.enabled) == ("b.example", 12 * 3600, False)
+    watches.change(home, "w", source="calendar")
+    w = watches.find(home, "w")
+    assert (w.title, w.every, w.sites, w.error) == ("Calendar", 900, [], None)
+    watches.write(home, "mine", title="Green dress", source="web", sites=["https://a.example/"])
+    watches.change(home, "mine", source="web", sites=["https://b.example/"])
+    assert watches.find(home, "mine").title == "Green dress"
+
+
 def test_composio_calendars_are_read_by_name(home):
     from ombro.calendars import Event
 
@@ -608,6 +654,31 @@ def test_a_web_watch_tells_the_first_look_then_only_changes(home):
     assert len(c.raised) == 1
 
 
+def test_an_edited_web_watch_reads_the_same_page_for_the_new_rule(home):
+    pages = Pages(shop_example="Green dress £110\nBlue dress £90")
+    w = web_watch(home)
+    c = watches.check(home, w, NOW, client_factory=Judge(), read_page=pages)
+    hub.set_status(home, c.raised[0], "done", now=NOW)  # a closed alert doesn't silence the new one
+    watches.change(home, "dress", source="web", sites=w.sites, rule="Any dress under £100")
+    assert watches.due(watches.find(home, "dress"), watches.read_state(home, "dress"), NOW)
+    judge = Judge()
+    c = watches.check(
+        home, watches.find(home, "dress"), NOW + timedelta(hours=1), client_factory=judge, read_page=pages
+    )
+    assert "First look at" in judge.calls[0][-1]["content"] and len(c.raised) == 1
+
+
+def test_a_look_under_way_when_the_watch_is_edited_keeps_nothing(home):
+    w = web_watch(home)
+
+    def edits(home, url):
+        watches.change(home, "dress", source="web", sites=w.sites, rule="Any dress")
+        return "Green dress £110"
+
+    watches.check(home, w, NOW, client_factory=Judge(), read_page=edits)
+    assert watches.read_state(home, "dress") == {}
+
+
 def test_a_login_wall_asks_once_for_a_sign_in(home):
     pages = Pages(shop_example="Sign in to continue\nEmail\nPassword\nLog in")
     w = web_watch(home)
@@ -727,6 +798,13 @@ def test_watching_page_routes(home):
     keep = [ln for ln in v["not_interested"] if "Tidy" in ln]
     v = c.put("/not-interested", headers=headers, json={"lines": keep}).json()
     assert v["not_interested"] == keep and "Standing" not in followups.declined_text(home)
+    # A watch, edited where it is.
+    c.post("/watches", headers=headers, json={"source": "web", "sites": ["https://a.example/"], "rule": "Sales"})
+    edit = {"source": "web", "sites": ["https://a.example/", "https://b.example/"], "rule": "Sales and shoes"}
+    [row] = c.put("/watches/a-example", headers=headers, json=edit).json()["watches"]
+    assert (row["name"], row["rule"], row["sites"]) == ("a-example", "Sales and shoes", edit["sites"])
+    assert c.put("/watches/a-example", headers=headers, json={"source": "web"}).status_code == 400
+    assert c.put("/watches/none", headers=headers, json=edit).status_code == 404
     # Coming up: one at a time, added, changed and removed. Far ahead, as the real clock is used.
     v = c.post("/upcoming", headers=headers, json={"day": "2099-12-18", "time": "10:00", "text": "Trip"}).json()
     [row] = v["upcoming"]

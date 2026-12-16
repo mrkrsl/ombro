@@ -726,6 +726,29 @@ def _action_routes(s: Serve) -> list[Route]:
             raise HttpError(400, str(e)) from None
         return views.watch_list(home)
 
+    def edit_watch(r: Request, data: dict[str, Any]) -> Any:
+        """What a watch looks at and its rule, changed. Its name, and whether it's on, stay."""
+        from ombro import watches
+
+        name = r.path_params["name"]
+        try:
+            watches.find(home, name)
+        except watches.WatchError as e:
+            raise LookupError(str(e)) from None
+        try:
+            watches.change(
+                home,
+                name,
+                source=_need(data, "source"),
+                rule=str(data.get("rule") or ""),
+                calendars=[str(c) for c in data.get("calendars") or []],
+                folder=str(data.get("folder") or ""),
+                sites=[str(x) for x in data.get("sites") or []],
+            )
+        except watches.WatchError as e:
+            raise HttpError(400, str(e)) from None
+        return views.watch_list(home)
+
     def watch_on(on: bool):
         def go(r: Request) -> Any:
             from ombro import watches
@@ -1085,6 +1108,7 @@ def _action_routes(s: Serve) -> list[Route]:
         Route("/watches/{name}/enable", _handler(watch_on(True)), methods=["POST"]),
         Route("/watches/{name}/disable", _handler(watch_on(False)), methods=["POST"]),
         Route("/watches/{name}/run", _handler(run_watch, after=after), methods=["POST"]),
+        Route("/watches/{name}", _handler(edit_watch, with_body=True), methods=["PUT"]),
         Route("/watches/{name}", _handler(remove_watch), methods=["DELETE"]),
         Route("/calendars", _handler(add_calendar, status=201, with_body=True), methods=["POST"]),
         Route("/calendars/{name}", _handler(remove_calendar), methods=["DELETE"]),
