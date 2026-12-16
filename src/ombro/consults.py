@@ -4,7 +4,9 @@ A consult is not a job. There's no planner, no handover and nothing in the Hub: 
 request from the Lead, works on it with its own model, skills and tools, and its answer comes back
 into the chat, credited to it. It runs in a thread of the chat's process, in a small folder of the
 chat's own (Files/chats/<chat id>/consults/<id>/), laid out as a job's folder is, so the role runs
-exactly as it does in a job (ombro.engine), under smaller limits.
+exactly as it does in a job (ombro.engine), with the room a job's brief has: the role's own max_steps
+and the allowance level's tokens and time, within what the chat has left. The user can stop it at any
+time from the chat.
 
 A consult can do what the role can in a job: read, write in the folders shared for writing (backed
 up first, as a job's are), and use outside services. What a job would stage for approval, and
@@ -33,9 +35,9 @@ from ombro.home import Home
 from ombro.journal import utc_now
 from ombro.settings import Limits, SetupError, load_tool_settings
 
-MAX_STEPS = 15  # model calls one consult may make
-MAX_TOKENS = 150_000  # counted tokens one consult may use
-TIMEOUT = 10 * 60.0  # seconds
+# A consult has no limits of its own. (Until 16 Dec 2026 it had 15 model calls, 150,000 tokens and 10
+# minutes, whatever the level: a writer ran out of calls before it could answer.)
+MIN_TOKENS = 50_000  # a chat with less than this left doesn't start one
 MAX_RUNNING = 2  # consults running at once in one chat
 ANSWER_CHARS = 12_000  # the most of an answer the chat shows and the Lead is given
 ANSWER_WAIT = 15 * 60.0  # how long a consult waits for the user's yes before it carries on without it
@@ -106,8 +108,11 @@ def role_title(role: Any) -> str:
     return "the " + " ".join(w if w.isupper() else w.lower() for w in title.split())
 
 
-def consult_limits(base: Limits) -> Limits:
-    return dataclasses.replace(base, max_tokens=MAX_TOKENS, job_timeout=TIMEOUT, report_reserve=0.0)
+def consult_limits(base: Limits, left: int | None = None) -> Limits:
+    """A job's limits at this level, with no share held back for a handover. `left` is what the chat has
+    left of its own tokens, since a consult's count towards it (None: no cap)."""
+    caps = [n for n in (base.max_tokens, left) if n is not None]
+    return dataclasses.replace(base, max_tokens=min(caps) if caps else None, report_reserve=0.0)
 
 
 def make_folder(home: Home, chat_dir: Path, crew: str, request: str, limits: Limits) -> Path:
@@ -163,14 +168,16 @@ def prepare(
     client_factory: Callable | None = None,
     registry: Any = None,
     ask: Callable[..., bool | None] | None = None,
+    left: int | None = None,
 ) -> Consult:
     """Set a consult up (its folder, the role and its tools), ready to run. ConsultError if the
     role can't be found or the crew can't be loaded. `ask(consult, role, tool, effect, args, reason)`
-    asks the user, in the chat, for what a job would stage for approval: True, False or None."""
+    asks the user, in the chat, for what a job would stage for approval: True, False or None. `left`
+    is the tokens the chat has left (None: no cap)."""
     from ombro.engine import Engine
     from ombro.roles import resolve_role
 
-    limits = consult_limits(base)
+    limits = consult_limits(base, left)
     folder = make_folder(home, chat_dir, crew, request, limits)
     try:
         engine = Engine(home, folder, client_factory=client_factory, registry=registry)
@@ -187,7 +194,7 @@ def prepare(
     if role is None:
         engine._close_mcp()
         raise ConsultError(why_not)
-    role = dataclasses.replace(role, tools=list(role.tools), max_steps=min(role.max_steps or MAX_STEPS, MAX_STEPS))
+    role = dataclasses.replace(role, tools=list(role.tools))
     title = "the Red team" if redteam.is_red_team(role_name) else role_title(role)
     c = Consult(secrets.token_hex(4), crew, role.name, title, request.strip(), why.strip(), folder)
     c.engine = engine
@@ -235,6 +242,8 @@ def run(c: Consult) -> Consult:
         c.usage = engine.gate.usage
         engine._close_mcp()
         c.changed = folder_changes(engine)
+        if c.status != "done":  # what it had saved by then isn't lost: the chat names it
+            c.files = sorted(p for p in engine._job_files() if p.startswith("workspace/"))
         try:
             jobs.update_job(
                 c.folder, status=c.status, finished_at=utc_now(), usage=engine.gate.snapshot(), limit_hit=None

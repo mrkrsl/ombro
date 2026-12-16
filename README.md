@@ -1317,9 +1317,9 @@ Ombro (`ombro limits set <level>`, or `/limits` in the terminal interface):
 
 | `allowance` | job tokens | rounds | job time | each interview | each chat |
 |---|---|---|---|---|---|
-| `moderate` | 800,000 | 8 | 30m | 100,000 | 1,500,000 |
-| `generous` (default) | 2,000,000 | 16 | 2h | 250,000 | 3,000,000 |
-| `unlimited` | no cap | 50 | 4h | no cap | no cap |
+| `moderate` | 2,000,000 | 16 | 1h | 250,000 | 3,000,000 |
+| `generous` (default) | 10,000,000 | 40 | 4h | 1,000,000 | 15,000,000 |
+| `unlimited` | no cap | 100 | 12h | no cap | no cap |
 
 Any of these can be set by hand in `limits.md` or a spec's `limits:` block,
 which wins over the level. Even `unlimited` keeps every other cap:
@@ -1343,6 +1343,9 @@ versions (`budget_usd`, prices in `models.md`, `cost_per_call` in `tools.md`,
 `display_currency` in preferences) are accepted and ignored. A job's usage is
 kept under `usage:` in its `job.md`; older jobs that call it `spend:` are still
 read.
+
+A crew member Ombro asks during a chat has the room a job's brief has: its own
+`max_steps`, and the level's job tokens and time, within what the chat has left.
 
 Tokens, rounds, time and a stop request end the whole job. Narrower limits
 end only what they bound, and the job goes on:

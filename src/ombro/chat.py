@@ -2556,8 +2556,8 @@ class Chat:
         why = _short(" ".join(str(args.get("why") or "").split()), 200)
         if args.get("quick"):
             request += (
-                "\n\n(The user chose to have this done here now, knowing it is sizeable: do it within your "
-                "steps, the most useful part first, and say what you left out. Don't stop to say it is bigger.)"
+                "\n\n(The user chose to have this done here now, knowing it is sizeable: do all of "
+                "it, the most useful part first, and say if anything is left out. Don't stop to say it is bigger.)"
             )
         if not role or not request:
             return {"error": "name the crew member (role) and say what to do (request)"}
@@ -2567,9 +2567,10 @@ class Chat:
                 "error": f"{len(running)} crew members are already working on your questions; wait for one "
                 "to answer, or answer the user yourself"
             }
+        left = None
         if self.gate.limits.max_tokens is not None:
-            used = self.gate.usage.counted_tokens
-            if used + consults.MAX_TOKENS // 2 > self.gate.limits.max_tokens:
+            left = self.gate.limits.max_tokens - self.gate.usage.counted_tokens
+            if left < consults.MIN_TOKENS:
                 return {"error": "this chat is near its token limit; answer the user yourself"}
         try:
             c = consults.prepare(
@@ -2582,6 +2583,7 @@ class Chat:
                 self.base_limits,
                 client_factory=self._client_factory,
                 ask=self._consult_ask,
+                left=left,
             )
         except consults.ConsultError as e:
             return {"error": str(e)}
@@ -2615,9 +2617,13 @@ class Chat:
             line = f"From {who}: {text}"
         elif c.status == "stopped":
             text = f"{Who} stopped before answering ({c.reason})."
-            line = text
         else:
             text = f"{Who} couldn't answer: {c.reason}."
+        if c.status != "done":
+            if c.changed:
+                text += "\n\nChanged before it stopped: " + ", ".join(c.changed)
+            if c.files:
+                text += "\n\nSaved before it stopped: " + ", ".join(c.files)
             line = text
         with self._lock:
             self.transcript.notice(line)
@@ -2646,6 +2652,8 @@ class Chat:
                 if c.files
                 else ""
             )
+            if c.status != "done" and c.changed:
+                files += f" It changed: {', '.join(c.changed)}."
             if c.status == "done" and c.bigger:
                 self.pending_note += (
                     f"[App note: {c.title} ({c.role}) stopped before starting what you asked it "
@@ -2665,7 +2673,7 @@ class Chat:
             else:
                 self.pending_note += (
                     f"[App note: {c.title} ({c.role}) did not answer what you asked it "
-                    f"({_short(c.request, 200)}): {c.status}, {c.reason}. The user has seen that.]\n"
+                    f"({_short(c.request, 200)}): {c.status}, {c.reason}. The user has seen that.{files}]\n"
                 )
 
     def _consult_ask(self, c, role, tool, effect: str, args: dict, reason: str) -> bool | None:

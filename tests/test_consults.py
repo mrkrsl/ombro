@@ -121,6 +121,61 @@ def researcher_with_tools(home, *tools):
     write_role(home, "researcher", max_steps=10, tools=list(tools))
 
 
+def test_a_consult_has_the_room_a_jobs_brief_has(home, tmp_path):
+    """16 Dec 2026: a writer asked in a chat ran out of calls at 15, whatever its max_steps and the level said."""
+    from conftest import write_role
+
+    write_role(home, "researcher", max_steps=100, tools=["workspace.write"])
+    base = load_limits(home)
+
+    def prepared(left, replies=()):
+        client = ScriptedClient(list(replies))
+        return consults.prepare(
+            home,
+            tmp_path / "chat",
+            "default",
+            "researcher",
+            "Write it.",
+            "",
+            base,
+            client_factory=lambda s: client,
+            left=left,
+        )
+
+    writes = [
+        {**fake.call("workspace__write", {"path": f"workspace/part-{i}.md", "content": "x"}), "needs": "submit_result"}
+        for i in range(30)
+    ]
+    c = prepared(None, [*writes, crew("Written.")])
+    assert c._role.max_steps == 100
+    limits = c.engine.gate.limits
+    assert (limits.max_tokens, limits.job_timeout) == (base.max_tokens, base.job_timeout)
+    consults.run(c)
+    assert c.status == "done" and c.usage.model_calls == 31, c.reason
+    # Its tokens count towards the chat's, so it never has more than the chat has left.
+    assert prepared(60_000).engine.gate.limits.max_tokens == 60_000
+
+
+def test_a_consult_that_runs_out_names_what_it_saved(home):
+    from conftest import write_role
+
+    write_role(home, "researcher", max_steps=2, tools=["workspace.write"])
+    chat = ChatSession(home)
+    writes = [
+        {**fake.call("workspace__write", {"path": f"workspace/part-{i}.md", "content": "x"}), "needs": "submit_result"}
+        for i in range(2)
+    ]
+    chat(
+        [asks(), lead("I've asked the researcher."), *writes, lead("It ran out; here is what it saved.")],
+        ["Write it up.", after_consults(chat, "Go on."), "/quit"],
+    )
+    (c,) = chat.chat.consults.values()
+    assert c.status == "stopped" and c.files == ["workspace/part-0.md", "workspace/part-1.md"]
+    nxt = [call for call in chat.client.calls if any(t["function"]["name"] == "ask_crew" for t in call["tools"])][-1]
+    user = [m for m in nxt["messages"] if m["role"] == "user"][-1]["content"]
+    assert "It saved: workspace/part-0.md, workspace/part-1.md" in user
+
+
 def test_a_consult_edits_a_shared_doc_backed_up_and_says_what_it_changed(home, tmp_path, monkeypatch):
     from ombro import folders
 
