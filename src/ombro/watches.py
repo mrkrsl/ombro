@@ -297,6 +297,83 @@ def write(
     return path
 
 
+def _asks(w: Watch) -> tuple:
+    """What it looks at and for: when this changes, what it has judged was for something else."""
+    return (w.source, w.rule, w.calendars, w.folder, w.sites)
+
+
+def change(
+    home: Home,
+    name: str,
+    *,
+    source: str,
+    rule: str = "",
+    calendars: list[str] | None = None,
+    folder: str = "",
+    sites: list[str] | None = None,
+) -> Path:
+    """A watch edited: what it looks at and its rule. The rest of its file stays as it is (how often
+    too, unless it now looks at another kind of thing). Checked before it's kept. Raises WatchError."""
+    old = find(home, name)
+    if source not in SOURCES:
+        raise WatchError(f"A watch looks at one of: {', '.join(SOURCES)}.")
+    try:
+        meta, body = mdfile.read(old.path)
+    except (OSError, mdfile.FrontMatterError) as e:
+        raise WatchError(f"The watch can't be read: {e}") from None
+    sites = [str(x).strip() for x in sites or []]
+    if old.title == title_for(old.source, old.sites, old.folder) or (old.title and source != old.source):
+        meta["title"] = title_for(source, sites, folder)  # named after what it looks at
+    if source != old.source:
+        for k in ("every", "look_ahead", "lead", "rules_note"):
+            meta.pop(k, None)
+    meta["source"] = source
+    for k, v in (("calendars", list(calendars or [])), ("folder", folder), ("sites", sites)):
+        if v:
+            meta[k] = v
+        else:
+            meta.pop(k, None)
+    rule = " ".join(str(rule or "").split()) or WATCH_BODY
+    if rule != " ".join(old.rule.split()):
+        body = mdfile.with_comments(body, rule)
+    draft = old.path.with_suffix(".tmp")  # not a .md: no tick takes it for a watch
+    try:
+        mdfile.write(draft, meta, body)
+        new = load(draft)
+        if new.error:
+            raise WatchError(new.error)
+        draft.replace(old.path)
+    finally:
+        draft.unlink(missing_ok=True)
+    if _asks(new) != _asks(old):
+        _look_afresh(home, old, new)
+    return old.path
+
+
+def _look_afresh(home: Home, old: Watch, new: Watch) -> None:
+    """After an edit: what it let pass under the old rule is judged again under the new one, and
+    somewhere new gets a first look. What it already told you about isn't told again."""
+    state = read_state(home, old.name)
+    if not state:
+        return
+    if new.source != old.source:
+        write_state(home, old.name, {})
+        return
+    if new.rule != old.rule:
+        told = {it.key for it in hub.items(home, include_closed=True)}
+        judged = state.get("judged") or {}
+        state["judged"] = {k: v for k, v in judged.items() if f"watch:{old.name}:{k}" in told}
+        state.pop("pages", None)
+    if new.calendars != old.calendars:  # or a calendar taken out would look like events cancelled
+        for k in ("events", "until", "looked"):
+            state.pop(k, None)
+    if new.folder != old.folder:
+        state.pop("files", None)
+    if new.source != "calendar":  # these look hours apart: look at the next tick instead
+        state.pop("looked", None)
+    write_state(home, old.name, state)
+
+
 def set_enabled(home: Home, name: str, enabled: bool) -> None:
     w = find(home, name)
     meta, body = mdfile.read(w.path)
@@ -701,13 +778,16 @@ def look_web(
         cut = len(text) >= WEB_READ_CHARS
         if old.get("hash") == digest:
             continue
+        key = f"page:{site}:{digest[:16]}"
         if old.get("lines") is None:
+            # With the rule: after an edit, the same page may have something else to tell.
+            key += ":" + hashlib.sha256(w.rule.encode()).hexdigest()[:8]
             body = f"First look at {url}:\n" + "\n".join(lines)[:WEB_FINDING_CHARS]
         else:
             change = _added(old["lines"], lines, cut or bool(old.get("cut")))
             body = f"{url} has changed. {change}" if change else ""
         if body:
-            findings.append(Finding(f"page:{site}:{digest[:16]}", "changed", body, now + timedelta(days=1), now))
+            findings.append(Finding(key, "changed", body, now + timedelta(days=1), now))
         pages[url] = {"hash": digest, "lines": lines, "cut": cut, "at": now.isoformat()}
     return findings, problems, {**state, "pages": pages, "looked": now.isoformat()}
 
@@ -927,6 +1007,8 @@ def check(
                     item, new = hub.raise_item(home, kind="heads-up", now=now, **alert)
                     if new:
                         out.raised.append(item.ref)
+    if w.path.is_file() and _asks(load(w.path)) != _asks(w):
+        return out  # edited while it looked: the next look is the new watch's
     new_state["judged"] = judged
     write_state(home, w.name, new_state)
     return out

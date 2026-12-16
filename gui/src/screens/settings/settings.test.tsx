@@ -1152,6 +1152,34 @@ describe("Settings › Watching", () => {
     expect(useStore.getState().settingsPage).toBe("folders");
   });
 
+  it("edits a watch in the same form, filled in, and leaves it alone on Cancel", async () => {
+    const web = { ...watching.watches[0], name: "dress", title: "shop.invalid", source: "web", every: "12h 00m",
+      calendars: [], sites: ["https://shop.invalid/a", "https://shop.invalid/b"], rule: "Under £120" };
+    const gone = { ...web, name: "old", title: "The old folder", source: "folder", sites: [], folder: "old" };
+    const own = { ...web, name: "upcoming", title: "What you've mentioned", source: "upcoming", sites: [] };
+    replies["/watches"] = { ...watching, watches: [...watching.watches, web, gone, own] };
+    render(<Settings />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Calendar" }));
+    expect(screen.getByLabelText("What to watch")).toHaveValue("calendar");
+    expect(screen.getByLabelText("What to watch for")).toHaveValue("Clashes and travel.");
+    expect(screen.getByRole("checkbox", { name: "Mark" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Linda and Mark" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("What to watch for")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Calendar" }));
+    await userEvent.type(screen.getByLabelText("What to watch for"), " Birthdays.");
+    replies["PUT /watches/calendar"] = replies["/watches"];
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(lastSent("PUT", "/watches/calendar")).toEqual({ source: "calendar", rule: "Clashes and travel. Birthdays.", calendars: ["google-2"], folder: "", sites: [] });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit shop.invalid" }));
+    expect(screen.getByLabelText("Which pages?")).toHaveValue("https://shop.invalid/a\nhttps://shop.invalid/b");
+    expect(screen.getByText(/gets read every 12 hours/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit The old folder" })); // one open at a time
+    expect(screen.queryByLabelText("Which pages?")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled(); // its folder is gone: choose one
+    expect(screen.queryByRole("button", { name: "Edit What you've mentioned" })).toBeNull(); // Ombro's own
+  });
+
   it("checks a watch now and says what it found", async () => {
     render(<Settings />);
     replies["POST /watches/calendar/run"] = { findings: 2, raised: ["x"], problems: [] };

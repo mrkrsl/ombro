@@ -144,9 +144,11 @@ def _job(home, name, finished):
     return d
 
 
-def test_a_tick_with_nothing_running_shows_banners_itself(started, banners_shown):
+def test_a_tick_with_nothing_running_shows_banners_itself(home, banners_shown):
+    started = home
     set_quiet_hours(started, "")  # the real clock may be in quiet hours
     now = datetime.now(timezone.utc)
+    reach.run(started, Recorder(), now=now - timedelta(hours=2))  # by the real clock too, not from noon
     alert(started, "Leave now for the dentist", now=now)
     _job(started, "flights-20261214-1200", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     d = _job(started, "other-20261214-1201", now.strftime("%Y-%m-%dT%H:%M:%SZ"))

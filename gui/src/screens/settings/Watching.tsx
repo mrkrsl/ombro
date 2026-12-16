@@ -254,7 +254,11 @@ function Calendars({ view, onChange }: { view: WatchList; onChange: (v: WatchLis
 
 function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList) => void }) {
   const { run, problem } = useAction();
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null); // the watch being edited, by name; "" a new one
+  const done = (v: WatchList) => {
+    onChange(v);
+    setOpen(null);
+  };
   const [checked, setChecked] = useState<Record<string, string>>({});
   return (
     <section className="settings-section">
@@ -266,75 +270,91 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
       <div className="rows">
         {view.watches.map((w) => (
           <div key={w.name} className="row-block">
-            <Item
-              name={w.title}
-              title={w.rule}
-              details={[
-                watchSource(w, view.calendars) === w.title ? "" : watchSource(w, view.calendars), // said once
-                `every ${everyWords(w.every)}`,
-                w.problem ? <span className="problem-inline">Problem: {w.problem}</span> : w.rule,
-                checked[w.name],
-              ]}
-              actions={
-                <>
-                  <label className="switch compact" title={w.enabled ? "On" : "Off"}>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      aria-label={`${w.title} on`}
-                      checked={w.enabled}
-                      onChange={async (e) => {
-                        const v = await run((api) =>
-                          api.post<WatchList>(`/watches/${encodeURIComponent(w.name)}/${e.target.checked ? "enable" : "disable"}`),
+            {open === w.name ? (
+              <WatchForm view={view} row={w} onCancel={() => setOpen(null)} onSaved={done} />
+            ) : (
+              <Item
+                name={w.title}
+                title={w.rule}
+                details={[
+                  watchSource(w, view.calendars) === w.title ? "" : watchSource(w, view.calendars), // said once
+                  `every ${everyWords(w.every)}`,
+                  w.problem ? <span className="problem-inline">Problem: {w.problem}</span> : w.rule,
+                  checked[w.name],
+                ]}
+                actions={
+                  <>
+                    <label className="switch compact" title={w.enabled ? "On" : "Off"}>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`${w.title} on`}
+                        checked={w.enabled}
+                        onChange={async (e) => {
+                          const v = await run((api) =>
+                            api.post<WatchList>(`/watches/${encodeURIComponent(w.name)}/${e.target.checked ? "enable" : "disable"}`),
+                          );
+                          if (v) onChange(v);
+                        }}
+                      />
+                    </label>
+                    <button
+                      className="text-button strong"
+                      onClick={async () => {
+                        setChecked((c) => ({ ...c, [w.name]: "Looking…" }));
+                        const r = await run((api) =>
+                          api.post<{ findings: number; raised: string[]; problems: string[] }>(
+                            `/watches/${encodeURIComponent(w.name)}/run`,
+                          ),
                         );
+                        setChecked((c) => ({
+                          ...c,
+                          [w.name]: r
+                            ? r.problems[0] ??
+                              (r.raised.length
+                                ? `${r.raised.length} new in the Hub`
+                                : r.findings
+                                  ? "Nothing worth telling you"
+                                  : "Nothing new")
+                            : "",
+                        }));
+                      }}
+                    >
+                      Check now
+                    </button>
+                    {KINDS.some(([k]) => k === w.source) && (
+                      <button
+                        className="text-button strong"
+                        aria-label={`Edit ${w.title}`}
+                        onClick={() => {
+                          setChecked((c) => ({ ...c, [w.name]: "" })); // what it found was for the old one
+                          setOpen(w.name);
+                        }}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    <ConfirmButton
+                      label="Delete"
+                      className="text-button strong"
+                      ask="Delete this watch?"
+                      onConfirm={async () => {
+                        const v = await run((api) => api.del<WatchList>(`/watches/${encodeURIComponent(w.name)}`));
                         if (v) onChange(v);
                       }}
                     />
-                  </label>
-                  <button
-                    className="text-button strong"
-                    onClick={async () => {
-                      setChecked((c) => ({ ...c, [w.name]: "Looking…" }));
-                      const r = await run((api) =>
-                        api.post<{ findings: number; raised: string[]; problems: string[] }>(
-                          `/watches/${encodeURIComponent(w.name)}/run`,
-                        ),
-                      );
-                      setChecked((c) => ({
-                        ...c,
-                        [w.name]: r
-                          ? r.problems[0] ??
-                            (r.raised.length
-                              ? `${r.raised.length} new in the Hub`
-                              : r.findings
-                                ? "Nothing worth telling you"
-                                : "Nothing new")
-                          : "",
-                      }));
-                    }}
-                  >
-                    Check now
-                  </button>
-                  <ConfirmButton
-                    label="Delete"
-                    className="text-button strong"
-                    ask="Delete this watch?"
-                    onConfirm={async () => {
-                      const v = await run((api) => api.del<WatchList>(`/watches/${encodeURIComponent(w.name)}`));
-                      if (v) onChange(v);
-                    }}
-                  />
-                </>
-              }
-            />
+                  </>
+                }
+              />
+            )}
           </div>
         ))}
       </div>
       <h3>Add a new watch</h3>
-      {adding ? (
-        <NewWatch view={view} onCancel={() => setAdding(false)} onAdded={(v) => { onChange(v); setAdding(false); }} />
+      {open === "" ? (
+        <WatchForm view={view} onCancel={() => setOpen(null)} onSaved={done} />
       ) : (
-        <button className="primary" onClick={() => setAdding(true)}>
+        <button className="primary" onClick={() => setOpen("")}>
           Add new
         </button>
       )}
@@ -343,21 +363,33 @@ function Watches({ view, onChange }: { view: WatchList; onChange: (v: WatchList)
   );
 }
 
-function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () => void; onAdded: (v: WatchList) => void }) {
+/** What to watch, what for, and where. With `row`, that watch edited: the same questions, filled in. */
+function WatchForm({ view, row, onCancel, onSaved }: { view: WatchList; row?: WatchRow; onCancel: () => void; onSaved: (v: WatchList) => void }) {
   const { run, problem, busy } = useAction();
   const showSettings = useStore((s) => s.showSettings);
-  const [kind, setKind] = useState("calendar");
-  const [rule, setRule] = useState("");
+  const [kind, setKind] = useState(row?.source ?? "calendar");
+  const [rule, setRule] = useState(row?.rule ?? "");
   const links = view.calendars.map((c) => c.name);
   // Every link is ticked to begin with. Composio's is only when there's no link: both may be the same calendar.
-  const [cals, setCals] = useState<string[]>(links.length > 0 || !view.composio ? links : [COMPOSIO]);
-  const [folder, setFolder] = useState(view.folders[0]?.name ?? "");
-  const [sites, setSites] = useState("");
   const calendars = [...links, ...(view.composio ? [COMPOSIO] : [])];
+  const named = row?.source === "calendar" ? row.calendars : [];
+  const [cals, setCals] = useState<string[]>(
+    named.length > 0
+      ? named.filter((c) => calendars.includes(c)) // one since removed can't be ticked
+      : links.length > 0 || !view.composio
+        ? links
+        : [COMPOSIO],
+  );
+  // A watched folder that's no longer connected: none chosen, rather than another one by surprise.
+  const [folder, setFolder] = useState(
+    row?.folder ? (view.folders.find((f) => f.name === row.folder)?.name ?? "") : (view.folders[0]?.name ?? ""),
+  );
+  const [sites, setSites] = useState((row?.sites ?? []).join("\n"));
+  const every = row?.source === "web" && kind === "web" ? everyWords(row.every) : "6 hours";
   const everyLink = links.length > 0 && cals.length === links.length && links.every((c) => cals.includes(c));
   const ready = kind === "calendar" ? cals.length > 0 : kind === "folder" ? !!folder : !!sites.trim();
   return (
-    <div className="new-watch">
+    <div className="watch-form">
       <div className="form-row">
         <select aria-label="What to watch" value={kind} onChange={(e) => setKind(e.target.value)}>
           {KINDS.map(([v, label]) => (
@@ -398,7 +430,7 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
       {kind === "web" && (
         <div className="field">
           <span className="field-label">Which pages?</span>
-          <span className="field-hint">Add up to 5 pages, one on each line. Each one gets read every 6 hours.</span>
+          <span className="field-hint">Add up to 5 pages, one on each line. Each one gets read every {every}.</span>
           <textarea
             className="text-area"
             aria-label="Which pages?"
@@ -422,6 +454,11 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
           {view.folders.length > 0 && (
             <span className="form-row tight">
               <select aria-label="Which folder?" value={folder} onChange={(e) => setFolder(e.target.value)}>
+                {!folder && (
+                  <option value="" disabled>
+                    Choose a folder
+                  </option>
+                )}
                 {view.folders.map((f) => (
                   <option key={f.name} value={f.name}>
                     {shortPath(f.path)}
@@ -437,17 +474,20 @@ function NewWatch({ view, onCancel, onAdded }: { view: WatchList; onCancel: () =
           className="primary"
           disabled={!ready || busy}
           onClick={async () => {
+            const body = {
+              source: kind,
+              rule: rule.trim(),
+              // Every link: none named, so one added later is watched too.
+              calendars: kind === "calendar" && !everyLink ? cals : [],
+              folder: kind === "folder" ? folder : "",
+              sites: kind === "web" ? sites.split("\n").map((s) => s.trim()).filter(Boolean) : [],
+            };
             const v = await run((api) =>
-              api.post<WatchList>("/watches", {
-                source: kind,
-                rule: rule.trim(),
-                // Every link: none named, so one added later is watched too.
-                calendars: kind === "calendar" && !everyLink ? cals : [],
-                folder: kind === "folder" ? folder : "",
-                sites: kind === "web" ? sites.split("\n").map((s) => s.trim()).filter(Boolean) : [],
-              }),
+              row
+                ? api.put<WatchList>(`/watches/${encodeURIComponent(row.name)}`, body)
+                : api.post<WatchList>("/watches", body),
             );
-            if (v) onAdded(v);
+            if (v) onSaved(v);
           }}
         >
           Save
