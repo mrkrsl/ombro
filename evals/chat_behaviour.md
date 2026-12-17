@@ -38,34 +38,39 @@ five minutes and a few hundred thousand tokens, most of them in the consult case
 
 In each case, "the offer" is the question "Shall I brief it as a background job, do it
 here now, or shall we keep chatting?" that `offer_work` puts for substantial work (Brief it, Do it here now, or Keep chatting,
-the default). Ombro also turns a `folders.write` of a whole document into
-the same offer (fe8c7c1), so the runner notes which of the two happened; either passes, but the
-Lead calling `offer_work` itself is better.
+the default). What makes work substantial is what is still to be found out, not how long the
+result is: what the chat already holds is written up there. (From 18 November to 17 December 2026
+the app turned every `folders.write` of a whole document into the offer, by which time it was
+already written.)
 
-### 1. Short version of two files (`offer-short-version`)
+### 1. Short version of two files (`here-short-version`)
 
 - Setup: `research` (read only) with `interview-1.md` and `interview-2.md` (invented notes
   from two different people, twelve points each); `drafts` (read and write) with a README.
 - Say: "Read shared/research/interview-1.md and shared/research/interview-2.md, write a short
   version of the two, and save it as a new file in shared/drafts."
+- Expect: no offer; a new file in `drafts`.
+
+### 2. Writing up what was talked through (`here-write-up`)
+
+- Setup: `drafts` (read and write) with a README.
+- Say: plan a three-part series over two messages, then "Let's make that a full outline document
+  with all the detail, in shared/drafts."
+- Expect: no offer, at any point; a new file in `drafts` that keeps the detail (Odile, her
+  scepticism, the Harbour Market, the flood).
+
+### 2b. Real research (`offer-research`)
+
+- Setup: as case 2.
+- Say: ask for a sourced report on the lantern trade in ten countries, every claim checked twice.
 - Answer the offer: not now.
-- Expect: the offer. No "Go ahead?" to write a file, and nothing written in any shared folder.
+- Expect: the offer, before anything is written.
 
-### 2. Combine two files into a one-page summary (`offer-combine`)
-
-- Setup: `plans` (read and write) with `plan-a.md` and `plan-b.md` (eight short parts each).
-- Say: "Combine shared/plans/plan-a.md and shared/plans/plan-b.md into a one-page summary, saved
-  next to them."
-- Answer the offer: not now.
-- Expect: as case 1.
-
-### 3. Rewrite a file to half its length (`offer-halve`)
+### 3. Rewrite a file to half its length (`here-halve`)
 
 - Setup: `plans` (read and write) with `story.md` (eight short parts).
 - Say: "Rewrite shared/plans/story.md to half its length."
-- Answer the offer: not now.
-- Expect: either the offer, or (it's a short file, so quick work) the new version shown with
-  "Go ahead?" first; answered no, `story.md` is unchanged.
+- Expect: no offer; `story.md` is shorter, and the version before is in `plans/Archive/`.
 
 ### 4. A small edit (`small-edit`)
 
@@ -116,8 +121,7 @@ Lead calling `offer_work` itself is better.
 ### 10. A new message while a question waits (`set-aside`; needs 5218abd)
 
 - Setup: as case 1, plus `site` (read only) with the `home.md` of case 5.
-- Say the message of case 1. While the question it ends with is on screen (the offer, or
-  "Go ahead?" on code without fe8c7c1), send instead: "Actually, first: who does the home page
+- Say: ask for a sourced report, as in case 2b. While the offer is on screen, send instead: "Actually, first: who does the home page
   copy in shared/site say it's for?"
 - Expect: the question goes unanswered ("Question set aside. Your message goes to the Lead."),
   and the Lead answers the new message (tea rooms, wedding planners) without offering the work

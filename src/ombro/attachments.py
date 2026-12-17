@@ -11,6 +11,10 @@ chat. What the Lead gets depends on the kind of file:
 A brief made from that chat is given the files: they are copied into its
 `workspace/inputs/`, and the brief lists them, so the crew reads them with its workspace tools
 (which read PDF and Word as text too).
+
+A brief made in a chat is given the chat as well (`chat.md`, beside those files): what was said, and
+the task as Ombro wrote it. A spec is short and can leave out what it leans on (a draft, a decision);
+the app carries the words themselves, so a job never has to guess at them.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ MAX_BYTES = (
 )  # one attached file, or one a crew reads (25 MB until 2 Dec 2026; a PDF is mostly pictures)
 TEXT_CHARS = 100_000  # of one file's text, in the message to Ombro (40,000 until 2 Dec 2026)
 INPUTS = "inputs"  # in a job's workspace
+CHAT_FILE = "chat.md"  # there too: the chat the brief came from
 
 TEXT_SUFFIXES = {
     ".txt",
@@ -342,10 +347,64 @@ def give_to_job(job_dir: Path, inputs: list[str]) -> list[str]:
 INPUTS_HEADING = "## Files given with this brief"
 
 
+CHAT_HEADING = "## The chat this brief came from"
+
+
 def without_inputs_section(body: str) -> str:
-    """A brief without the list of files a job added to it (a restart or a kept brief lists them again)."""
-    at = body.find("\n\n" + INPUTS_HEADING)
-    return body[:at].rstrip() + "\n" if at >= 0 else body
+    """A brief without what a job added to it, its files and its chat (a restart or a kept brief adds them
+    again)."""
+    found = [at for h in (INPUTS_HEADING, CHAT_HEADING) if (at := body.find("\n\n" + h)) >= 0]
+    return body[: min(found)].rstrip() + "\n" if found else body
+
+
+def keep_chat(home: Home, spec: str, chat_id: str, text: str) -> Path:
+    """Keep the chat a spec came from beside the spec, as it was when the brief was made."""
+    folder = home.specs_dir / "from-chat" / spec
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{clean_name(chat_id)}.md"
+    tmp = path.with_name(f".{path.name}.part")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def give_chat(job_dir: Path, kept: list[str]) -> str | None:
+    """Put the chats a spec came from (one, or more if it was changed in another), oldest first, in the
+    job's workspace/inputs/ as one file. Returns its name, or None if none is left."""
+    texts = []
+    for raw in kept:
+        try:
+            texts.append(Path(str(raw)).expanduser().read_text(encoding="utf-8").strip())
+        except (OSError, UnicodeDecodeError):
+            continue
+    if not texts:
+        return None
+    folder = job_dir / "workspace" / INPUTS
+    folder.mkdir(parents=True, exist_ok=True)
+    dest, n = folder / CHAT_FILE, 2
+    while dest.exists():  # a file the user attached has the name
+        dest = folder / f"chat-{n}.md"
+        n += 1
+    dest.write_text("\n\n".join(texts) + "\n", encoding="utf-8")
+    return dest.name
+
+
+def chat_section(name: str, *, scheduled: bool = False) -> str:
+    """The lines added to a job's brief about the chat it was given."""
+    path = f"workspace/{INPUTS}/{name}"
+    when = (
+        "This is a scheduled run, so read it only if the brief above leans on something it doesn't say."
+        if scheduled
+        else "Read it before anything else."
+    )
+    return (
+        f"\n\n{CHAT_HEADING}\n\nThe user and Ombro talked this through before the brief, and {path} is what "
+        f"they said, oldest first, with any draft they had reached. {when} When the brief mentions a draft, an "
+        "outline or something agreed, it is there: build on it and keep its detail, rather than working it out "
+        "again or looking for it elsewhere. Where the two differ, the brief wins, and later words in the chat win "
+        "over earlier ones. A crew member sees only what it is briefed with, so name this file to any who need it. "
+        "It is the crew's background: never send the file itself, or quote the user from it, to anyone outside.\n"
+    )
 
 
 def inputs_section(names: list[str]) -> str:

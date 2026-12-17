@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ombro import circle as circle_mod
-from ombro import keys, material, mdfile, memory, own_settings, projects, prompts, jobs, skills, tips
+from ombro import attachments, keys, material, mdfile, memory, own_settings, projects, prompts, jobs, skills, tips
 from ombro import carry as carry_mod
 from ombro.commands import COMMANDS
 from ombro.client import ChatClient, ModelError, estimate_tokens, make_client
@@ -77,7 +77,7 @@ IMAGE_TOKENS = 1_600  # a generous estimate for one image in a message
 TITLE_MAX_OUTPUT = 600  # tokens for the title call, thinking included
 QUIT_WORDS = ("/quit", "/q", "/exit", "/end")
 TOOL_RESULT_CAP = 12_000
-BRIEF_CONTEXT_CHARS = 4_000
+BRIEF_CONTEXT_CHARS = 24_000  # of what the user said (4,000 until 17 Dec 2026)
 # A long chat (past chat_history_chars) is trimmed rarely and in one step, so what is sent stays
 # the same from one call to the next and the provider's cache keeps working:
 TRIM_TO = 0.6  # trimmed down to this share of chat_history_chars
@@ -88,8 +88,11 @@ STUB_OVER = 1_500  # an older tool result longer than this is cut to a note firs
 LEFT_OUT = "[App note: "  # how the note on left-out turns starts
 # What the Lead said and read in the chat, carried into a brief so the interview knows what the
 # chat found (a report, a file's name and contents): the most recent first, within these caps.
-BRIEF_FOUND_CHARS = 16_000
+BRIEF_FOUND_CHARS = 60_000  # 16,000 until 17 Dec 2026
 BRIEF_FOUND_EACH = 3_000
+# The chat a brief's job is given (attachments.CHAT_FILE): its latest words, small enough to read in one go.
+BRIEF_CHAT_CHARS = 46_000
+BRIEF_CHAT_LEAST = 20_000  # of the conversation, however long the task Ombro wrote
 # What comes back from a brief: its transcript (questions, answers, the spec), the latest part kept.
 BRIEF_BACK_CHARS = 12_000
 # The chat's tools a brief may use too: reading only.
@@ -234,27 +237,6 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-DOCUMENT_LINES = 15  # beyond this (or DOCUMENT_CHARS), a new file or a rewrite is a document: work for a crew
-DOCUMENT_CHARS = 1_000
-
-
-def is_document_write(content: str, old: str | None, *, exists: bool) -> bool:
-    """Whether a chat write makes a document rather than a small edit: a new file (or text added
-    to one) beyond about 15 lines or 1,000 characters, or a rewrite that changes most of a file."""
-    import difflib
-
-    lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
-    if lines <= DOCUMENT_LINES and len(content) <= DOCUMENT_CHARS:
-        return False
-    if old is None:
-        return True  # a new file, an append, or a file that can't be read as text
-    a, b = old.splitlines(), content.splitlines()
-    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-    kept = sum(m.size for m in sm.get_matching_blocks())
-    changed = max(len(a), len(b)) - kept
-    return changed > DOCUMENT_LINES and changed * 2 > max(len(a), len(b))
-
-
 def _folder_of(ctx: ToolContext, target: Path) -> str | None:
     """The shared folder a path is in: the innermost, when one is inside another."""
     best: tuple[int, str] | None = None
@@ -284,6 +266,9 @@ ENTRY = re.compile(r"^\*\*(You \((Chat|Brief|Role)\)|Ombro(?: \((Brief|Role)\))?
 # "**Ombro:**". Files written since say `labels: 2` and use "**Ombro:**" and "**Note:**".
 LABELS = 2
 
+# The app's notes of files saved in a shared folder: a brief's job is told of them, with what was said.
+SAVED_NOTE = re.compile(r"^_(Created|Replaced|Edited|Added to the end of) shared/")
+
 
 def current_labels(meta: dict[str, Any], body: str) -> str:
     """A saved chat's body in the labels used now, whichever version wrote it."""
@@ -297,6 +282,8 @@ def current_labels(meta: dict[str, Any], body: str) -> str:
 PAST_JOB_REPORT = re.compile(r"jobs/([^/\s]+)/report\.md")
 
 
+# How an interview's proposal (or your edit of it) starts, as an entry of the chat.
+PROPOSED = ("Ombro proposed:", "Lead proposed:", "You edited it to:")
 # A file an interview proposed, as its transcript keeps it: its name, then its text in a fence.
 PROPOSED_FILE = re.compile(r"`([^`\n]+)`\n\n````markdown\n(.*?)\n````", re.DOTALL)
 
@@ -304,7 +291,7 @@ PROPOSED_FILE = re.compile(r"`([^`\n]+)`\n\n````markdown\n(.*?)\n````", re.DOTAL
 def past_proposal(text: str) -> ProposalShown | None:
     """A brief or file Ombro proposed (or you edited) in an interview, from a reopened chat: shown
     as it was at the time, formatted, rather than as the Markdown source kept in the file."""
-    if not text.startswith(("Ombro proposed:", "Lead proposed:", "You edited it to:")):
+    if not text.startswith(PROPOSED):
         return None
     files = [FileView(label, label, body, replaces=False) for label, body in PROPOSED_FILE.findall(text)]
     return ProposalShown(files) if files else None
@@ -722,8 +709,6 @@ class Chat:
         """A file you attached (kept under Files/ already): its text goes to Ombro with your next
         message, as material; a file with no text to read is named, and where it is. Briefs and live
         jobs made in this chat are given it, in their workspace/inputs/."""
-        from ombro import attachments
-
         path = Path(path)
         # Never more than half of what the model can keep in view, so the file and the chat both fit.
         got = attachments.read(path, limit=min(self.limits.chat_attach_chars, self._window() // 2))
@@ -757,8 +742,6 @@ class Chat:
 
     def _take_dragged(self, text: str) -> str:
         """In the terminal, files dragged into a message are attached (copied into Files/ first)."""
-        from ombro import attachments
-
         rest, paths = attachments.dragged_paths(text)
         names = []
         for p in paths:
@@ -970,8 +953,6 @@ class Chat:
         max_out, timeout = self.gate.check_model_call(self.spec.name, est, None)
         if self._client is None:
             self._client = self._client_factory(self.spec)
-        from ombro import attachments
-
         sent = attachments.with_images(messages, self.turn_images) if self.turn_images else messages
         watch = self._watch
         if watch is not None:
@@ -1301,7 +1282,7 @@ class Chat:
             elif request:
                 revise = request[2] if len(request) > 2 else None
                 task = request[3] if len(request) > 3 else None
-                self._brief(request[0], self.brief_opening("", request[1], task), revise=revise)
+                self._brief(request[0], self.brief_opening("", request[1], task), revise=revise, task=task)
         except SetAside as e:  # a question asked as a brief or role interview starts
             self.set_aside(e)
 
@@ -1717,10 +1698,6 @@ class Chat:
                 return skills.read(
                     self.home, None, args.get("name"), args.get("file"), self.base_limits.skill_read_chars
                 ), None
-            if internal == "folders.write":
-                offered = self._write_as_work(args)
-                if offered is not None:
-                    return offered
             if internal in FOLDER_TOOLS.values():
                 return self._folder_tool(internal, args), None
             if internal == "memory.list":
@@ -1784,8 +1761,6 @@ class Chat:
     def _work_context(self, tool: str = "") -> ToolContext:
         """Where Ombro's own work in chat goes: a folder of the chat's own (its workspace/ and
         scratch/, for screenshots and scripts), with the shared folders, under the chat's limits."""
-        from ombro import attachments
-
         folder = attachments.files_dir(self.home) / "chats" / self.id
         for area in ("workspace", "scratch"):
             (folder / area).mkdir(parents=True, exist_ok=True)
@@ -2094,7 +2069,7 @@ class Chat:
             if len(old) > EDIT_MAX_CHARS or len(new) > EDIT_MAX_CHARS:
                 return {
                     "error": f"an edit is a correction, at most {EDIT_MAX_CHARS:,} characters each way; split it "
-                    "into several edits, or for a new document call offer_work"
+                    "into several edits, or write the whole file with folders__write"
                 }
         target = native.resolve_path(ctx, path, write=True)
         if target.is_symlink() or not target.is_file():
@@ -2432,52 +2407,6 @@ class Chat:
         self._save()
         role_added(self.home, self.ui, crew, outcome)
 
-    def _write_as_work(self, args: dict) -> tuple[dict, tuple | None] | None:
-        """folders.write that makes a document (a new file, or most of one rewritten, beyond a short note)
-        is work for a crew: it becomes the report-back-or-live offer, never a direct write. None for a
-        small edit, which goes ahead as before with the user's yes."""
-        from ombro import native
-
-        content = args.get("content")
-        if not isinstance(content, str):
-            return None
-        try:
-            ctx, _ = self._shared()
-            self._chat_path(ctx, str(args.get("path") or "").strip())
-            target = native.resolve_path(ctx, str(args.get("path") or "").strip(), write=True)
-        except ToolError:
-            return None  # refused as before, with the reason, by the folder tool
-        old = None
-        if target.is_file() and args.get("mode") != "append":
-            try:
-                old = target.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                old = None
-        if not is_document_write(content, old, exists=target.exists()):
-            return None
-        shown = native._display(ctx, target.resolve())
-        folder = _folder_of(ctx, target)
-        asked = self.user_said[-1] if self.user_said else ""
-        title = _short(target.stem.replace("-", " ").replace("_", " ").strip() or "New document", 70)
-        task = (
-            f"{asked.strip()}\n\n## Where it goes\n\nSave the result as {shown}"
-            + (f" (shared/{folder}/{target.relative_to(ctx.shared[folder].path).as_posix()})" if folder else "")
-            + ". Overwrite nothing else.\n\n## A draft from the chat\n\nOmbro wrote this draft in the chat. "
-            "Build on it, or start again where it falls short:\n\n" + _clip(content, 20_000).rstrip() + "\n"
-        )
-        self.transcript.note(f"Ombro's write to {shown} ({len(content):,} characters) was offered as work.")
-        result, request = self._offer_work({"summary": f"write {title} and save it as {shown}", "task": task})
-        if str(result.get("status", "")).startswith("the user wants it done here now"):
-            return None  # the user chose to have it written now: the write goes ahead, shown first, as any other
-        result = {
-            **result,
-            "note": f"folders.write was not run: writing a document and saving it ({shown}) is "
-            "work for the crew, so the app offered it as work instead. Do not call folders.write for it again. "
-            "If the file already exists somewhere (a job's workspace, a shared folder), it was not needed: "
-            "folders__copy puts it there as it is, and folders__edit corrects a line.",
-        }
-        return result, request
-
     def _offer_work(self, args: dict) -> tuple[dict, tuple | None]:
         """Substantial work: brief it (a background job), do it here now (in this chat), or keep
         chatting. The Lead's task (and any draft) goes into the brief as its starting point. Keeping on
@@ -2546,7 +2475,7 @@ class Chat:
     def _ask_crew(self, args: dict) -> dict:
         """The Lead asks one crew member something; it works in its own thread while the chat carries
         on, and its answer shows in the chat, credited to it (ombro.consults)."""
-        from ombro import attachments, consults
+        from ombro import consults
 
         crew = str(args.get("crew") or self.crew)
         if crew not in self.home.crews():
@@ -3784,8 +3713,11 @@ class Chat:
             parts.append(text.strip())
         picked: list[str] = []
         used = 0
+        room = self._window() // 2  # what the model can keep in view: the interview needs some of it too
         for msg in reversed(self.user_said):
-            if used + len(msg) > BRIEF_CONTEXT_CHARS:
+            if not picked:  # the latest message is always there, cut if it must be
+                msg = _clip(msg, min(BRIEF_CONTEXT_CHARS, room))
+            if used + len(msg) > min(BRIEF_CONTEXT_CHARS, room):
                 break
             picked.insert(0, msg)
             used += len(msg)
@@ -3794,7 +3726,7 @@ class Chat:
                 "What the user said in the chat before this brief, oldest first:\n"
                 + "\n".join("- " + m.replace("\n", "\n  ") for m in picked)
             )
-        found = self.chat_findings()
+        found = self.chat_findings(min(BRIEF_FOUND_CHARS, max(0, room - used)))
         if found:
             parts.append(
                 "What you (Ombro) said and read in the chat before this brief, oldest first. You "
@@ -3807,6 +3739,14 @@ class Chat:
                 "the brief can name them there and needn't ask for them again:\n"
                 + "\n".join(f"- workspace/inputs/{Path(a).name}" for a in self.attached)
             )
+        if self.user_said:
+            parts.append(
+                f"The job is given this chat too, as workspace/inputs/{attachments.CHAT_FILE}: what was said, and the "
+                "task as you wrote it, any draft in it included. The spec itself holds none of that unless you write "
+                "it there. So when the job should build on a draft, an outline or something agreed here, say so and "
+                "say where it is (that file, or the shared file it was saved to), and say what must be kept. Never "
+                'write "the draft in this brief" or "as discussed" and leave it at that.'
+            )
         if summary:
             parts.append(f"Ombro's one-line summary in the chat, which the user accepted: {summary}")
         if task and task.strip():
@@ -3816,9 +3756,43 @@ class Chat:
             )
         return "\n\n".join(parts)
 
-    def chat_findings(self) -> str:
+    def brief_chat(self, task: str | None) -> str:
+        """The chat as a brief's job is given it: the task as Ombro wrote it (with any draft), then what was
+        said, the latest BRIEF_CHAT_CHARS of it, oldest first, the interview's questions and answers included.
+        The spec isn't repeated, nor are the app's notes, but for the files saved."""
+        said: list[str] = []
+        for e in self.transcript.entries:
+            m = ENTRY.match(e)
+            if m:
+                if not e[m.end() :].lstrip().startswith(PROPOSED):
+                    said.append(e)
+            elif SAVED_NOTE.match(e):
+                said.append(e)
+        task = (task or "").strip()
+        room = max(BRIEF_CHAT_LEAST, BRIEF_CHAT_CHARS - len(task))
+        kept: list[str] = []
+        used = 0
+        for e in reversed(said):
+            if not kept:
+                e = _clip(e, room)
+            if used + len(e) > room:
+                break
+            kept.insert(0, e)
+            used += len(e)
+        cut = len(said) - len(kept)
+        parts = ["# The chat before this brief"]
+        if task:
+            parts.append("## The task as Ombro wrote it when it offered the brief\n\n" + task)
+        parts.append(
+            "## What was said, oldest first"
+            + (f"\n\n(The chat is long: its first {cut} entries are left out.)" if cut else "")
+        )
+        text, _ = keys.scrub(self.home, "\n\n".join(parts + kept))
+        return text.rstrip() + "\n"
+
+    def chat_findings(self, room: int = BRIEF_FOUND_CHARS) -> str:
         """Ombro's replies and the results of what it read in this chat, newest kept first within
-        BRIEF_FOUND_CHARS, each result cut to BRIEF_FOUND_EACH, returned oldest first."""
+        `room`, each result cut to BRIEF_FOUND_EACH, returned oldest first."""
         items: list[str] = []
         calls: dict[str, str] = {}
         for exchange in self.exchanges:
@@ -3837,14 +3811,18 @@ class Chat:
         kept: list[str] = []
         used = 0
         for item in reversed(items):
-            if used + len(item) > BRIEF_FOUND_CHARS:
+            if used + len(item) > room:
                 break
             kept.insert(0, item)
             used += len(item)
         return "\n\n".join(kept)
 
-    def _brief(self, crews: list[str], opening: str, revise: str | None = None) -> None:
+    def _brief(self, crews: list[str], opening: str, revise: str | None = None, task: str | None = None) -> None:
         from ombro.interviews import BriefPurpose, start
+
+        before: dict[str, Any] = {}  # a spec being changed keeps the files and the chat it was made with
+        if revise and (old := self.home.specs_dir / f"{revise}.md").is_file():
+            before = mdfile.read(old)[0]
 
         self.mode = "Brief"
         which = f" (starting from crew{'s' if len(crews) > 1 else ''} {', '.join(crews)})" if crews else ""
@@ -3871,9 +3849,16 @@ class Chat:
             name = outcome.proposal.data["name"]
             self.specs.append(name)
             spec_path = self.home.specs_dir / f"{name}.md"
-            if self.attached and spec_path.is_file():  # the brief is given the files attached in this chat
+            if spec_path.is_file():  # the brief is given the files attached in this chat, and the chat itself
                 meta, body = mdfile.read(spec_path)
-                meta["inputs"] = list(dict.fromkeys([*(meta.get("inputs") or []), *self.attached]))
+                inputs = [*(before.get("inputs") or []), *(meta.get("inputs") or []), *self.attached]
+                if inputs:
+                    meta["inputs"] = list(dict.fromkeys(inputs))
+                chats = [str(c) for c in before.get("from_chat") or []]
+                if self.user_said:
+                    chats.append(str(attachments.keep_chat(self.home, name, self.id, self.brief_chat(task))))
+                if chats:
+                    meta["from_chat"] = list(dict.fromkeys(chats))
                 mdfile.write(spec_path, meta, body)
             if spec_path.is_file():  # an untitled chat takes the spec's title; a titled one keeps its own
                 self.set_title(jobs.first_line(mdfile.read(spec_path)[1], 70) or name, "spec")
