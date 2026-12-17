@@ -739,6 +739,12 @@ a:visited {
   padding-bottom: 92px;
 }
 
+/* With the bigger box open, room for that instead, so the end of the chat can be read above it: its
+   67vh, less the foot it also covers (72px) and the page's 32px, and 24px clear of its top. */
+.upper:has(+ .foot-bar .big-editor) .thinking-slot {
+  padding-bottom: max(92px, calc(67vh - 80px));
+}
+
 .thinking-slot .thinking {
   position: static;
   margin-top: 30px; /* the gap between turns */

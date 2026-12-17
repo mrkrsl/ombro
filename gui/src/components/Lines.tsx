@@ -1,7 +1,7 @@
 // The conversation's lines: the Lead's words, yours, Ombro's notes, progress, and the way to each
 // delivered job's handover.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, Check, Paperclip } from "lucide-react";
 import type { JobOffer, Report } from "../api/types";
 import { leadsIn, reportSummary, splitReport, type Line, type QuestionLine } from "../store/conversation";
@@ -11,6 +11,7 @@ import { unreachable } from "../api/serve";
 import { bringForward, isMac, whenVisible } from "../platform";
 import { Markdown, MarkdownFile } from "./Markdown";
 import { blocks, inlineParts } from "../typing";
+import { grew } from "../stayAtEnd";
 import { ReplyAvatar } from "./Avatar";
 import { FlowCard, IdeaCard } from "./FlowCard";
 import { TypedMarkdown, hasTyped, markTyped, typingOn } from "./Typing";
@@ -372,12 +373,18 @@ function Delivered({ jobId }: { jobId: string }) {
         else setProblem(e instanceof Error ? e.message : String(e));
       });
   }, [api, jobId, reloads, fail]);
-  if (problem) return <div className="line error">The handover could not be opened: {problem}</div>;
+  // The card is taller than the line that held its place: at the end of the chat, keep it in view.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (report || problem) grew(box.current);
+  }, [report, problem]);
+  if (problem) return <div ref={box} className="line error">The handover could not be opened: {problem}</div>;
   if (!report) return <div className="line progress">Opening the handover…</div>;
   const summary = report.report ? reportSummary(splitReport(report.report).head) : "";
   const open = () => openHandover(jobId);
   return (
     <div
+      ref={box}
       className="delivered-callout"
       role="button"
       tabIndex={0}
