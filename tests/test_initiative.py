@@ -328,7 +328,7 @@ def raised(home, action, **over):
 def test_brief_it_starts_a_brief_from_the_idea(home, monkeypatch):
     it = raised(home, "brief", job_id="roundup-1")
     briefed = []
-    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None: briefed.append(opening))
+    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None, task=None: briefed.append(opening))
     ChatSession(home)([], [f"/take-up i:{it.ref}"])
     [opening] = briefed
     assert (
@@ -340,7 +340,7 @@ def test_brief_it_starts_a_brief_from_the_idea(home, monkeypatch):
 def test_an_alert_can_be_briefed_too(home, monkeypatch):
     it, _ = hub.raise_item(home, title="Proposal due Friday", body="Nothing's drafted.", source="watch:upcoming")
     briefed = []
-    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None: briefed.append(opening))
+    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None, task=None: briefed.append(opening))
     ChatSession(home)([], [f"/take-up {it.ref}"])
     assert "Proposal due Friday" in briefed[0] and "Nothing's drafted." in briefed[0]
 
@@ -357,7 +357,7 @@ def test_a_schedule_a_watch_or_a_fix_is_set_up_in_the_chat(home, action, tool):
 def test_a_yes_to_a_brief_in_an_app_turn_starts_it(home, monkeypatch):
     it = raised(home, "schedule")
     briefed = []
-    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None: briefed.append(opening))
+    monkeypatch.setattr(Chat, "_brief", lambda self, crews, opening, revise=None, task=None: briefed.append(opening))
     monkeypatch.setattr(Chat, "_answer_turn", lambda self, text: (["default"], "The Friday roundup"))
     ChatSession(home)([], [f"/take-up {it.ref}"])
     assert "The Friday roundup" in briefed[0]

@@ -187,9 +187,10 @@ def gather_facts(home: Home, job_dir: Path, status: str, failure: str | None = N
             elif str(entry.get("inline") or "").strip():
                 inline.append(entry)
     other = []
+    given = workspace / "inputs"  # what the job was given (attached files, the chat), not what it made
     if workspace.is_dir() and not workspace.is_symlink():
         for f in sorted(workspace.rglob("*")):
-            if f.is_file() and not f.is_symlink() and str(f.resolve()) not in seen:
+            if f.is_file() and not f.is_symlink() and str(f.resolve()) not in seen and not f.is_relative_to(given):
                 other.append(str(f.resolve()))
 
     in_progress = briefs[-1] if briefs and briefs[-1]["status"] == "in_progress" else None

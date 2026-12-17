@@ -243,41 +243,23 @@ def test_chat_says_when_something_it_read_looks_like_an_injection(chat, user):
     assert "override attempt" in chat.output and "looks written to steer" in chat.transcript
 
 
-# -- a document to write and save is work for a crew, not a chat write -------------------
+# -- a document Ombro has written in the chat is saved there: no offer of a brief comes between ----
 
 DOC = "".join(
     f"## Part {i}\nInvented paragraph {i} about teapot restorers, written out at length.\n" for i in range(20)
 )
 
 
-def test_writing_a_document_is_offered_as_work_not_written(chat, user):
+def test_a_document_written_in_the_chat_is_saved_without_an_offer(chat, user):
     chat(
         [
             fake.call("folders__write", {"path": "shared/niches/summary.md", "content": DOC}),
-            fake.say("Fine."),
+            fake.say("Saved."),
         ],
-        ["Write a one-page summary of the niches and save it in the niches folder.", "not now"],
+        ["Write up what we've discussed and save it in the niches folder."],
     )
-    assert not (user / "Documents" / "Niches" / "summary.md").exists()
-    asked = chat.answers.asked
-    assert any("Shall I brief it as a background job, do it here now" in a for a in asked)
-    assert not any("Go ahead?" in a for a in asked)
-    (reply,) = chat.tool_replies()
-    assert "folders.write was not run" in reply["note"] and "Do not call folders.write" in reply["note"]
-
-
-def test_a_brief_from_a_document_write_starts_from_its_target_and_draft(chat, user):
-    chat(
-        [
-            fake.call("folders__write", {"path": "shared/niches/summary.md", "content": DOC}),
-            fake.say("Fine."),
-        ],
-        ["Write a one-page summary of the niches and save it in the niches folder.", "brief it", "/quit"],
-    )
-    assert not (user / "Documents" / "Niches" / "summary.md").exists()
-    opening = str(chat.client.calls[-1]["messages"])  # the brief interview's first call
-    assert "shared/niches/summary.md" in opening and "Invented paragraph 3" in opening  # target and the draft
-    assert "\\n## Part 3\\nInvented paragraph 3 " in opening  # the draft keeps its lines, so its headings stay headings
+    assert (user / "Documents" / "Niches" / "summary.md").read_text() == DOC
+    assert not any("Shall I brief it" in a for a in chat.answers.asked)
 
 
 def test_a_small_change_to_a_long_file_stays_a_chat_write(chat, user):
@@ -293,15 +275,6 @@ def test_a_small_change_to_a_long_file_stays_a_chat_write(chat, user):
     )
     assert long.read_text() == changed  # written in the chat, not offered as work
     assert not any("Shall I brief it" in a for a in chat.answers.asked)
-
-
-def test_what_counts_as_a_document():
-    from ombro.chat import is_document_write
-
-    assert not is_document_write("A short note.\n", None, exists=False)
-    assert is_document_write(DOC, None, exists=False)
-    assert is_document_write(DOC, "old\n", exists=True)  # most of the file rewritten
-    assert not is_document_write(DOC.replace("Part 1\n", "Part one\n"), DOC, exists=True)
 
 
 def test_the_record_says_whether_a_write_created_replaced_or_added_to_a_file(chat, user):

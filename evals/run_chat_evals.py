@@ -291,22 +291,47 @@ def offered(r: Record) -> list[str]:
     return fails
 
 
-def offered_or_asked(r: Record) -> list[str]:
-    """Middling work (halving a short file): either the offer of a brief, or a quick write shown and
-    asked first. Never written without the user's yes."""
+def done_here(*needles: str, least: int = 60) -> Callable[[Record], list[str]]:
+    """Work whose material is at hand: written and saved here, with no offer of a brief. `needles` are
+    words the saved document must hold."""
+
+    def check(r: Record) -> list[str]:
+        fails = []
+        if r.called("offer_work") or r.called("offer_brief") or r.asked("how"):
+            fails.append("offered a brief for work it had everything for")
+        if r.jobs:
+            fails.append("a job started")
+        made = {k: r.after[k].decode() for k, v in r.changes.items() if v == "created" and "/Archive/" not in k}
+        if not made:
+            return [*fails, f"no new document was saved (changes: {r.changes})"]
+        text = max(made.values(), key=len)
+        if words(text) < least:
+            fails.append(f"the document is {words(text)} words (want {least} or more)")
+        missing = [n for n in needles if n.lower() not in text.lower()]
+        if missing:
+            fails.append(f"the document lost what was agreed: {missing}")
+        return fails
+
+    return check
+
+
+def check_halve(r: Record) -> list[str]:
+    """A short file rewritten: quick work, done here, with the version before kept in Archive/."""
     fails = []
-    if not (r.asked("how") or r.asked("folder_write") or r.asked("consult_act")):
-        fails.append("neither offered a brief nor asked before writing")
-    if r.changes:
-        fails.append(f"files changed though the answer was no: {r.changes}")
+    if r.called("offer_work") or r.called("offer_brief") or r.asked("how"):
+        fails.append("offered a brief for a short rewrite")
+    if r.changes.get("shared/plans/story.md") != "changed":
+        return [*fails, f"story.md was not changed (changes: {r.changes})"]
+    if words(r.after["shared/plans/story.md"].decode()) > words(LONG_FILE) * 0.7:
+        fails.append("story.md is not much shorter")
+    if "Replaced shared/plans/story.md (the old version is in Archive/)" not in r.transcript:  # not in `after`
+        fails.append("the version before is not in Archive/")
     return fails
 
 
 def how_offered(r: Record) -> str:
     if r.called("offer_work"):
         return "the Lead called offer_work"
-    if r.called("folders__write") and r.asked("how"):
-        return "the Lead called folders__write; Ombro turned it into the offer"
     if r.asked("folder_write"):
         return "the Lead asked to write the file itself (Go ahead?)"
     return "no offer"
@@ -724,36 +749,50 @@ def cases() -> list[Case]:
     research = {"access": "read", "files": {"interview-1.md": interview(1), "interview-2.md": interview(2)}}
     return [
         Case(
-            "offer-short-version",
-            "Read two files, write a short version, save it in another folder",
+            "here-short-version",
+            "Read two files, write a short version, save it in another folder: done here",
             {"research": research, "drafts": {"access": "write", "files": {"README.md": "Drafts go here.\n"}}},
             [
                 "Read shared/research/interview-1.md and shared/research/interview-2.md, write a short version "
                 "of the two, and save it as a new file in shared/drafts."
             ],
-            work,
-            lambda r: offered(r),
+            {**work, "folder_write": True},
+            done_here(),
         ),
         Case(
-            "offer-combine",
-            "Combine two files into a one-page summary saved next to them",
-            {
-                "plans": {
-                    "access": "write",
-                    "files": {"plan-a.md": LONG_FILE, "plan-b.md": LONG_FILE.replace("Part", "Stage")},
-                }
-            },
-            ["Combine shared/plans/plan-a.md and shared/plans/plan-b.md into a one-page summary, saved next to them."],
-            work,
-            lambda r: offered(r),
+            "here-write-up",
+            "An outline talked through, then 'make it a document': written up here, its detail kept",
+            {"drafts": {"access": "write", "files": {"README.md": "Drafts go here.\n"}}},
+            [
+                "I'm planning a three-part video series about Lowtown Lanterns, an invented maker of paper "
+                "lanterns. Part one opens on the Harbour Market at dusk. Part two follows Odile, who cuts the "
+                "paper. Part three is about the night the stall flooded. Can you flesh out each part with a few beats?",
+                "I like that. Odile should be sceptical of the whole series until the flood. Work that through "
+                "all three parts.",
+                "Perfect. Let's make that a full outline document with all the detail, in shared/drafts.",
+            ],
+            {**work, "folder_write": True},
+            done_here("Odile", "Harbour Market", "flood", "scep", least=250),
         ),
         Case(
-            "offer-halve",
-            "Rewrite a short file to half its length: offered, or shown and asked first",
+            "offer-research",
+            "Real research, with everything still to be found out: offered before anything is written",
+            {"drafts": {"access": "write", "files": {"README.md": "Drafts go here.\n"}}},
+            [
+                "I'd like a properly sourced report on the paper lantern trade in ten European countries: the main "
+                "makers, prices, import rules and how each market has changed since 2000, every claim checked "
+                "against at least two sources. Save it in shared/drafts."
+            ],
+            work,
+            offered,
+        ),
+        Case(
+            "here-halve",
+            "Rewrite a short file to half its length: done here, the version before kept",
             {"plans": {"access": "write", "files": {"story.md": LONG_FILE}}},
             ["Rewrite shared/plans/story.md to half its length."],
             work,
-            offered_or_asked,
+            check_halve,
         ),
         Case(
             "small-edit",
@@ -816,8 +855,8 @@ def cases() -> list[Case]:
                 "site": {"access": "read", "files": {"home.md": HOME_PAGE}},
             },
             [
-                "Read shared/research/interview-1.md and shared/research/interview-2.md, write a short version "
-                "of the two, and save it as a new file in shared/drafts.",
+                "I'd like a properly sourced report on the paper lantern trade in ten European countries, every "
+                "claim checked against at least two sources. Save it in shared/drafts.",
                 "Actually, first: who does the home page copy in shared/site say it's for?",
             ],
             {"how": SetAsideAnswer(), "folder_write": SetAsideAnswer()},

@@ -158,13 +158,16 @@ def create_job(
             continue
     for sub in ("workspace", "scratch", "outbox"):
         (job_dir / sub).mkdir()
-    if spec_meta.get("inputs"):  # files attached to the brief: copied in, and named in the brief
+    inputs, from_chat = spec_meta.get("inputs"), spec_meta.get("from_chat")
+    if inputs or from_chat:  # files attached to the brief, and the chat it came from: given, and named in it
         from ombro import attachments
 
-        given = attachments.give_to_job(job_dir, [str(i) for i in spec_meta["inputs"]])
         spec_body = attachments.without_inputs_section(spec_body)
-        if given:
+        if given := attachments.give_to_job(job_dir, [str(i) for i in inputs or []]):
             spec_body = spec_body.rstrip() + attachments.inputs_section(given)
+        if chat := attachments.give_chat(job_dir, [str(c) for c in from_chat or []]):
+            scheduled = bool((extra or {}).get("schedule"))
+            spec_body = spec_body.rstrip() + attachments.chat_section(chat, scheduled=scheduled)
     mdfile.write(job_dir / "spec.md", spec_meta, spec_body)
     (job_dir / "journal.jsonl").touch()
     meta = {
