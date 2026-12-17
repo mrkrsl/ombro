@@ -274,19 +274,13 @@ def test_a_growing_input_keeps_the_latest_line_in_view(home):
             await pilot.pause()
             conv = app.query_one("#conversation")
 
-            async def until(condition):  # a slow machine takes longer to lay out and scroll
-                for _ in range(30):
-                    if condition():
-                        return
-                    await pilot.pause(0.1)
-
             for i in range(40):
                 app.add_markdown(f"An invented line {i}.", "lead", "•")
-            await until(lambda: conv.max_scroll_y > 0 and conv.scroll_y >= conv.max_scroll_y - 1)
+            await until(pilot, lambda: conv.max_scroll_y > 0 and conv.scroll_y >= conv.max_scroll_y - 1)
             assert conv.max_scroll_y > 0 and conv.scroll_y >= conv.max_scroll_y - 1
             before = conv.max_scroll_y
             app.query_one("#input").text = "\n".join(f"An invented long message, line {i}" for i in range(6))
-            await until(lambda: conv.max_scroll_y > before and conv.scroll_y >= conv.max_scroll_y - 1)
+            await until(pilot, lambda: conv.max_scroll_y > before and conv.scroll_y >= conv.max_scroll_y - 1)
             assert conv.max_scroll_y > before  # the input grew, so the conversation's box shrank
             assert conv.scroll_y >= conv.max_scroll_y - 1
 
@@ -472,6 +466,14 @@ async def settle(pilot, app, rounds: int = 100) -> None:
         await pilot.pause(0.03)
         if not app.busy and app.pending is None:
             return
+
+
+async def until(pilot, condition, rounds: int = 100) -> None:
+    """Wait for something on screen: a slow machine takes longer to lay out and scroll."""
+    for _ in range(rounds):
+        if condition():
+            return
+        await pilot.pause(0.1)
 
 
 async def command(pilot, app, text: str) -> None:
@@ -1015,11 +1017,15 @@ def test_clicking_read_the_report_opens_it_at_its_top(home, job):
             await pilot.pause()
             app.action_run_command(f"/report {job.job_dir.name}")
             await settle(pilot, app)
-            await pilot.pause(0.3)
             conv = app.query_one("#conversation")
-            report = [w for w in app.query(MdLine) if w.has_class("report")][-1]
-            # its title is on screen, at the top of the conversation
-            assert conv.region.y <= report.region.y < conv.region.y + 3
+
+            def at_top():  # its title is on screen, at the top of the conversation
+                reports = [w for w in app.query(MdLine) if w.has_class("report")]
+                return bool(reports) and conv.region.y <= reports[-1].region.y < conv.region.y + 3
+
+            await until(pilot, at_top)
+            await pilot.pause(0.3)
+            assert at_top()  # and it stays there
 
     drive(go())
 
