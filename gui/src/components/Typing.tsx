@@ -4,6 +4,7 @@
 // but unseen, so nothing jumps while it types.
 
 import { useEffect, useRef } from "react";
+import { follower } from "../stayAtEnd";
 import { Markdown } from "./Markdown";
 
 /** Milliseconds a word takes; a long reply goes faster so it never takes longer than CAP_MS. */
@@ -143,14 +144,8 @@ export function TypedMarkdown({ text, className = "", onDone }: { text: string; 
     const at = (x: HTMLElement) => times[Math.min(Number(x.dataset.tw), times.length - 1)];
     const scroller = el.closest<HTMLElement>(".page");
 
-    // Follow the words down the page while they type, unless you scroll yourself.
-    let follow = true;
-    const stop = () => {
-      follow = false;
-    };
-    scroller?.addEventListener("wheel", stop, { passive: true });
-    scroller?.addEventListener("touchmove", stop, { passive: true });
-    scroller?.addEventListener("keydown", stop);
+    // Follow the words down the page while they type, unless you've scrolled it yourself.
+    const page = scroller && follower(scroller);
 
     let k = 0;
     let start = -1;
@@ -159,9 +154,9 @@ export function TypedMarkdown({ text, className = "", onDone }: { text: string; 
       if (start < 0) {
         start = now;
         // A reply taller than the page starts at its top, not its unseen end.
-        if (scroller) {
+        if (scroller && page) {
           const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-          if (top < 0) scroller.scrollTop += top - 12;
+          if (top < 0) page.by(top - 12);
         }
       }
       const elapsed = now - start;
@@ -171,9 +166,9 @@ export function TypedMarkdown({ text, className = "", onDone }: { text: string; 
         last.classList.add("tw-on");
         k++;
       }
-      if (follow && last && scroller) {
+      if (last && scroller && page) {
         const below = last.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + 16;
-        if (below > 0) scroller.scrollTop += below;
+        if (below > 0) page.by(below);
       }
       if (k < nodes.length) frame = requestAnimationFrame(tick);
       else frame = window.setTimeout(() => done.current(), 160) as unknown as number;
@@ -182,9 +177,6 @@ export function TypedMarkdown({ text, className = "", onDone }: { text: string; 
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(frame);
-      scroller?.removeEventListener("wheel", stop);
-      scroller?.removeEventListener("touchmove", stop);
-      scroller?.removeEventListener("keydown", stop);
     };
   }, []);
 

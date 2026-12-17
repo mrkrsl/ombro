@@ -1,7 +1,8 @@
 // The conversation keeps its latest line in view as the input box grows or shrinks.
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newConversation } from "../store/conversation";
+import { newConversation, type Conversation as C } from "../store/conversation";
+import { useStore } from "../store/store";
 import { Conversation } from "./Conversation";
 
 let resized: (() => void) | null = null;
@@ -54,5 +55,80 @@ describe("the conversation", () => {
     sized(page, { scrollHeight: 1000, clientHeight: 600 });
     rerender(<Conversation conversation={newConversation("s", "chat", [card])} />);
     expect(page.scrollTop).toBe(1000);
+  });
+
+  it("stays at its end when a job's handover loads in its place, unless you scrolled back", async () => {
+    for (const [from, to] of [[400, 1120], [100, 100]]) {
+      let answer = (_: unknown) => {};
+      const get = () => new Promise((r) => (answer = r));
+      useStore.setState({ api: { get, post: async () => ({}) } as never });
+      const line = { key: "r", kind: "livereport" as const, jobId: "j1" };
+      const { container, findByRole, unmount } = render(<Conversation conversation={newConversation("s", "chat", [line])} />);
+      const page = container.querySelector(".page") as HTMLElement;
+      const box = { scrollHeight: 1000, clientHeight: 600 };
+      sized(page, box);
+      page.scrollTop = from;
+      page.dispatchEvent(new Event("scroll"));
+      box.scrollHeight = 1120; // the card is taller than "Opening the handover…"
+      answer({ job_id: "j1", name: "Emails", report: "## Summary\nSorted." });
+      await findByRole("button", { name: "See the handover for Emails" });
+      expect(page.scrollTop).toBe(to);
+      unmount();
+    }
+  });
+
+  // A page whose height the test sets, scrolled (by you) to `top`.
+  function reading(c: C, top: number) {
+    const { container, rerender } = render(<Conversation conversation={c} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    const box = { scrollHeight: 1000, clientHeight: 600 };
+    sized(page, box);
+    const scroll = (to: number) => {
+      page.scrollTop = to;
+      page.dispatchEvent(new Event("scroll"));
+    };
+    scroll(400); // at the end
+    if (top !== 400) scroll(top);
+    const show = (next: C, height: number) => {
+      box.scrollHeight = height;
+      rerender(<Conversation conversation={next} />);
+      return page.scrollTop;
+    };
+    return { show, scroll };
+  }
+  const now = { type: "live" as const, phase: "writing", started: 0, tokens: 0, estimated: false, text: "", thinking: "", tool: "", tool_args: "" };
+  const lead = (key: string, text: string) => ({ key, kind: "lead" as const, text, streamed: true });
+  const step = (key: string) => ({ key, kind: "progress" as const, text: "Writing a file" });
+  const chat = (lines: C["lines"], text = ""): C => ({ ...newConversation("s", "chat", lines), state: "working", now: { ...now, text } });
+
+  it("never moves once you've scrolled back: not as a reply streams, is finished, or at each step", () => {
+    const { show } = reading(chat([], "Fresh"), 370); // only a little way back
+    expect(show(chat([], "Fresh bread"), 1100)).toBe(370);
+    expect(show(chat([lead("s1", "Fresh bread.")]), 1100)).toBe(370);
+    expect(show(chat([lead("s1", "Fresh bread."), step("s2")]), 1140)).toBe(370);
+    expect(show(chat([lead("s1", "Fresh bread."), step("s2")], "Next"), 1200)).toBe(370);
+    expect(show(chat([lead("s1", "Fresh bread."), step("s2"), step("s3")]), 1240)).toBe(370);
+  });
+
+  it("takes in your scrolling even before the browser reports it", () => {
+    const { container, rerender } = render(<Conversation conversation={chat([])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    sized(page, { scrollHeight: 1000, clientHeight: 600 });
+    page.scrollTop = 400;
+    page.dispatchEvent(new Event("scroll"));
+    page.scrollTop = 200; // no event yet
+    rerender(<Conversation conversation={chat([step("s1")])} />);
+    expect(page.scrollTop).toBe(200);
+  });
+
+  it("follows a reply down as it streams, and again once you're back at the end or send a message", () => {
+    const { show, scroll } = reading(chat([], "Fresh"), 400);
+    expect(show(chat([], "Fresh bread"), 1100)).toBe(1100);
+    scroll(100);
+    expect(show(chat([step("s1")]), 1140)).toBe(100);
+    scroll(530); // within a line of the end
+    expect(show(chat([step("s1"), step("s2")]), 1180)).toBe(1180);
+    scroll(100);
+    expect(show(chat([step("s1"), step("s2"), { key: "local-1", kind: "you", text: "Thanks" }]), 1240)).toBe(1240);
   });
 });

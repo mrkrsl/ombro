@@ -14,6 +14,7 @@ import { fileManager, isMac } from "../platform";
 import { ThinkingAvatar } from "./Avatar";
 import { Caret, caretIntoView } from "./Caret";
 import { Fences } from "./Fences";
+import { grew } from "../stayAtEnd";
 import { bulletise, draft, inCodeBlock, keepDraft, listEdit, unbulletise } from "../typing";
 
 function fileName(path: string): string {
@@ -216,6 +217,10 @@ export function Composer({ conversation }: { conversation: Conversation | null }
     const el = document.getElementById("thinking-slot");
     if (el !== slot) setSlot(el);
   });
+  // The bigger box covers the end of the conversation, whose slot makes room for it (app.css).
+  useLayoutEffect(() => {
+    if (big) grew(slot);
+  }, [big, slot]);
 
   // The input is where the window's typing goes: a click on the page or the foot that isn't on
   // something of its own (a button, a link, a field, text being selected) puts the caret back in it,
