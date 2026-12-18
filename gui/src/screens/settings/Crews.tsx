@@ -7,7 +7,8 @@ import { useState } from "react";
 import type { Crews as CrewsView, CrewRow, ModelList, RedTeamView, RoleDetail, RoleRow } from "../../api/types";
 import { useStore } from "../../store/store";
 import { Field, Item, Problem, RemovePanel, useAction, useRemoval, useView, type Check } from "./common";
-import { modelChoices, modelLabel } from "../../store/models";
+import { ModelGone } from "../../components/ModelGone";
+import { goneFrom, modelChoices, modelLabel } from "../../store/models";
 import { ModelOptions } from "../../components/ModelOptions";
 
 const KINDS: Record<string, string> = { specialist: "Specialist", helper: "Helper", lead: "Lead" };
@@ -96,6 +97,7 @@ function MemberEditor({ who, crewTitle, onBack, onRenamed }: {
               <ModelOptions models={models.data} />
             </select>
           </span>
+          <ModelGone model={now.model} models={models.data} />
         </Field>
       )}
       <Field label="Soul">
@@ -161,6 +163,7 @@ function RedTeam({ team, models, onEdit, onChange }: {
             ),
             team.description,
             team.enabled ? `Model: ${modelLabel(team.model, models)}${team.model === "default" ? " (the default)" : ""}` : null,
+            goneFrom(team.model, models) ? <span className="problem-inline">No longer offered by {goneFrom(team.model, models)}</span> : null,
           ]}
           actions={
             <>
@@ -244,6 +247,7 @@ function RedTeamEditor({ onBack }: { onBack: () => void }) {
               <ModelOptions models={models.data} />
             </select>
           </span>
+          <ModelGone model={now.model} models={models.data} />
         </Field>
       )}
       <Field label="Its character" hint="Built in. Your notes below add to it.">
@@ -307,6 +311,7 @@ function Member({ crew, role, models, onEdit, removal, onRemoved }: {
           ) : (
             `Model: ${modelLabel(role.model, models)}${role.model === "default" ? " (the default)" : ""}`
           ),
+          goneFrom(role.model, models) ? <span className="problem-inline">No longer offered by {goneFrom(role.model, models)}</span> : null,
         ]}
         actions={
           <>

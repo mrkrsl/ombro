@@ -5,6 +5,7 @@ All invented; no network."""
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from conftest import write_role
 from ombro import mdfile, models
@@ -34,6 +35,117 @@ def test_the_client_reads_an_endpoints_model_list():
 
     c = OpenAICompatibleClient(ENDPOINT, "", lambda: "sk-test-INVENTED", transport=httpx.MockTransport(handler))
     assert c.list_models() == ["invented-chat", "invented-pro"]
+
+
+def test_refresh_drops_models_the_key_can_no_longer_use(home):
+    """A key limited to a shortlist (an OpenRouter guardrail): the list follows it, but nothing in use goes."""
+    models.add_models(home, ENDPOINT, "K", ["org/a", "org/b", "org/default", "org/role", "org/tuned"])
+    models.add_models(home, "https://other.invalid/v1", "K", ["elsewhere"])
+    models.set_default(home, "org-default")
+    write_role(home, "researcher")
+    models.set_role_model(home, "default/researcher", "org-role")
+    meta, body = mdfile.read(home.models)
+    meta["models"]["org-tuned"]["thinking"] = "high"
+    mdfile.write(home.models, meta, body)
+    factory = lambda s, h: Listing(["org/a", "org/new", "org/text-embedding"])  # noqa: E731
+    done = models.refresh_provider(home, ENDPOINT, factory)
+    assert done["added"] == ["org-new"] and "org-b" in done["removed"]
+    assert {"org-default", "org-role", "org-tuned"} <= set(done["kept"])
+    specs = load_models(home)
+    assert "org-b" not in specs and {"org-a", "org-new", "elsewhere"} <= set(specs)
+    assert specs["default"].model == "org/default"
+
+
+def test_a_retired_model_in_use_is_marked_until_it_is_offered_again(home):
+    models.add_models(home, ENDPOINT, "K", ["org/a", "org/b"])
+    models.set_default(home, "org-a")
+
+    def gone():
+        return {m["name"] for c in models.connections(home) for m in c["models"] if m["missing"]}
+
+    assert gone() == set()
+    models.refresh_provider(home, ENDPOINT, lambda s, h: Listing(["org/b"]))
+    assert gone() >= {"org-a"} and "org-b" not in gone()
+    assert load_models(home)["default"].model == "org/a"  # never switched for you
+    assert any("org-a" in line and "no longer offered" in line for line in models.listing_lines(home))
+    models.refresh_provider(home, ENDPOINT, lambda s, h: Listing(["org/a", "org/b"]))
+    assert "org-a" not in gone()
+
+
+def test_each_provider_is_asked_once_a_day_and_again_after_a_failure(home, monkeypatch):
+    from ombro import model_checks
+    from ombro.client import ModelError
+
+    models.add_models(home, "https://down.invalid/v1", "K", ["kept"])
+    models.add_models(home, "https://up.invalid/v1", "K", ["old"])
+    asked = []
+
+    class Provider(Listing):
+        def __init__(self, spec):
+            self.endpoint = spec.endpoint
+
+        def list_models(self):
+            asked.append(self.endpoint)
+            if "down" in self.endpoint:
+                raise ModelError("offline")
+            return ["new-up" if "up" in self.endpoint else "new"]
+
+    factory = lambda s, h: Provider(s)  # noqa: E731
+    models.refresh_due(home, factory)
+    assert {"kept", "new-up"} <= set(load_models(home)) and "old" not in load_models(home)
+    asked.clear()
+    models.refresh_due(home, factory)
+    assert asked == ["https://down.invalid/v1"]  # the others answered today
+    asked.clear()
+    now = model_checks.time.time()
+    monkeypatch.setattr(model_checks.time, "time", lambda: now + model_checks.EVERY + 1)
+    models.refresh_due(home, factory)
+    assert "https://up.invalid/v1" in asked
+
+
+def test_a_provider_never_vanishes_because_its_names_are_taken(home):
+    models.add_models(home, ENDPOINT, "K", ["shared"])
+    models.add_models(home, "https://other.invalid/v1", "K", ["old"])
+    done = models.refresh_provider(home, "https://other.invalid/v1", lambda s, h: Listing(["shared"]))
+    assert done == {"added": [], "removed": [], "kept": ["old"]}
+    conn = next(c for c in models.connections(home) if c["endpoint"] == "https://other.invalid/v1")
+    assert [(m["name"], m["missing"]) for m in conn["models"]] == [("old", True)]
+
+
+def test_a_provider_removed_while_it_was_asked_does_not_come_back(home):
+    models.add_models(home, "https://other.invalid/v1", "K", ["a"])
+
+    class Slow(Listing):
+        def list_models(self):
+            models.remove_provider(home, "https://other.invalid/v1")
+            return ["a", "b"]
+
+    models.refresh_provider(home, "https://other.invalid/v1", lambda s, h: Slow([]))
+    assert not {"a", "b"} & set(load_models(home))
+
+
+def test_other_names_a_provider_takes_count_as_offered():
+    from ombro.model_checks import offered
+
+    assert offered("gemini-x", ["models/gemini-x"])
+    assert offered("org/x:nitro", ["org/x"]) and not offered("org/x:free", ["org/x"])
+    assert offered("claude-x-1", ["claude-x-1-20260101"]) and offered("claude-x-latest", ["claude-x-20260101"])
+    assert not offered("claude-x", ["claude-x-1-20260101"])
+
+
+def test_a_refresh_that_fails_removes_nothing(home):
+    from ombro.client import ModelError
+    from ombro.settings import SetupError
+
+    class Down(Listing):
+        def list_models(self):
+            raise ModelError("HTTP 500")
+
+    models.add_models(home, ENDPOINT, "K", ["org/a"])
+    before = home.models.read_text()
+    with pytest.raises(SetupError, match="didn't list its models"):
+        models.refresh_provider(home, ENDPOINT, lambda s, h: Down([]))
+    assert home.models.read_text() == before
 
 
 def test_set_up_offers_every_listed_model_and_writes_each(tmp_path):

@@ -157,7 +157,7 @@ ombro folder                           # shared folders, and whether each can be
 ombro folder add ~/Documents/Brand     # share one; asks read or write
 ombro folder remove brand
 ombro models                           # model connections, their models, the default, and who uses each
-ombro models default | refresh | add   # choose the default; ask each endpoint for its models; connect another
+ombro models default | refresh | add   # choose the default; match each endpoint's current models; connect another
 ombro model [lead | <crew>/<role>] [name]   # which model Ombro or a role uses
 ombro keys remove FIRECRAWL_API_KEY
 ombro role list [--crew <crew>]        # Ombro (the lead), then each crew's roles

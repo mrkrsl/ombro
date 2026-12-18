@@ -29,9 +29,9 @@ const models: ModelList = {
   default: "invented-chat",
   connections: [
     { api: "openai", label: "Invented", endpoint: "https://api.invented.invalid", key: "INVENTED_API_KEY",
-      models: [{ name: "invented-chat", model: "invented-chat", default: true, used_by: [] }] },
+      models: [{ name: "invented-chat", model: "invented-chat", default: true, used_by: [], missing: false }] },
     { api: "openai", label: "Local", endpoint: "http://localhost:1234/v1", key: null,
-      models: [{ name: "local-model", model: "local-model", default: false, used_by: [] }] },
+      models: [{ name: "local-model", model: "local-model", default: false, used_by: [], missing: false }] },
   ],
   presets: [
     { label: "Invented", endpoint: "https://api.invented.invalid", key: "INVENTED_API_KEY", model: null },
@@ -273,6 +273,23 @@ describe("Settings › Setup", () => {
     expect(calls.some(([, p]) => p === "/models/providers/remove")).toBe(false);
   });
 
+  it("refreshes a provider's models and says what changed", async () => {
+    replies["POST /models/providers/refresh"] = { ...models, added: [], removed: ["x", "y"], kept: [] };
+    render(<Settings />);
+    await userEvent.click((await screen.findAllByRole("button", { name: "Refresh models" }))[0]);
+    expect(sent("POST", "/models/providers/refresh")).toEqual({ endpoint: "https://api.invented.invalid" });
+    expect(await screen.findByText(/2 removed/)).toBeInTheDocument();
+  });
+
+  it("says when the default model is no longer offered", async () => {
+    const [first, ...rest] = models.connections;
+    replies["/models"] = { ...models, connections: [{ ...first, models: [{ ...first.models[0], missing: true }] }, ...rest] };
+    render(<Settings />);
+    expect(await screen.findByText("No longer offered by Invented. Choose another model.")).toBeInTheDocument();
+    expect(screen.getByText(/invented-chat is no longer offered by Invented.*your default model/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "invented-chat (Invented), no longer offered" })).toBeInTheDocument();
+  });
+
   it("sends a new provider's key once, and the approval mode", async () => {
     replies["POST /models/providers"] = models;
     render(<Settings />);
@@ -432,7 +449,7 @@ describe("Settings › Setup: the ChatGPT plan", () => {
     const plan = { ...models.chatgpt, state: "signed in", email: "ada@invented.invalid",
       welcome: "You're using your ChatGPT plan." };
     const conn = { api: "chatgpt", label: "ChatGPT plan", endpoint: null, key: null,
-      models: [{ name: "gpt-invented-plan", model: "gpt-invented", default: false, used_by: [] }] };
+      models: [{ name: "gpt-invented-plan", model: "gpt-invented", default: false, used_by: [], missing: false }] };
     replies["/models"] = { ...models, connections: [...models.connections, conn], chatgpt: plan };
     replies["POST /models/chatgpt/welcomed"] = { ...models, connections: [...models.connections, conn],
       chatgpt: { ...plan, welcome: null } };

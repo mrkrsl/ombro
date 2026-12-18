@@ -3065,6 +3065,9 @@
         "default": {
           "type": "boolean"
         },
+        "missing": {
+          "type": "boolean"
+        },
         "model": {
           "type": "string"
         },
@@ -3082,7 +3085,8 @@
         "name",
         "model",
         "default",
-        "used_by"
+        "used_by",
+        "missing"
       ],
       "title": "ModelEntry",
       "type": "object"
