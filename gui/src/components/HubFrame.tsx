@@ -1,8 +1,8 @@
 // What the Hub's list and its items' pages share: the menu at the left (it folds to its icons),
 // the badge saying what an item is, its star, and the head of an item's page.
 
-import type { ReactElement, ReactNode } from "react";
-import { ArrowLeft, Bell, Check, Layers, Lightbulb, Menu, Play, Square, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { ArrowLeft, Bell, Check, Layers, Lightbulb, Menu, Play, Square, SquareCheckBig, SquarePlay, Star, ToggleLeft, ToggleRight, X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { counted, hubDate, ofFilter, type HubFilter } from "../store/hub";
 import { useStore } from "../store/store";
@@ -171,4 +171,34 @@ export function ItemHead({ type, title, when, item, back, tools }: {
 export function useBackToHub(): { label: string; go: () => void } {
   const show = useStore((s) => s.show);
   return { label: "Back to the Hub", go: () => show("hub") };
+}
+
+/** How long a choice shows as taken in before its page goes back to the list. */
+export const ACCEPTED_MS = 500;
+
+/** Back to the list by itself once you've dealt with the item on screen: `accept` says it was taken
+ * in (`accepted`, shown in place of the buttons), then the list comes back, with `notice` on it.
+ * Going elsewhere first stops it. */
+export function useAccepted(): { accepted: string; accept: (text: string, notice?: string) => void } {
+  const { screenArgs, show, say } = useStore();
+  const [kept, setKept] = useState<{ ref: string; text: string; notice: string } | null>(null);
+  const here = kept?.ref === screenArgs ? kept : null;
+  useEffect(() => {
+    if (!here) return;
+    const timer = setTimeout(() => {
+      setKept(null);
+      show("hub");
+      if (here.notice) say(here.notice);
+    }, ACCEPTED_MS);
+    return () => clearTimeout(timer);
+  }, [here, show, say]);
+  return { accepted: here?.text ?? "", accept: (text, notice = "") => setKept({ ref: screenArgs, text, notice }) };
+}
+
+export function Accepted({ text }: { text: string }) {
+  return (
+    <div className="actions accepted" role="status">
+      <SquareCheckBig size={20} /> {text}
+    </div>
+  );
 }

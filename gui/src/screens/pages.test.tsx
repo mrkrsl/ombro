@@ -1,5 +1,5 @@
 // The pages' own rules: cron from a choice of when, a report's two parts, and the Hub: its list and its items' pages.
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ApprovalDetail, HubItem, Report } from "../api/types";
@@ -10,6 +10,7 @@ import { useStore } from "../store/store";
 import { AlertPage, takenUpAs } from "./AlertPage";
 import { ApprovalPage } from "./ApprovalPage";
 import { BriefPage } from "./BriefPage";
+import { ACCEPTED_MS } from "../components/HubFrame";
 import { Hub } from "./Hub";
 import { ReportPage } from "./ReportPage";
 import { cronFor, timingFor, whenFields } from "./Scheduled";
@@ -157,14 +158,17 @@ describe("the Hub", () => {
     const did: string[] = [];
     useStore.setState({
       openItem: (i) => { did.push(`open ${i.ref}`); },
-      hubAct: async (ref, action) => { did.push(`${action} ${ref}`); },
+      hubAct: async (ref, action) => { did.push(`${action} ${ref}`); return true; },
       removeItem: async (i) => { did.push(`remove ${i.ref}`); },
       stopJob: async (id) => { did.push(`stop ${id}`); },
     });
     render(<Hub />);
     await userEvent.click(screen.getByRole("button", { name: "Fresh" }));
     await userEvent.click(within(line("Fresh")).getByRole("button", { name: "Star it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark Fresh as completed" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove Fresh from the Hub" }));
+    // Only what's new is marked, and never an approval.
+    expect(screen.getAllByRole("button", { name: /^Mark / })).toHaveLength(2);
     // An approval still to decide is declined, not hidden.
     expect(screen.queryByRole("button", { name: /Remove Create email/ })).toBeNull();
     const busy = line("Teapot prices", "Running");
@@ -172,7 +176,7 @@ describe("the Hub", () => {
     await userEvent.click(within(busy).getByRole("button", { name: "Star it" }));
     await userEvent.click(within(busy).getByRole("button", { name: "Stop" }));
     await userEvent.click(within(busy).getByRole("button", { name: "Yes" }));
-    expect(did).toEqual(["open j:fresh", "star j:fresh", "remove j:fresh", "star j:busy", "stop busy"]);
+    expect(did).toEqual(["open j:fresh", "star j:fresh", "seen j:fresh", "remove j:fresh", "star j:busy", "stop busy"]);
   });
 
   it("keeps New, Starred and Completed when they're empty, each with a line; Running only while one runs", () => {
@@ -215,29 +219,74 @@ describe("the Hub's item pages", () => {
     const detail = { ref: "1", long_ref: "fresh-1", status: "pending", tool: asks.tool, role: "assistant", reason: "The brief asks.",
       arguments: { to: "rosi", body: "Hi Rosi, thanks." }, job_name: "Fresh", edited: false, skill: null } as unknown as ApprovalDetail;
     const asked: string[] = [];
+    let became = "pending";
     useStore.setState({
+      screen: "approval",
       screenArgs: asks.ref,
       call: (async (fn: (api: unknown) => unknown) => fn({ get: async (p: string) => { asked.push(p); return detail; } })) as never,
-      decide: async (approve, refs) => { decided.push([approve, refs]); return []; },
+      decide: async (approve, refs) => { decided.push([approve, refs]); useStore.setState({ hub: [{ ...asks, status: became }] }); return []; },
     });
     render(<ApprovalPage />);
     expect(await screen.findByText("Hi Rosi, thanks.")).toBeInTheDocument();
     expect(asked).toEqual(["/approvals/fresh-1"]);
     expect(screen.queryByRole("button", { name: "Remove it from the Hub" })).toBeNull();
+    // One that didn't go through stays on its page.
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(decided).toEqual([[true, ["fresh-1"]]]);
+    expect(screen.queryByRole("status")).toBeNull();
+    became = "declined";
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Declined");
+    expect(useStore.getState().screen).toBe("approval"); // for a moment, then back to the list
+    await waitFor(() => expect(useStore.getState().screen).toBe("hub"));
   });
 
   it("gives an alert its text, a reminder and Not this kind", async () => {
     const did: [string, string, string | undefined][] = [];
-    useStore.setState({ screenArgs: alert.ref, hubAct: async (ref, action, until) => { did.push([ref, action, until]); } });
+    useStore.setState({
+      screen: "alert",
+      screenArgs: alert.ref,
+      hubAct: async (ref, action, until) => { did.push([ref, action, until]); useStore.setState({ hub: [] }); return true; },
+    });
     render(<AlertPage />);
     expect(screen.getByText("09:36")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
-    expect(useStore.getState().screen).toBe("hub"); // dealt with: back to the list
-    act(() => useStore.setState({ screenArgs: alert.ref }));
+    // Dealt with: it says so, with the alert still there, then goes back to the list.
+    expect(screen.getByRole("status")).toHaveTextContent("Reminder set");
+    expect(screen.getByText("09:36")).toBeInTheDocument();
+    await waitFor(() => expect(useStore.getState().screen).toBe("hub"));
+    act(() => useStore.setState({ hub: [alert], screen: "alert", screenArgs: alert.ref }));
     await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
     expect(did).toEqual([[alert.ref, "snooze", "tomorrow"], [alert.ref, "not_this_kind", undefined]]);
+  });
+
+  it("marks an alert as completed and goes back to the list; a failure, or going elsewhere, doesn't", async () => {
+    const did: string[] = [];
+    let works = false;
+    useStore.setState({ screen: "alert", screenArgs: alert.ref, hubAct: async (_ref, action) => { did.push(action); return works; } });
+    const { unmount } = render(<AlertPage />);
+    const mark = () => userEvent.click(screen.getByRole("button", { name: "Mark as completed" }));
+    await mark();
+    expect(screen.queryByRole("status")).toBeNull();
+    works = true;
+    await mark();
+    expect(screen.getByRole("status")).toHaveTextContent("Completed");
+    await waitFor(() => expect(useStore.getState().screen).toBe("hub"));
+    expect(did).toEqual(["done", "done"]);
+    unmount();
+
+    useStore.setState({ screen: "alert", screenArgs: alert.ref });
+    const again = render(<AlertPage />);
+    await mark();
+    again.unmount();
+    act(() => useStore.setState({ screen: "scheduled" }));
+    await new Promise((r) => setTimeout(r, ACCEPTED_MS + 100));
+    expect(useStore.getState().screen).toBe("scheduled");
+
+    useStore.setState({ hub: [{ ...alert, state: "completed", status: "done" }], screen: "alert", screenArgs: alert.ref });
+    render(<AlertPage />);
+    expect(screen.queryByRole("button", { name: "Mark as completed" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remind me tomorrow" })).toBeNull(); // the server won't put off a closed one
   });
 
   it("takes an idea up by what it offers, and an alert as a brief", async () => {
@@ -271,7 +320,7 @@ describe("the Hub's item pages", () => {
     useStore.setState({
       hub: [tip({ action: "page", page: "settings/folders", button: "Share a folder" })],
       screenArgs: "i:tip",
-      hubAct: async (_ref, action) => { did.push(action); },
+      hubAct: async (_ref, action) => { did.push(action); return true; },
       showSettings: (page) => { did.push(String(page)); },
       takeUp: async (ref) => { did.push(ref); },
       say: (text) => { if (text) did.push(text); },
@@ -283,7 +332,7 @@ describe("the Hub's item pages", () => {
     await userEvent.click(screen.getByRole("button", { name: "Change a setting" }));
     expect(did.slice(2)).toEqual(["i:tip"]);
     await userEvent.click(screen.getByRole("button", { name: "Not this kind" }));
-    expect(did.slice(3)).toEqual(["not_this_kind", "No more tips from now on."]);
+    await waitFor(() => expect(did.slice(3)).toEqual(["not_this_kind", "No more tips from now on."]));
     unmount();
   });
 

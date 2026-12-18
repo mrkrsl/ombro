@@ -1,9 +1,10 @@
 // The Hub: every job, approval, alert and idea in one list. Running at the top, then New, Starred (an
 // item is here as well as where it belongs) and Completed. A line opens its item; its star and,
-// under the pointer, its cross work from the list. A running job has nothing to open yet.
+// under the pointer, its tick (a new item's, to complete it unopened) and its cross work from the
+// list. A running job has nothing to open yet.
 
 import { useLayoutEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { SquareCheckBig, X } from "lucide-react";
 import type { HubItem } from "../api/types";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { Badge, HubFrame, StarButton, partName } from "../components/HubFrame";
@@ -37,19 +38,26 @@ function RunningLine({ item }: { item: HubItem }) {
 }
 
 function Line({ item }: { item: HubItem }) {
-  const { openItem, removeItem } = useStore();
+  const { openItem, removeItem, hubAct } = useStore();
+  const completes = item.state === "new" && item.type !== "approval"; // an approval is decided, not ticked off
   return (
     <li className={item.state === "new" ? "hub-line new" : "hub-line"}>
       <div className="hub-line-top">
         <Dot item={item} />
         <Badge type={item.type} />
-        {/* The button's reach is the whole line (app.css); the star and the cross sit above it. */}
+        {/* The button's reach is the whole line (app.css); the star, the tick and the cross sit above it. */}
         <button className="hub-title hub-open" onClick={() => openItem(item)}>
           {hubTitle(item)}
         </button>
         <time className="hub-when" dateTime={item.when}>
           {hubDate(item.when)}
         </time>
+        {completes && (
+          // The same as opening it: an alert that changes later is new again.
+          <button className="hub-complete" aria-label={`Mark ${hubTitle(item)} as completed`} title="Mark as completed" onClick={() => void hubAct(item.ref, "seen")}>
+            <SquareCheckBig size={17} />
+          </button>
+        )}
         {item.removable && (
           <button className="hub-remove" aria-label={`Remove ${hubTitle(item)} from the Hub`} title="Remove it from the Hub" onClick={() => void removeItem(item)}>
             <X size={18} />

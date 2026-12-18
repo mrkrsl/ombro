@@ -2648,7 +2648,7 @@ input[type="checkbox"]:not([role="switch"]) {
   font-weight: 600;
 }
 
-/* The whole line opens the item; the star and the cross sit above that. */
+/* The whole line opens the item; the star, the tick and the cross sit above that. */
 .hub-open::after {
   content: "";
   position: absolute;
@@ -2688,6 +2688,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .hub-star,
+.hub-complete,
 .hub-remove,
 .item-tool,
 .item-back {
@@ -2702,6 +2703,7 @@ input[type="checkbox"]:not([role="switch"]) {
 }
 
 .hub-star,
+.hub-complete,
 .hub-remove {
   position: relative;
   z-index: 1;
@@ -2726,7 +2728,8 @@ input[type="checkbox"]:not([role="switch"]) {
   fill: var(--star);
 }
 
-/* The cross: on the line under the pointer (or reached by the keyboard), which makes room for it. */
+/* The tick and the cross: on the line under the pointer (or reached by the keyboard), which makes room for them. */
+.hub-complete,
 .hub-remove {
   width: 0;
   margin: 0 0 0 -7px; /* gives back the gap before it, so the dates line up */
@@ -2734,6 +2737,8 @@ input[type="checkbox"]:not([role="switch"]) {
   opacity: 0;
 }
 
+.hub-line:hover .hub-complete,
+.hub-complete:focus-visible,
 .hub-line:hover .hub-remove,
 .hub-remove:focus-visible {
   width: 26px;
@@ -2867,6 +2872,25 @@ input[type="checkbox"]:not([role="switch"]) {
 
 .hub-item .approval-open {
   padding: 0;
+}
+
+/* An item can have five buttons: in a narrow window they go onto a second row, never their words. */
+.hub-item .actions {
+  flex-wrap: wrap;
+}
+
+.hub-item .actions button {
+  white-space: nowrap;
+}
+
+/* What you chose, taken in: shown where the buttons were, until the page goes back to the list. */
+.accepted {
+  color: var(--strong);
+  font-weight: 600;
+}
+
+.accepted svg {
+  color: var(--link);
 }
 
 .approval-became {
