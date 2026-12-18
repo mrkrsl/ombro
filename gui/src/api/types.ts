@@ -670,6 +670,7 @@ export interface Connection {
  */
 export interface ModelEntry {
   default: boolean;
+  missing: boolean;
   model: string;
   name: string;
   used_by: string[];

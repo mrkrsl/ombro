@@ -178,6 +178,23 @@ def test_general_settings_over_http(serve, home):
     assert gone.status_code == 200 and gone.json()["removed"] == ["invented-pro"]
 
 
+def test_a_providers_models_follow_its_key_over_http(serve, home):
+    url = "https://api.invented.invalid"
+
+    def ids(r):
+        assert r.status_code < 300, r.text
+        return {m["model"] for c in r.json()["connections"] if c["endpoint"] == url for m in c["models"]}
+
+    serve.client.models = ["a", "b", "c"]
+    assert ids(serve.http.post("/models/providers", json={"endpoint": url, "key": "sk-INVENTED-1"})) == {"a", "b", "c"}
+    serve.client.models = ["a", "b"]  # the same key, limited since
+    r = serve.http.post("/models/providers/refresh", json={"endpoint": url})
+    assert ids(r) == {"a", "b"} and r.json()["removed"] == ["c"]
+    serve.client.models = ["b"]  # another key
+    assert ids(serve.http.put("/models/providers", json={"endpoint": url, "key": "sk-INVENTED-2"})) == {"b"}
+    assert serve.http.post("/models/providers/refresh", json={"endpoint": "https://no.invalid"}).status_code == 404
+
+
 def test_crews_and_roles_over_http(serve, home):
     serve.post("/crews", {"name": "legal", "title": "Legal Crew"}, status=201)
     write_role(home, "counsel", crew="legal", soul="<!-- a note -->\nYou are invented counsel.\n")

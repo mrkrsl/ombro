@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from ombro import keys, views
 from ombro.serve.app import HttpError, Serve, _handler, _need
+from ombro.settings import SetupError
 
 
 def _removing(fn):
@@ -46,6 +47,11 @@ def settings_routes(s: Serve) -> list[Route]:
 
     # -- model providers -------------------------------------------------------------
 
+    def _factory() -> Any:
+        if s.sessions.client_factory is None:
+            return None
+        return lambda spec, h=None: s.sessions.client_factory(spec)  # tests' scripted model
+
     def add_provider(r: Request, data: dict[str, Any]) -> Any:
         from ombro import models
 
@@ -54,11 +60,8 @@ def settings_routes(s: Serve) -> list[Route]:
         key_name = (str(data.get("key_name") or "").strip() or models.key_name_for(endpoint)) if key_value else ""
         if key_value and not keys.valid_name(key_name):
             raise HttpError(400, "Key names use capitals, digits and underscores, starting with a letter.")
-        factory = None
-        if s.sessions.client_factory is not None:
-            factory = lambda spec, h=None: s.sessions.client_factory(spec)  # noqa: E731 - tests' scripted model
         with keys.setting(home, {key_name: key_value} if key_value else {}):  # a refused key isn't kept
-            added = models.add_provider(home, endpoint, key_name or None, str(data.get("model") or ""), factory)
+            added = models.add_provider(home, endpoint, key_name or None, str(data.get("model") or ""), _factory())
         return {**views.model_list(home), "added": added}
 
     def edit_provider(r: Request, data: dict[str, Any]) -> Any:
@@ -77,7 +80,18 @@ def settings_routes(s: Serve) -> list[Route]:
         if data.get("no_key") is True:
             key_name = ""
         models.edit_provider(home, endpoint, new_endpoint=new_endpoint, key_name=key_name)
+        if key_value or new_endpoint:  # another key or address may offer other models
+            try:
+                models.refresh_provider(home, (new_endpoint or endpoint).rstrip("/"), _factory())
+            except (SetupError, LookupError):
+                pass  # the edit stands; the list stays as it was until it can be asked for
         return views.model_list(home)
+
+    def refresh_provider(r: Request, data: dict[str, Any]) -> Any:
+        from ombro import models
+
+        done = models.refresh_provider(home, _need(data, "endpoint"), _factory())
+        return {**views.model_list(home), **done}
 
     def check_provider(r: Request, data: dict[str, Any]) -> Any:
         from ombro import models
@@ -770,6 +784,7 @@ def settings_routes(s: Serve) -> list[Route]:
     return [
         Route("/models/providers", _handler(add_provider, status=201, with_body=True), methods=["POST"]),
         Route("/models/providers", _handler(edit_provider, with_body=True), methods=["PUT"]),
+        Route("/models/providers/refresh", _handler(refresh_provider, with_body=True), methods=["POST"]),
         Route("/models/chatgpt/sign-in", _handler(chatgpt_sign_in, with_body=True), methods=["POST"]),
         Route("/models/chatgpt/sign-in/answer", _handler(chatgpt_answer, with_body=True), methods=["POST"]),
         Route("/models/chatgpt/sign-in", _handler(chatgpt_sign_out), methods=["DELETE"]),

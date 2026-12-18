@@ -8,17 +8,31 @@ unless a role says otherwise, and `cheap` the one helpers use."""
 
 from __future__ import annotations
 
+import functools
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
-from ombro import mdfile
+from ombro import mdfile, model_checks
 from ombro.client import ANTHROPIC_ENDPOINT, api_for, is_anthropic
 from ombro.home import Home
 from ombro.settings import SetupError, load_models
 from ombro.ui import Field, Option
 
 ALIASES = ("default", "cheap")
+
+# The daily check changes models.md while Settings or a chat may be changing it too.
+_LOCK = threading.RLock()
+
+
+def _one_at_a_time(fn):
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with _LOCK:
+            return fn(*args, **kwargs)
+
+    return run
 
 
 def entry_name(model_id: str) -> str:
@@ -45,6 +59,7 @@ def default_name(home: Home) -> str | None:
     return target if isinstance(target, str) else None
 
 
+@_one_at_a_time
 def add_models(home: Home, endpoint: str, key: str | None, ids: list[str]) -> list[str]:
     """Add an entry for each model a connection offers. An entry already there for the
     same endpoint is kept; a name taken by another endpoint's model is left alone.
@@ -66,6 +81,57 @@ def add_models(home: Home, endpoint: str, key: str | None, ids: list[str]) -> li
     models.setdefault("cheap", "default")
     _write(home, meta, body, models)
     return names
+
+
+STANDARD_FIELDS = {"api", "endpoint", "model", "key"}  # what Ombro writes; anything more was set by hand
+
+
+def _conn_of(spec: Any) -> tuple:
+    return (spec.api, spec.endpoint, spec.key)
+
+
+@_one_at_a_time
+def sync_models(home: Home, conn: dict[str, Any], ids: list[str]) -> dict[str, list[str]]:
+    """Make a connection's entries match what its provider lists for its key now: add the new
+    ones, and remove those no longer listed, such as after a key is limited to a few models.
+    One that is the default, that someone uses, or that was named or given settings by hand is
+    kept, and noted as no longer offered (model_checks). Returns the names {added, removed, kept};
+    `kept` are those no longer listed."""
+    specs = load_models(home)
+    meta, body, models = _read(home)
+    which = (conn["api"], conn["endpoint"], conn["key"])
+    mine = [n for n, e in models.items() if isinstance(e, dict) and _conn_of(specs[n]) == which]
+    if not mine:  # removed or edited while the provider was being asked
+        return {"added": [], "removed": [], "kept": []}
+    plan = conn["api"] == PLAN
+    used = set(users(home)) | {e for e in models.values() if isinstance(e, str)}
+    aliased = {(*_conn_of(s)[:2], s.model) for a in used | set(ALIASES) if (s := specs.get(a))}
+    removed, kept, gone = [], [], set()
+    for name in mine:
+        s = specs[name]
+        if model_checks.offered(s.model, ids):
+            continue
+        by_hand = set(models[name]) - STANDARD_FIELDS or name != entry_name(s.model) + (PLAN_SUFFIX if plan else "")
+        if name in ALIASES or name in used or (s.api, s.endpoint, s.model) in aliased or by_hand:
+            gone.add(s.model)
+            if name not in ALIASES:
+                kept.append(name)
+        else:
+            removed.append(name)
+    taken_out = {n: models.pop(n) for n in removed}
+    if removed:
+        _write(home, meta, body, models)
+    before = set(models)
+    new = add_plan_models(home, ids) if plan else add_models(home, conn["endpoint"], conn["key"], chat_models(ids))
+    if len(removed) == len(mine) and not new:
+        # Every name it offers now is taken by another provider's model: without its old ones the
+        # provider itself would go from Settings, so they stay, marked.
+        meta, body, models = _read(home)
+        _write(home, meta, body, {**models, **taken_out})
+        gone |= {specs[n].model for n in removed}
+        removed, kept = [], kept + removed
+    model_checks.record(home, conn, gone, connections(home))
+    return {"added": [n for n in new if n not in before], "removed": removed, "kept": kept}
 
 
 def move_to_anthropic_api(home: Home) -> str | None:
@@ -97,6 +163,7 @@ def move_to_anthropic_api(home: Home) -> str | None:
 PLAN_SUFFIX = "-plan"  # gpt-x on the ChatGPT plan is gpt-x-plan, so it can sit beside gpt-x on an API key
 
 
+@_one_at_a_time
 def add_plan_models(home: Home, slugs: list[str]) -> list[str]:
     """An entry (api: chatgpt) for each model the ChatGPT plan offers. The default is left as it
     is, unless there was none. Returns the names, in OpenAI's order."""
@@ -117,6 +184,7 @@ def add_plan_models(home: Home, slugs: list[str]) -> list[str]:
     return names
 
 
+@_one_at_a_time
 def set_default(home: Home, name: str) -> None:
     """Point `default` at a model entry. A default written out in full is first kept
     under its own name, so nothing it held is lost."""
@@ -142,6 +210,7 @@ def _config_path(home: Home, who: str) -> Path:
     return home.roles_dir(crew) / role / "config.md"
 
 
+@_one_at_a_time
 def set_role_model(home: Home, who: str, name: str) -> None:
     """Set `model:` in Ombro's config (who = lead) or a role's (who = crew/role)."""
     if name not in load_models(home):
@@ -317,6 +386,10 @@ def connections(home: Home) -> list[dict[str, Any]]:
             if alias != name and same(specs.get(alias), spec):
                 who += used.get(alias, [])
         g["models"].append({"name": name, "model": spec.model, "default": same(default, spec), "used_by": who})
+    for g in groups.values():
+        gone = model_checks.missing(home, g)
+        for m in g["models"]:
+            m["missing"] = m["model"] in gone
     return list(groups.values())
 
 
@@ -387,7 +460,8 @@ def listing_lines(home: Home) -> list[str]:
         items.append((c["endpoint"] or c["api"]) + (f" (key {c['key']})" if c["key"] else ""))
         for m in c["models"]:
             who = f": {', '.join(m['used_by'])}" if m["used_by"] else ""
-            items.append(f"   {m['name']}" + ("  (the default)" if m["default"] else "") + who)
+            gone = f"  (no longer offered by {c['label']})" if m["missing"] else ""
+            items.append(f"   {m['name']}" + ("  (the default)" if m["default"] else "") + gone + who)
     return items or ["none yet"]
 
 
@@ -425,13 +499,14 @@ def refresh_flow(home: Home, ui, client_factory=None) -> int:
         except (ModelError, AttributeError) as e:
             ui.say(f"{where} did not list its models: {e}")
             continue
-        before = {m["name"] for m in c["models"]}
-        new = add_plan_models(home, ids) if c["api"] == "chatgpt" else add_models(home, c["endpoint"], c["key"], ids)
-        added = [n for n in new if n not in before]
-        ui.say(
-            f"{where}: {len(ids)} model{'s' if len(ids) != 1 else ''}"
-            + (f", added {', '.join(added)}." if added else ", nothing new.")
-        )
+        done = sync_models(home, c, ids)
+        said = f"{where}: {len(ids)} model{'s' if len(ids) != 1 else ''}"
+        said += f", added {', '.join(done['added'])}" if done["added"] else ", nothing new"
+        if done["removed"]:
+            said += f", removed {len(done['removed'])} it no longer lists"
+        if done["kept"]:
+            said += f". No longer listed, but kept as they're in use or have settings of their own: {', '.join(done['kept'])}"
+        ui.say(said + ".")
     return 0
 
 
@@ -576,6 +651,49 @@ def add_provider(
     return names
 
 
+def _refresh(home: Home, conn: dict[str, Any], client_factory=None) -> dict[str, list[str]]:
+    """Ask a connection's provider what its key can use now, and make its models match."""
+    from ombro.client import ModelError, make_client
+    from ombro.settings import ModelSpec
+
+    spec = ModelSpec(name="default", api=conn["api"], model="", endpoint=conn["endpoint"], key=conn["key"])
+    try:
+        ids = (client_factory or make_client)(spec, home).list_models()
+    except ModelError as e:
+        raise SetupError(f"{conn['label']} didn't list its models: {e}") from None
+    return sync_models(home, conn, ids)
+
+
+def refresh_provider(home: Home, endpoint: str, client_factory=None) -> dict[str, list[str]]:
+    """Refresh one provider, by its address (or PLAN)."""
+    conns = [c for c in connections(home) if (c["api"] == PLAN if endpoint == PLAN else c["endpoint"] == endpoint)]
+    if not conns:
+        raise LookupError(f"no provider at {endpoint}")
+    out: dict[str, list[str]] = {"added": [], "removed": [], "kept": []}
+    for c in conns:  # more than one only where models.md was given a second key by hand
+        for k, names in _refresh(home, c, client_factory).items():
+            out[k] += names
+    return out
+
+
+def refresh_due(home: Home, client_factory=None) -> int:
+    """Refresh each provider that hasn't answered for a day. One that can't be reached keeps its
+    list, and is tried again next time. Returns how many answered."""
+    if not home.models.is_file():
+        return 0
+    answered = 0
+    for c in connections(home):
+        if c["api"] not in ("openai", "anthropic", PLAN) or not model_checks.due(home, c):
+            continue
+        try:
+            _refresh(home, c, client_factory)
+            answered += 1
+        except Exception:  # noqa: BLE001 - offline, signed out, or no list: never stops the others
+            continue
+    return answered
+
+
+@_one_at_a_time
 def edit_provider(
     home: Home, endpoint: str, *, new_endpoint: str | None = None, key_name: str | None = None
 ) -> list[str]:
@@ -637,6 +755,7 @@ def check_remove_provider(home: Home, endpoint: str) -> dict[str, Any]:
     return {"blocked": blocked, "warnings": warnings, "models": names}
 
 
+@_one_at_a_time
 def remove_provider(home: Home, endpoint: str) -> list[str]:
     """Remove every model of a connection from models.md. Its key stays in keys.env.
     Returns the names removed."""

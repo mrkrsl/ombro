@@ -165,6 +165,8 @@ def find_schedule(home: Home, name: str):
 
 
 REACH_SECONDS = 10.0  # how often serve sends the Hub's notices that are due
+MODEL_CHECK_FIRST = 30.0  # after starting, so it never slows the window opening
+MODEL_CHECK_SECONDS = 3600.0
 
 
 class ServeOut:
@@ -208,6 +210,7 @@ class Serve:
         self.circle_looked = 0.0  # when serve last looked in your circle's folders by itself
         self.last_counts: dict[str, Any] | None = None
         self._poller: asyncio.Task | None = None
+        self._model_check: asyncio.Task | None = None
         self._scheduler: asyncio.Task | None = None  # installing the scheduler service at start
         self.signing: dict[str, dict[str, Any]] = {}  # tool server: its sign-in from the app, while it lasts
         self.handovers: dict[str, Any] = {}  # tool server: its sign-in waiting for the app to hand over the answer
@@ -380,9 +383,25 @@ class Serve:
             except Exception:  # noqa: BLE001 - never let the ticker die; tick logs its own problems
                 pass
 
+    async def run_model_check(self) -> None:
+        """Soon after starting, then hourly: ask for the models of each provider not heard from for a day."""
+        from ombro import models
+
+        factory = None
+        if self.sessions.client_factory is not None:  # tests' scripted model
+            factory = lambda spec, h=None: self.sessions.client_factory(spec)  # noqa: E731
+        await asyncio.sleep(MODEL_CHECK_FIRST)
+        while True:
+            try:
+                await asyncio.to_thread(models.refresh_due, self.home, factory)
+            except Exception:  # noqa: BLE001 - models.md being edited by hand; the next check reads it again
+                pass
+            await asyncio.sleep(MODEL_CHECK_SECONDS)
+
     async def startup(self) -> None:
         self.relay.bind(asyncio.get_running_loop())
         self._poller = asyncio.create_task(self.run_poller())
+        self._model_check = asyncio.create_task(self.run_model_check())
         self._scheduler = asyncio.create_task(asyncio.to_thread(self.ensure_scheduler))
         if self.ticking:
             self._ticker = asyncio.create_task(self.run_ticker())
@@ -401,6 +420,8 @@ class Serve:
             self._ticker.cancel()
         if self._poller:
             self._poller.cancel()
+        if self._model_check:
+            self._model_check.cancel()
         await asyncio.to_thread(self.sessions.close_all)
 
 

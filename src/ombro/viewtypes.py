@@ -426,6 +426,7 @@ class ModelEntry(TypedDict):
     model: str
     default: bool
     used_by: list[str]
+    missing: bool  # its provider no longer listed it when last asked
 
 
 class Connection(TypedDict):

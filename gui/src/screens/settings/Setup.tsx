@@ -11,6 +11,7 @@ import { describe, forgotten, useKept, useThisComputer } from "../../where";
 import { appVersion, catchSignIn, openLink } from "../../platform";
 import { inTauri } from "../../api/serve";
 import { autoCheck, checkForUpdate, setAutoCheck } from "../../updates";
+import { ModelGone } from "../../components/ModelGone";
 import { ModelOptions } from "../../components/ModelOptions";
 import { modelChoices } from "../../store/models";
 
@@ -250,11 +251,42 @@ function ProviderForm({ current, presets = [], plan = null, onDone, onCancel }: 
   );
 }
 
+type Refreshed = ModelList & { added: string[]; removed: string[] };
+
+/** What a refresh changed, in a line. */
+function refreshedText(m: Refreshed): string {
+  const said = [
+    m.added.length ? `${m.added.length} added` : "",
+    m.removed.length ? `${m.removed.length} removed` : "",
+  ].filter(Boolean);
+  return said.length ? `Models refreshed: ${said.join(", ")}.` : "The models are up to date.";
+}
+
+/** The models in use that a provider no longer offers, and who needs another. */
+function Gone({ connection }: { connection: Connection }) {
+  const gone = connection.models.filter((m) => m.missing && (m.default || m.used_by.length > 0));
+  return gone.map((m) => (
+    <p className="problem-inline small" role="status" key={m.name}>
+      {m.model} is no longer offered by {connection.label}.{" "}
+      {m.default ? "It's your default model: choose another below." : `Choose another model for ${m.used_by.join(", ")}.`}
+    </p>
+  ));
+}
+
 function Providers({ models, onChange }: { models: ModelList; onChange: (m: ModelList) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const removal = useRemoval();
   const { run } = useAction();
+  const refresh = useAction();
+  const [refreshed, setRefreshed] = useState<{ endpoint: string; text: string } | null>(null);
+  async function refreshModels(endpoint: string) {
+    setRefreshed({ endpoint, text: "" });
+    const m = await refresh.run((api) => api.post<Refreshed>("/models/providers/refresh", { endpoint }));
+    if (!m) return;
+    onChange(m);
+    setRefreshed({ endpoint, text: refreshedText(m) });
+  }
   const providers = models.connections.filter((c) => c.endpoint);
   const plan = models.chatgpt;
   const planConn = models.connections.find((c) => c.api === "chatgpt");
@@ -302,6 +334,7 @@ function Providers({ models, onChange }: { models: ModelList; onChange: (m: Mode
                 </>
               }
             />
+            {planConn && <Gone connection={planConn} />}
             {removal.target === PLAN && (
               <RemovePanel
                 removal={removal}
@@ -327,6 +360,14 @@ function Providers({ models, onChange }: { models: ModelList; onChange: (m: Mode
               ]}
               actions={
                 <>
+                  <button
+                    className="text-button strong"
+                    disabled={refresh.busy}
+                    title="Ask the provider which models your key can use"
+                    onClick={() => void refreshModels(c.endpoint!)}
+                  >
+                    {refresh.busy && refreshed?.endpoint === c.endpoint ? "Refreshing…" : "Refresh models"}
+                  </button>
                   <button className="text-button strong" onClick={() => { setEditing(c.endpoint); setAdding(false); }}>
                     Edit
                   </button>
@@ -342,6 +383,9 @@ function Providers({ models, onChange }: { models: ModelList; onChange: (m: Mode
                 </>
               }
             />
+            <Gone connection={c} />
+            {refreshed?.endpoint === c.endpoint && refreshed.text && <p className="muted" role="status">{refreshed.text}</p>}
+            {refreshed?.endpoint === c.endpoint && <Problem text={refresh.problem} />}
             {editing === c.endpoint && (
               <ProviderForm current={c} onCancel={() => setEditing(null)} onDone={(m) => { onChange(m); setEditing(null); }} />
             )}
@@ -414,6 +458,7 @@ function Choices({ models, onChange }: { models: ModelList; onChange: (m: ModelL
           </select>
           <Saved when={saved.model ?? 0} />
         </span>
+        <ModelGone model={current} models={models} />
       </Field>
       <Field label="Token usage limit" hint="How far each job may go before it stops. Chats and interviews have their own, in step.">
         <span className="form-row tight">

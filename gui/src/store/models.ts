@@ -20,6 +20,12 @@ export function modelChoices(models: ModelList | null | undefined) {
   return models?.connections.flatMap((c) => c.models.map((m) => ({ ...m, label: c.label }))) ?? [];
 }
 
-export function choiceText(m: { model: string; label: string }): string {
-  return `${m.model} (${m.label})`;
+export function choiceText(m: { model: string; label: string; missing?: boolean }): string {
+  return `${m.model} (${m.label})${m.missing ? ", no longer offered" : ""}`;
+}
+
+/** The provider that no longer offers the model someone uses, or null when all is well. */
+export function goneFrom(model: string | null | undefined, models: ModelList | null | undefined): string | null {
+  const m = modelChoices(models).find((x) => (model === "default" ? x.default : x.name === model));
+  return m?.missing ? m.label : null;
 }
