@@ -235,8 +235,9 @@ type Actions = {
   /** Discuss this brief: a new chat, where the Lead has the brief a job ran from. */
   discussBrief: (jobId: string) => Promise<void>;
   decide: (approve: boolean, refs: string[]) => Promise<string[]>;
-  /** One of a Hub item's actions: star, unstar, remove, seen, not_this_kind, snooze (until "1h", "tomorrow"…). */
-  hubAct: (ref: string, action: string, until?: string) => Promise<void>;
+  /** One of a Hub item's actions: star, unstar, remove, seen, done, not_this_kind, snooze (until "1h", "tomorrow"…).
+   * False when it didn't go through (the notice says why). */
+  hubAct: (ref: string, action: string, until?: string) => Promise<boolean>;
   takeUp: (ref: string, here?: boolean) => Promise<void>; // `here`: in the chat on screen
   closedCards: string[];
   closeCard: (ref: string) => void;
@@ -1066,7 +1067,9 @@ export const useStore = create<State & Actions>((set, get) => {
       const page = await get().call((api) =>
         api.post<HubPage>(`/hub/${encodeURIComponent(ref)}/${action}`, until ? { until } : {}),
       );
-      if (page?.items) set({ hub: page.items });
+      if (!page?.items) return false;
+      set({ hub: page.items });
+      return true;
     },
 
     closedCards: keptClosedCards(),

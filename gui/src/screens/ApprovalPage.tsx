@@ -1,10 +1,11 @@
 // An approval's page in the Hub: who asks and why, and what exactly it will send, as labelled lines
-// rather than JSON; then Approve or Decline, or what became of it.
+// rather than JSON; then Approve or Decline, or what became of it. Once decided, it says so for a
+// moment and goes back to the list; one that didn't go through stays, to say what happened.
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ApprovalDetail } from "../api/types";
-import { HubFrame, ItemHead, useBackToHub } from "../components/HubFrame";
+import { Accepted, HubFrame, ItemHead, useAccepted, useBackToHub } from "../components/HubFrame";
 import { MarkdownFile } from "../components/Markdown";
 import { argumentLines, toolAction } from "../store/approvals";
 import { useStore } from "../store/store";
@@ -22,6 +23,7 @@ const BECAME: Record<string, string> = {
 export function ApprovalPage() {
   const { screenArgs, hub, call, decide, say, load } = useStore();
   const back = useBackToHub();
+  const { accepted, accept } = useAccepted();
   const item = hub.find((i) => i.ref === screenArgs);
   const ref = screenArgs.replace(/^a:/, "");
   const [d, setD] = useState<ApprovalDetail | "lost" | null>(null);
@@ -37,17 +39,22 @@ export function ApprovalPage() {
     };
   }, [ref, status, call]);
 
+  /** Its status as the Hub has it now: both calls below read the list again. */
+  const became = () => useStore.getState().hub.find((i) => i.ref === screenArgs)?.status;
+
   async function act(approve: boolean) {
     setBusy(true);
     const problems = await decide(approve, [ref]);
     if (problems.length) say(problems.join("\n"), "error");
+    else if (became() === (approve ? "executed" : "declined")) accept(approve ? "Approved" : "Declined");
     setBusy(false);
   }
 
   async function settle(sent: boolean) {
     setBusy(true);
-    await call((api) => api.post(`/approvals/${encodeURIComponent(ref)}/resolve`, { sent }));
+    const done = await call((api) => api.post(`/approvals/${encodeURIComponent(ref)}/resolve`, { sent }));
     await load();
+    if (done) accept("Noted");
     setBusy(false);
   }
 
@@ -64,8 +71,9 @@ export function ApprovalPage() {
         {d && d !== "lost" && (
           <div className="approval-open">
             <Detail d={d} />
-            {BECAME[now] && <p className="approval-became">{BECAME[now]}</p>}
-            {now === "pending" && (
+            {accepted && <Accepted text={accepted} />}
+            {!accepted && BECAME[now] && <p className="approval-became">{BECAME[now]}</p>}
+            {!accepted && now === "pending" && (
               <div className="actions">
                 <button className="primary" disabled={busy} onClick={() => void act(true)}>
                   Approve
@@ -76,7 +84,7 @@ export function ApprovalPage() {
                 <span className="muted">Declined actions never run.</span>
               </div>
             )}
-            {now === "uncertain" && (
+            {!accepted && now === "uncertain" && (
               <div className="actions">
                 <button className="primary" disabled={busy} onClick={() => void settle(true)}>
                   It happened
