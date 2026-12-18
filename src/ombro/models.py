@@ -354,8 +354,10 @@ def key_name_for(endpoint: str) -> str:
 def connections(home: Home) -> list[dict[str, Any]]:
     """Each connection (endpoint and key) with its models: name, model id, whether it
     is the default, and who uses it."""
-    specs = load_models(home)
-    _, _, raw = _read(home)
+    if not home.models.is_file():
+        raise SetupError(f"{home.models} is missing. Run `ombro init`.")
+    meta, _, raw = _read(home)
+    specs = load_models(home, meta)  # from the same read, as another thread may be adding models
     default = specs.get("default")
     used = users(home)
     groups: dict[tuple, dict[str, Any]] = {}

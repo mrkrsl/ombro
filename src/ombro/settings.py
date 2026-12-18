@@ -729,10 +729,12 @@ def _positive_int(value, name: str, field: str, home: Home) -> int | None:
     return value
 
 
-def load_models(home: Home) -> dict[str, ModelSpec]:
-    if not home.models.is_file():
-        raise SetupError(f"{home.models} is missing. Run `ombro init`.")
-    meta, _ = mdfile.read(home.models)
+def load_models(home: Home, meta: dict[str, Any] | None = None) -> dict[str, ModelSpec]:
+    """Every entry in models.md, resolved. `meta` is its front matter, where the caller has read it."""
+    if meta is None:
+        if not home.models.is_file():
+            raise SetupError(f"{home.models} is missing. Run `ombro init`.")
+        meta, _ = mdfile.read(home.models)
     raw = meta.get("models") or {}
     if not isinstance(raw, dict):
         raise SetupError(f"{home.models}: `models` must be a mapping of names")

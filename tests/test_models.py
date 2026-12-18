@@ -225,3 +225,19 @@ def test_presets_name_their_keys_and_chat_models_leave_out_the_rest():
     ids = ["gpt-x", "text-embedding-3-small", "whisper-1", "tts-1", "gpt-x-realtime", "dall-e-3", "o9-mini"]
     assert chat_models(ids) == ["gpt-x", "o9-mini"]
     assert chat_models(["whisper-1"]) == ["whisper-1"]  # nothing looks like chat: keep the list
+
+
+def test_connections_stand_up_to_models_being_added_as_they_are_read(home, monkeypatch):
+    """Signing in or the daily refresh can write models.md while Settings is listing it."""
+    real = mdfile.read
+
+    def read(path):
+        out = real(path)
+        if path == home.models:
+            monkeypatch.setattr(mdfile, "read", real)
+            models.add_models(home, ENDPOINT, "TEST_MODEL_KEY", ["invented-late"])
+        return out
+
+    monkeypatch.setattr(mdfile, "read", read)
+    models.connections(home)
+    assert "invented-late" in [m["name"] for c in models.connections(home) for m in c["models"]]
