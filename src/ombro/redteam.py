@@ -24,8 +24,10 @@ from ombro.home import Home
 NAME = "red-team"
 TITLE = "Red team"
 DESCRIPTION = "Tries to find what's wrong with a brief or a result before you rely on it."
-# Read only: it looks at the work and checks facts, and never changes or sends anything.
+# Read only: it looks at the work and checks facts, and never changes or sends anything. Asked from a chat, it
+# can also save a report of its own (CHAT_TOOLS): a new file, never a change to one that's there (Engine).
 TOOLS = ["workspace.read", "workspace.list", "web.search", "web.fetch"]
+CHAT_TOOLS = [*TOOLS, "workspace.write"]
 MAX_STEPS = 30  # model calls one check may make
 FINDINGS_MAX = 3  # findings one check may return
 STAGES = ("plan", "outcome")
@@ -50,8 +52,9 @@ problems" is a good answer when it's true. Don't invent a problem to have
 something to say, don't pad, and don't comment on taste or style unless it
 will cost the user something.
 
-Keep it short and specific: at most three findings, the most important
-first, each saying what's wrong, why it matters and what to do about it.
+Keep it short and specific: the most important first, each finding saying
+what's wrong, why it matters and what to do about it. At most three, unless
+you're asked for a full review.
 """
 
 SOUL_FILE = """\

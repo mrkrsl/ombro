@@ -736,7 +736,15 @@ a:visited {
    reply to come in. With the page's 32px, the last line sits 124px above the foot, just clear of
    the halftone (120px), so words never sit on the dots. */
 .thinking-slot {
-  padding-bottom: 92px;
+  --rest: 92px;
+  padding-bottom: var(--rest);
+  transition: padding-bottom 0.26s ease-in-out; /* as the bigger box opens and closes: see stayAtEnd.ts */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-slot {
+    transition: none;
+  }
 }
 
 /* With the bigger box open, room for that instead, so the end of the chat can be read above it: its

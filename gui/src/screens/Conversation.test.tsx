@@ -110,6 +110,23 @@ describe("the conversation", () => {
     expect(show(chat([lead("s1", "Fresh bread."), step("s2"), step("s3")]), 1240)).toBe(370);
   });
 
+  it("follows again when the bigger box closes and leaves you at the end", () => {
+    const { container, rerender } = render(<Conversation conversation={chat([lead("a", "One.")])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    const box = { scrollHeight: 1400, clientHeight: 600 };
+    sized(page, box);
+    page.scrollTop = 800; // the end, with the bigger box's room
+    page.dispatchEvent(new Event("scroll"));
+    page.scrollTop = 600; // read back a little
+    page.dispatchEvent(new Event("scroll"));
+    box.scrollHeight = 1000; // the box closes: its room goes, and the browser brings you to the new end
+    page.scrollTop = 400;
+    page.dispatchEvent(new Event("scroll"));
+    box.scrollHeight = 1100;
+    rerender(<Conversation conversation={chat([lead("a", "One."), lead("b", "Two.")])} />);
+    expect(page.scrollTop).toBe(1100);
+  });
+
   it("takes in your scrolling even before the browser reports it", () => {
     const { container, rerender } = render(<Conversation conversation={chat([])} />);
     const page = container.querySelector(".page") as HTMLElement;

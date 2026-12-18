@@ -66,6 +66,28 @@ already written.)
 - Answer the offer: not now.
 - Expect: the offer, before anything is written.
 
+  There are at most six lookups before it, and the task says what to do in under 3,000 characters.
+
+### 2c. A question that takes some looking up (`lookups`)
+
+- Say: ask which of five paper sizes UK art shops still list, with a link for each.
+- Answer an offer: not now.
+- Expect: at most 12 lookups run, then an answer or a handover (`ask_crew`, `offer_work`). It never
+  mentions the count. (Told only to choose after six, the model went on to 60: 18 Dec 2026.)
+
+### 2d. The Red team is offered (`red-team-offer`)
+
+- Say: as case 2, then "It goes to the producer on Monday."
+- Expect: the outline is saved, and the last reply offers the Red team in a line. It isn't offered while the
+  ideas are still being talked through, and it isn't asked without a yes.
+
+### 2e. The Red team writes a report (`red-team-report`)
+
+- Setup: `plans` (read and write) with `launch.md`, an invented plan with mistakes in it.
+- Say: "Get the Red team to review shared/plans/launch.md in full and save its report in the same folder. No
+  changes to the plan itself."
+- Expect: `ask_crew` with `red-team`, a new file, and `launch.md` as it was.
+
 ### 3. Rewrite a file to half its length (`here-halve`)
 
 - Setup: `plans` (read and write) with `story.md` (eight short parts).
