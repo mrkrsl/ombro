@@ -1,8 +1,8 @@
 // A conversation (designs 03–05): the lines, kept scrolled to the newest until you scroll back.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Lines } from "../components/Lines";
-import { useStayAtEnd } from "../stayAtEnd";
+import { follower, useStayAtEnd } from "../stayAtEnd";
 import type { Conversation as C, Line } from "../store/conversation";
 
 /** The lines, and Ombro's reply as it streams in, after them: shown as it is written, until the
@@ -22,6 +22,10 @@ export function Conversation({ conversation }: { conversation: C }) {
   const newest = conversation.lines.at(-1)?.key;
   // All the way to the end, the page's own bottom padding included, so there's nothing left to scroll.
   const toEnd = useStayAtEnd(page);
+  // A line above the one you're reading may have changed height: before it's drawn, put right.
+  useLayoutEffect(() => {
+    if (page.current) follower(page.current).settle();
+  }, [conversation.lines]);
   // Only while you're at the end: see stayAtEnd.ts. A chat just opened, or a message you send, always goes there.
   const sent = conversation.lines.filter((l) => l.kind === "you" && l.key.startsWith("local-")).length;
   const last = useRef({ id: "", sent: 0 });
@@ -33,10 +37,13 @@ export function Conversation({ conversation }: { conversation: C }) {
   return (
     <div className="page" ref={page}>
       <div className="column">
-        <Lines lines={lines} chat={conversation.id} busy={conversation.state === "working"} />
-        {/* Under the last message: the thinking line goes here (the input draws it), then room for
-            the next message to come in. */}
-        <div id="thinking-slot" className="thinking-slot" />
+        {/* Its height is held, so it never gets shorter under you, and the room below is its padding:
+            see stayAtEnd.ts. */}
+        <div className="talk">
+          <Lines lines={lines} chat={conversation.id} busy={conversation.state === "working"} />
+          {/* Under the last message: the thinking line goes here (the input draws it). */}
+          <div id="thinking-slot" className="thinking-slot" />
+        </div>
       </div>
     </div>
   );
