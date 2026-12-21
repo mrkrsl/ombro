@@ -110,6 +110,63 @@ describe("the conversation", () => {
     expect(show(chat([lead("s1", "Fresh bread."), step("s2"), step("s3")]), 1240)).toBe(370);
   });
 
+  it("follows again when the bigger box closes and leaves you at the end", () => {
+    const { container, rerender } = render(<Conversation conversation={chat([lead("a", "One.")])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    const box = { scrollHeight: 1400, clientHeight: 600 };
+    sized(page, box);
+    page.scrollTop = 800; // the end, with the bigger box's room
+    page.dispatchEvent(new Event("scroll"));
+    page.scrollTop = 600; // read back a little
+    page.dispatchEvent(new Event("scroll"));
+    box.scrollHeight = 1000; // the box closes: its room goes, and the browser brings you to the new end
+    page.scrollTop = 400;
+    page.dispatchEvent(new Event("scroll"));
+    box.scrollHeight = 1100;
+    rerender(<Conversation conversation={chat([lead("a", "One."), lead("b", "Two.")])} />);
+    expect(page.scrollTop).toBe(1100);
+  });
+
+  it("never gets shorter than where you're looking, and lets go of the room when you send a message", () => {
+    const { container, rerender } = render(<Conversation conversation={chat([lead("a", "One.")])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    const talk = container.querySelector(".talk") as HTMLElement;
+    const box = { scrollHeight: 1000, clientHeight: 600 };
+    sized(page, box);
+    const scroll = (top: number) => {
+      page.scrollTop = top;
+      page.dispatchEvent(new Event("scroll"));
+    };
+    scroll(400); // the end
+    expect(talk.style.minHeight).toBe("1000px");
+    scroll(250); // read back: only as much as you can see is held
+    expect(talk.style.minHeight).toBe("850px");
+    scroll(420); // bounced past the end: no longer than it was
+    expect(talk.style.minHeight).toBe("1000px");
+    const mine = { key: "local-1", kind: "you" as const, text: "Go." };
+    box.scrollHeight = 900;
+    rerender(<Conversation conversation={chat([lead("a", "One."), mine])} />);
+    expect(talk.style.minHeight).not.toBe("1000px");
+  });
+
+  it("keeps the line you're reading in place when one above it changes height", () => {
+    const { container, rerender } = render(<Conversation conversation={chat([lead("a", "One."), lead("b", "Two.")])} />);
+    const page = container.querySelector(".page") as HTMLElement;
+    sized(page, { scrollHeight: 2000, clientHeight: 600 });
+    let at = 300;
+    const [above, reading] = Array.from(container.querySelector(".lines")!.children) as HTMLElement[];
+    Object.defineProperty(above, "offsetHeight", { configurable: true, get: () => at });
+    Object.defineProperty(reading, "offsetTop", { configurable: true, get: () => at });
+    Object.defineProperty(reading, "offsetHeight", { configurable: true, get: () => 900 });
+    page.scrollTop = 1000;
+    page.dispatchEvent(new Event("scroll"));
+    page.scrollTop = 500;
+    page.dispatchEvent(new Event("scroll"));
+    at = 340; // the line above grew by 40
+    rerender(<Conversation conversation={chat([lead("a", "One, and more."), lead("b", "Two.")])} />);
+    expect(page.scrollTop).toBe(540);
+  });
+
   it("takes in your scrolling even before the browser reports it", () => {
     const { container, rerender } = render(<Conversation conversation={chat([])} />);
     const page = container.querySelector(".page") as HTMLElement;
@@ -126,7 +183,9 @@ describe("the conversation", () => {
     expect(show(chat([], "Fresh bread"), 1100)).toBe(1100);
     scroll(100);
     expect(show(chat([step("s1")]), 1140)).toBe(100);
-    scroll(530); // within a line of the end
+    scroll(510); // stopped a line short of the end, to read: not moved the rest of the way
+    expect(show(chat([step("s1")]), 1140)).toBe(510);
+    scroll(536); // at the end, near enough
     expect(show(chat([step("s1"), step("s2")]), 1180)).toBe(1180);
     scroll(100);
     expect(show(chat([step("s1"), step("s2"), { key: "local-1", kind: "you", text: "Thanks" }]), 1240)).toBe(1240);

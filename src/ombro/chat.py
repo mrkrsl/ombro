@@ -165,6 +165,14 @@ NATIVE_TOOLS = {
     "browser__hand_over": "browser.hand_over",
     "code__run": "code.run",
 }
+# Research Ombro does itself in a chat, for one message. After this many it is held while it chooses: finish,
+# ask the crew or offer a brief. After as many again it stops looking: it answers with what it has, or hands
+# over, and you can always choose to have it carry on here (_checkpoint). Reading your files isn't counted.
+LOOKUPS = ("web.search", "web.fetch", "browser.open")
+LOOKUPS_EACH = 6
+RED_TEAM_WORTH = 2_000  # characters: a document this long, once saved, is worth offering to the Red team
+# The task given with offer_work says what to do. One longer than this is usually the work itself.
+OFFER_TASK_CHARS = 3_000
 NOT_NOW = r"(?i)(not now|no|n|nope|not yet|later)[.!]?"  # a choice's "not now", typed; other words set it aside
 # What the Lead is told when the user sent a new message instead of answering: the message comes next.
 SET_ASIDE_RESULT = {
@@ -494,6 +502,10 @@ class Chat:
         # Consults (ombro.consults): crew members the Lead asked, working while the chat carries on. Their
         # answers land from their own threads; the lock keeps the chat's record and its notes whole.
         self.consults: dict[str, Any] = {}
+        self._red_team_told: set[str] = set()  # the files whose saving has brought the Red team to mind
+        # For one message (reset in _answer_turn): its lookups, whether the rest are held while Ombro chooses,
+        # whether you chose to have the work done here, and whether an over-long task has been sent back.
+        self._looked, self._holds, self._held, self._do_here, self._task_returned = 0, 0, False, False, False
         self._watch = None  # ombro.livecall.Watch: the turn under way, for the interface's live view
         self._landed: list[Any] = []  # consults that ended, not yet given to the Lead
         self._asks: list[dict[str, Any]] = []  # consults' questions for the user, waiting to be asked
@@ -1072,10 +1084,8 @@ class Chat:
         if redteam.settings(self.home).enabled:
             lines.append(
                 "\nThe red team (ask_crew with role `red-team`; it is in no crew) tries to find what is wrong with a "
-                "plan, a draft brief or a piece of work before the user relies on it, and says so when it is fine. "
-                'Ask it when the user asks for it ("red team this", "pick holes in it"), or before you offer a '
-                "brief for serious work (outreach, pricing, a launch, anything sent, published or hard to undo), "
-                "and fold what it finds into the brief. Never for routine work. Call it the Red team, with a capital R."
+                "plan, a draft brief or a piece of work before the user relies on it, and says so when it is fine.\n"
+                + prompts.CHAT_RED_TEAM
             )
         lines.append(
             "\nFiles are under the home directory: jobs/<job_id>/report.md, spec.md and workspace/ "
@@ -1475,7 +1485,10 @@ class Chat:
                 self._stand_in_title(text)  # a model title follows after the reply
         self._save()
         allowed, made = self.limits.chat_calls_per_message, 0
+        self._looked, self._holds, self._held, self._do_here, self._task_returned = 0, 0, False, False, False
         while True:
+            if self._held and self._holds < 2:  # told to choose, with its last reply: it has as many again, once
+                self._looked, self._held = 0, False
             if made >= allowed:  # a runaway check, not a stop: you say whether it carries on
                 try:
                     more = self._carry_on(made)
@@ -1626,6 +1639,12 @@ class Chat:
                 "waiting actions; files are written only in shared folders, with folders__write. "
                 "To give this to the crew, call offer_work."
             }, None
+        if (
+            internal in LOOKUPS
+            and not (internal == "browser.open" and self._on_allowed_site(internal, tc.arguments))
+            and (held := self._checkpoint())
+        ):
+            return held, None
         key = tc.raw_arguments if tc.arguments is None else json.dumps(tc.arguments, sort_keys=True)
         try:
             capped = internal is not None and not self._on_allowed_site(internal, tc.arguments)
@@ -1699,7 +1718,8 @@ class Chat:
                     self.home, None, args.get("name"), args.get("file"), self.base_limits.skill_read_chars
                 ), None
             if internal in FOLDER_TOOLS.values():
-                return self._folder_tool(internal, args), None
+                out = self._folder_tool(internal, args)
+                return (self._worth_checking(args, out) if internal == "folders.write" else out), None
             if internal == "memory.list":
                 return memory.listing(
                     self.home, str(args.get("crew") or "") or None, str(args.get("job_id") or "") or None
@@ -1714,6 +1734,45 @@ class Chat:
             return {"error": str(e)}, None
         except Exception as e:
             return {"error": f"{type(e).__name__}: {e}"}, None
+
+    def _worth_checking(self, args: dict, out: dict) -> dict:
+        """A substantial document Ombro has just saved: it is reminded, once for each file, that the Red team
+        could check it. Told at the time, as a rule among many in its instructions is easily passed over."""
+        from ombro import redteam
+
+        path = str(args.get("path") or "").strip()
+        if (
+            len(str(args.get("content") or "")) < RED_TEAM_WORTH
+            or path in self._red_team_told
+            or "error" in out
+            or "declined" in out
+            or not redteam.settings(self.home).enabled
+        ):
+            return out
+        self._red_team_told.add(path)
+        return {**out, "red_team": prompts.RED_TEAM_REMINDER}
+
+    def _checkpoint(self) -> dict | None:
+        """Counts a lookup for this message, and returns what to tell Ombro in place of running it, if it's held.
+        After LOOKUPS_EACH it is told to choose how to go on, and its next reply has as many again. After those,
+        none run: told only to choose, the model went on regardless (60 for one question, 18 Dec 2026). Never
+        held once you've chosen to have the work done here, and your next message starts the count afresh."""
+        if self._do_here:
+            return None
+        if self._looked < LOOKUPS_EACH:
+            self._looked += 1
+            return None
+        if not self._held:
+            self._held = True
+            self._holds += 1
+            self.transcript.note(
+                f"Ombro paused after {LOOKUPS_EACH} lookups to choose how to go on."
+                if self._holds == 1
+                else f"Ombro stopped looking things up after {LOOKUPS_EACH * 2}, to answer or hand the work over."
+            )
+        if self._holds == 1:
+            return {"held": prompts.CHAT_CHECKPOINT.format(n=LOOKUPS_EACH)}
+        return {"held": prompts.CHAT_CHECKPOINT_STOP.format(n=LOOKUPS_EACH * 2)}
 
     def _more_calls(self, tool: str) -> bool:
         """A tool that is counted (a service that bills for each call, or one capped by hand) has used its
@@ -2413,6 +2472,9 @@ class Chat:
         chatting is the default, so a slip costs nothing."""
         summary = _short(args.get("summary") or "", 300).rstrip(".")
         task, _ = keys.scrub(self.home, str(args.get("task") or "").strip())
+        if len(task) > OFFER_TASK_CHARS and not self._task_returned:
+            self._task_returned = True  # once for a message: a task that has to be long goes through
+            return {"error": prompts.OFFER_TASK_LONG.format(n=len(task), most=OFFER_TASK_CHARS)}, None
         self.schedule_wish = _short(args.get("schedule") or "", 200).strip()
         raw = args.get("crews") or args.get("crew") or []
         crews = [
@@ -2445,6 +2507,7 @@ class Chat:
             )
         )
         if answer == "quick":
+            self._do_here = True
             self.transcript.note(f"Ombro offered work ({summary}); you chose to have it done here now.")
             return (
                 {

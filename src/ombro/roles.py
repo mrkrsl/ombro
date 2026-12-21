@@ -13,7 +13,6 @@ from ombro.settings import Limits, SetupError
 KINDS = ("lead", "specialist", "helper")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 DEFAULT_MODEL = {"lead": "default", "specialist": "default", "helper": "cheap"}
-FALLBACK_STEPS = {"lead": 100, "specialist": 100, "helper": 60}
 
 
 class RoleError(SetupError):
@@ -28,7 +27,7 @@ class Role:
     model: str
     soul: str
     path: Path
-    max_steps: int
+    max_steps: int | None  # model calls for one brief: None (the default) counts none
     tools: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     all_skills: bool = False  # `skills: all`: the whole library
@@ -75,12 +74,11 @@ def load_role(folder: Path, limits: Limits, lead: bool = False) -> Role:
     description = str(meta.get("description") or "").strip()
     if not description and kind != "lead":
         raise RoleError(f"{cfg}: a description is required; it is what Ombro sees when choosing whom to brief")
-    steps = meta.get("max_steps", limits.max_steps.get(kind, FALLBACK_STEPS[kind]))
     from ombro.settings import upgraded_steps
 
-    if "max_steps" in meta:
-        steps = upgraded_steps(kind, steps)  # an old built-in default, written into a role's file: the new one
-    if isinstance(steps, bool) or not isinstance(steps, int) or steps <= 0:
+    # None unless set by hand: an old built-in default, written into a role's file, counts as unset.
+    steps = upgraded_steps(kind, meta["max_steps"]) if "max_steps" in meta else limits.max_steps.get(kind)
+    if steps is not None and (isinstance(steps, bool) or not isinstance(steps, int) or steps <= 0):
         raise RoleError(f"{cfg}: max_steps must be a positive whole number")
     soul = mdfile.prompt_text(soul_body)
     if lead:

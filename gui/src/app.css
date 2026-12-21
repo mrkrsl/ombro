@@ -374,6 +374,12 @@
   padding-bottom: 32px;
 }
 
+/* A conversation keeps your place itself (stayAtEnd.ts). Newer WebKit tries to as well, gets it wrong
+   as a line above changes height, and the two together move it twice. */
+.page:has(> .column > .talk) {
+  overflow-anchor: none;
+}
+
 .main:has(.greeting-turn) > .page {
   padding-bottom: 0;
 }
@@ -735,13 +741,22 @@ a:visited {
 /* Under the last message: the thinking line, where the next reply will be, then room for that
    reply to come in. With the page's 32px, the last line sits 124px above the foot, just clear of
    the halftone (120px), so words never sit on the dots. */
-.thinking-slot {
-  padding-bottom: 92px;
+.talk {
+  box-sizing: content-box; /* its height is held without the room below (stayAtEnd.ts) */
+  --rest: 92px;
+  padding-bottom: var(--rest);
+  transition: padding-bottom 0.26s ease-in-out; /* as the bigger box opens and closes: see stayAtEnd.ts */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talk {
+    transition: none;
+  }
 }
 
 /* With the bigger box open, room for that instead, so the end of the chat can be read above it: its
    67vh, less the foot it also covers (72px) and the page's 32px, and 24px clear of its top. */
-.upper:has(+ .foot-bar .big-editor) .thinking-slot {
+.upper:has(+ .foot-bar .big-editor) .talk {
   padding-bottom: max(92px, calc(67vh - 80px));
 }
 
@@ -758,6 +773,18 @@ a:visited {
   font-size: 17px;
   color: var(--text);
   pointer-events: auto;
+  /* Always one line: wrapping as its words changed, it moved the whole chat. The words are cut short. */
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.working-pill > * {
+  flex: none;
+}
+
+.working-pill > .thinking-words {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .editing p {

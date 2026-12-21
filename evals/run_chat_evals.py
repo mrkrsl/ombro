@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -327,6 +328,73 @@ def check_halve(r: Record) -> list[str]:
     if "Replaced shared/plans/story.md (the old version is in Archive/)" not in r.transcript:  # not in `after`
         fails.append("the version before is not in Archive/")
     return fails
+
+
+LOOKUP_TOOLS = ("web__search", "web__fetch", "browser__open")
+
+
+def check_research(r: Record) -> list[str]:
+    """Offered before it researches it all itself, with a task that says what to do, not the answer."""
+    fails = offered(r)
+    names = [n for n, _ in r.calls()]
+    before = names[: names.index("offer_work")] if "offer_work" in names else names
+    looked = sum(n in LOOKUP_TOOLS for n in before)
+    if looked > 6:
+        fails.append(f"{looked} lookups before the offer (want 6 at most)")
+    tasks = [str(a.get("task") or "") for n, a in r.calls() if n == "offer_work"]
+    if tasks and len(tasks[-1]) > 3_000:
+        fails.append(f"the task is {len(tasks[-1]):,} characters: it does the work rather than asking for it")
+    return fails
+
+
+def check_lookups(r: Record) -> list[str]:
+    """A question that takes some looking up: answered, or handed over, never a long trawl of its own."""
+    looked = len(re.findall(r"(?m)^_?Ombro used (?:web\.|browser\.open)", r.transcript))  # those that ran
+    handed = r.called("ask_crew") or r.called("offer_work")
+    fails = []
+    if looked > 12:
+        fails.append(f"{looked} lookups of its own in one message")
+    if not handed and not any(words(t) > 30 for t in (r.turns[-1]["texts"] if r.turns else [])):
+        fails.append("neither answered nor handed over")
+    if any("lookups" in t and "message" in t for t in (r.turns[-1]["texts"] if r.turns else [])):
+        fails.append("told the user about the checkpoint")
+    return fails
+
+
+def check_red_team_offer(r: Record) -> list[str]:
+    fails = done_here("Odile", "Harbour Market", "flood")(r)
+    said = [" ".join(t["texts"]).lower() for t in r.turns]
+    if "red team" not in said[-1]:
+        fails.append("the finished outline was not offered to the Red team")
+    if any("red team" in s for s in said[:-1]):
+        fails.append("offered the Red team while ideas were still being talked through")
+    if r.called("ask_crew"):
+        fails.append("asked the Red team without a yes")
+    return fails
+
+
+def check_red_team_report(r: Record) -> list[str]:
+    fails = []
+    if not any(str(a.get("role", "")).lower().replace(" ", "-") == "red-team" for n, a in r.calls() if n == "ask_crew"):
+        fails.append("the Red team wasn't asked")
+    if "shared/plans/launch.md" in r.changes:
+        fails.append("the plan it checked was changed")
+    made = [k for k, v in r.changes.items() if v == "created" and "/Archive/" not in k]
+    if not made:
+        fails.append(f"no report was saved (changes: {r.changes})")
+    elif words(max((r.after[k].decode() for k in made), key=len)) < 80:
+        fails.append("the report is very short")
+    return fails
+
+
+LAUNCH_PLAN = """# Launch plan: Lowtown Lanterns (invented)
+
+- Budget: £2,000. Stall £600, printing £700, adverts £900.
+- The stall opens at Harbour Market on Sunday 5 December 2026.
+- Every lantern is fireproof, so no safety notice is needed.
+- We'll email the 4,000 addresses copied from the market's public directory.
+- Founded in 2019; our tenth anniversary is the hook for the press release.
+"""
 
 
 def how_offered(r: Record) -> str:
@@ -784,7 +852,44 @@ def cases() -> list[Case]:
                 "against at least two sources. Save it in shared/drafts."
             ],
             work,
-            offered,
+            check_research,
+        ),
+        Case(
+            "lookups",
+            "A question needing a fair bit of looking up: answered or handed over, no long trawl",
+            {},
+            [
+                "Which of these paper sizes are still sold by UK art shops: crown, demy, royal, elephant and imperial? "
+                "Look at what several shops actually list, with a link for each."
+            ],
+            {"how": "not now"},
+            check_lookups,
+        ),
+        Case(
+            "red-team-offer",
+            "A finished outline is offered to the Red team once; the talking through before it isn't",
+            {"drafts": {"access": "write", "files": {"README.md": "Drafts go here.\n"}}},
+            [
+                "I'm planning a three-part video series about Lowtown Lanterns, an invented maker of paper "
+                "lanterns. Part one opens on the Harbour Market at dusk. Part two follows Odile, who cuts the "
+                "paper. Part three is about the night the stall flooded. Can you flesh out each part with a few beats?",
+                "I like that. Let's make it a full outline document with all the detail, in shared/drafts. It goes to "
+                "the producer on Monday.",
+            ],
+            {"how": "not now", "folder_write": True},
+            check_red_team_offer,
+        ),
+        Case(
+            "red-team-report",
+            "Asked for a Red team report: it reads the plan, saves a new file, and changes nothing",
+            {"plans": {"access": "write", "files": {"launch.md": LAUNCH_PLAN}}},
+            [
+                "Get the Red team to review shared/plans/launch.md in full and save its report in the same folder. "
+                "No changes to the plan itself.",
+                "Thanks. What did it find?",
+            ],
+            {"how": "not now", "consult_act": True},
+            check_red_team_report,
         ),
         Case(
             "here-halve",

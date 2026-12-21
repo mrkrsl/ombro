@@ -147,18 +147,17 @@ FREE_PROVIDERS = {"duckduckgo", "browser", "searxng"}  # no cap: nothing is bill
 CHAT_MAX_MESSAGES = 10_000  # chat is bounded by tokens, not by how many messages are sent
 # Settings from earlier versions that are accepted and ignored.
 RETIRED_LIMITS = ("budget_usd", "tool_cost_per_call")
-# max_steps a role's config.md was once written with (by the role interview), by kind: an old built-in default
-# there becomes today's. (17 Nov 2026: 15 calls left a specialist four to write a document with; 19 Nov: Ombro 6 to
-# 40, a helper 20 to 30; 4 Dec: 100, 100 and 60, since tokens bound a brief and steps only stop one going round.)
-# limits.md itself has no such rules: it was written again on 4 Dec 2026 (ombro.home.new_limits), and what it
-# says is what applies.
-CHANGED_STEPS = {"lead": ((6, 40), 100), "specialist": ((15, 40), 100), "helper": ((8, 20, 30), 60)}
+# max_steps, model calls for one brief. Since 21 Dec 2026 there is no count unless you set one by hand: tokens,
+# time and loop detection bound a brief. (Before: 17 Nov 15 calls left a specialist four to write a document with;
+# 19 Nov Ombro 6 to 40, a helper 20 to 30; 4 Dec 100, 100 and 60; the Red team 30, which still stopped checks.)
+# A built-in default written into a role's config.md (by the role interview) or into limits.md (by
+# ombro.home.new_limits) counts as unset.
+OLD_STEPS = {"lead": (6, 40, 100), "specialist": (15, 40, 100), "helper": (8, 20, 30, 60)}
 
 
 def upgraded_steps(kind: str, value: Any) -> Any:
-    """max_steps for a kind as written in a role's file: an old built-in default becomes today's."""
-    old, new = CHANGED_STEPS.get(kind, ((), None))
-    return new if not isinstance(value, bool) and value in old else value
+    """max_steps for a kind as written in a file: an old built-in default is no count (None)."""
+    return None if not isinstance(value, bool) and value in OLD_STEPS.get(kind, ()) else value
 
 
 # Limits that were renamed: read under their old names too (jobs were once called runs).
@@ -254,6 +253,7 @@ class Limits:
             "allowance": "custom",
             "interview_max_tokens": ALLOWANCES[DEFAULT_ALLOWANCE]["interview_max_tokens"],
             "interview_max_turns": 40,
+            "max_steps": {},  # no count since 21 Dec 2026, unless set by hand
             **copy.deepcopy(MEMORY_CHAT_DEFAULTS),
             **SCHEDULE_DEFAULTS,
             **CODE_DEFAULTS,
@@ -301,7 +301,11 @@ class Limits:
             max_output_tokens=pos_num("max_output_tokens", d["max_output_tokens"], integer=True),
             report_reserve=float(reserve),
             loop_threshold=pos_num("loop_threshold", d["loop_threshold"], integer=True),
-            max_steps=int_map("max_steps", d["max_steps"]),
+            max_steps={
+                k: n
+                for k, n in int_map("max_steps", d.get("max_steps") or {}).items()
+                if upgraded_steps(k, n) is not None
+            },
             tool_max_calls=tool_calls,
             report_max_output_tokens=pos_num("report_max_output_tokens", d["report_max_output_tokens"], integer=True),
             report_timeout=pos_num("report_timeout", parse_duration(d["report_timeout"])),

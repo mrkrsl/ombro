@@ -45,11 +45,8 @@ from ombro.ui import (
     Usage,
 )
 
-# The Lead may make this many model calls in a row without the user answering.
-MAX_CALLS_WITHOUT_ANSWER = 5
-# Lookups (reading a report or a shared file) between two questions: they don't count as calls
-# without an answer, up to this many.
-MAX_LOOKUPS_PER_QUESTION = 12
+# No count of model calls between two answers (21 Dec 2026; it was 5, with 12 lookups besides): the
+# interview's tokens and time bound it, and loop detection stops one going round.
 LOOKUP_NOTE = """
 
 ## Looking things up
@@ -404,16 +401,8 @@ class Interview:
         return outcome
 
     def _loop(self, messages: list[dict], tools: list[dict]) -> Outcome:
-        calls_without_answer = 0
-        lookups = 0
         while True:
-            if calls_without_answer >= MAX_CALLS_WITHOUT_ANSWER:
-                raise LimitReached(
-                    "interview_steps",
-                    f"Ombro made {MAX_CALLS_WITHOUT_ANSWER} model calls in a row without a question for you",
-                )
             reply = self._model_call(messages, tools)
-            calls_without_answer += 1
             messages.append(reply.as_message())
             text = (reply.content or "").strip()
             if text:
@@ -428,7 +417,6 @@ class Interview:
                     raise KeyboardInterrupt
                 self.transcript.user(answer)
                 messages.append({"role": "user", "content": answer})
-                calls_without_answer = 0
                 continue
             for i, tc in enumerate(reply.tool_calls):
                 if i > 0:
@@ -437,11 +425,8 @@ class Interview:
                 result, outcome = self._tool(tc)
                 if outcome is not None:
                     return outcome
-                if result.pop("_answered", False):
-                    calls_without_answer, lookups = 0, 0
-                if result.pop("_lookup", False) and lookups < MAX_LOOKUPS_PER_QUESTION:
-                    lookups += 1
-                    calls_without_answer -= 1  # looking something up is not stalling
+                result.pop("_answered", False)
+                result.pop("_lookup", False)
                 messages.append(_tool_reply(tc.id, result))
 
     def _tool(self, tc) -> tuple[dict, Outcome | None]:

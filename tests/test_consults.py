@@ -147,7 +147,7 @@ def test_a_consult_has_the_room_a_jobs_brief_has(home, tmp_path):
         for i in range(30)
     ]
     c = prepared(None, [*writes, crew("Written.")])
-    assert c._role.max_steps == 100
+    assert c._role.max_steps is None  # no count of model calls unless set by hand
     limits = c.engine.gate.limits
     assert (limits.max_tokens, limits.job_timeout) == (base.max_tokens, base.job_timeout)
     consults.run(c)

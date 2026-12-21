@@ -106,7 +106,7 @@ def test_role_loading_and_kind_defaults(home):
     role = load_role(home.roles_dir("default") / "tidier", limits)
     assert role.kind == "helper"
     assert role.model == "cheap"
-    assert role.max_steps == limits.max_steps["helper"]
+    assert role.max_steps is None  # no count unless set by hand
     assert role.tools == ["web.search"]
     researcher = load_role(home.roles_dir("default") / "researcher", limits)
     assert researcher.model == "default" and researcher.max_steps == 10

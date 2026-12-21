@@ -384,9 +384,17 @@ def test_ombro_start_with_an_insufficient_brief(home, monkeypatch):
     assert "No result was described." in (job_dir / "report.md").read_text()
 
 
-def test_a_lead_that_never_asks_is_stopped(talk, home):
-    out = talk(SetupPurpose(home), [fake.call("propose", {"instructions": "", "soul": f"x{i}"}) for i in range(8)], [])
-    assert out.status == "limit" and "interview_steps" in out.detail
+def test_a_lead_going_round_is_stopped(talk, home):
+    # No count of calls between answers any more: the same call made again and again is what stops it.
+    out = talk(SetupPurpose(home), [fake.call("propose", {"instructions": "", "soul": "x"}) for i in range(8)], [])
+    assert out.status == "limit"
+
+
+def test_a_lead_may_work_on_without_asking(talk, home):
+    # Eight model calls in a row with no question for the user: once a stop (5), now fine.
+    script = [fake.call("propose", {"instructions": "", "soul": f"x{i}"}) for i in range(8)]
+    out = talk(SetupPurpose(home), script, [])
+    assert "interview_steps" not in (out.detail or "")
 
 
 # -- keys ---------------------------------------------------------------------------

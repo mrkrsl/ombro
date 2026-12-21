@@ -4,8 +4,8 @@ A consult is not a job. There's no planner, no handover and nothing in the Hub: 
 request from the Lead, works on it with its own model, skills and tools, and its answer comes back
 into the chat, credited to it. It runs in a thread of the chat's process, in a small folder of the
 chat's own (Files/chats/<chat id>/consults/<id>/), laid out as a job's folder is, so the role runs
-exactly as it does in a job (ombro.engine), with the room a job's brief has: the role's own max_steps
-and the allowance level's tokens and time, within what the chat has left. The user can stop it at any
+exactly as it does in a job (ombro.engine), with the room a job's brief has: the allowance level's tokens and time
+(and a max_steps only if one was set by hand), within what the chat has left. The user can stop it at any
 time from the chat.
 
 A consult can do what the role can in a job: read, write in the folders shared for writing (backed
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ombro import folders as folders_mod
-from ombro import jobs, mdfile, outward
+from ombro import jobs, mdfile, outward, redteam
 from ombro.client import ModelError
 from ombro.gate import BriefLimit, LimitReached, Usage
 from ombro.home import Home
@@ -63,13 +63,26 @@ long as it needs and no longer, usually under 300 words. Name any file you chang
 `did_not_do` anything you left undone, and why.""".replace("{bigger}", BIGGER)
 
 
-# Added to what Ombro asks the red team in a chat (ombro.redteam).
-RED_TEAM_NOTE = """
+# What the red team is given in place of CONSULT_NOTE (ombro.redteam).
+RED_TEAM_NOTE = """\
+This is a Red team check, not a job. Ombro, the lead, is in a chat with the user and has asked you
+this. Read what you need and check what you can. Never change the work you're checking: say what to
+change and where, and Ombro or the crew does it.
 
-(This is a Red team check, asked from the chat. Read what you need, change nothing. In `summary`, give your
-verdict in a sentence, then at most three findings, the most important first, each a short bullet that
-starts **Fix:**, **Consider:** or **Serious:** and says what is wrong, why it matters and what to do.
-"No serious problems." is a good answer when it is true.)"""
+Give each finding as a short bullet that starts **Fix:**, **Consider:** or **Serious:** and says what is
+wrong, why it matters and what to do, the most important first. "No serious problems." is a good
+answer when it is true.
+
+- A quick check (the usual): put it all in `summary`, the verdict in a sentence, then at most three
+  findings.
+- A full review or a report, when you're asked for one: every finding that matters, with the file and the
+  place in it, and what you checked and couldn't check. If you're asked to save it, write it as one new file
+  with workspace.write, where you're told (a folder shared for writing), or in workspace/ if you're
+  given no place. You can't replace a file that's there: choose another name. Then `summary` is the
+  verdict, the top three findings and the file's path. If it isn't to be saved, or can't be, put
+  the whole review in `summary`.
+
+List in `did_not_do` anything you were asked for and left undone, and why."""
 
 
 @dataclasses.dataclass
@@ -184,18 +197,16 @@ def prepare(
         engine._load()
     except (SetupError, OSError, mdfile.FrontMatterError) as e:
         raise ConsultError(f"the crew could not be loaded: {e}") from None
-    from ombro import redteam
-
     if redteam.is_red_team(role_name):
         role, why_not = engine.red_team, "the Red team is switched off (Settings › Crews)"
-        request = request.strip() + RED_TEAM_NOTE
     else:
         role, why_not = resolve_role(engine.roles, role_name)
     if role is None:
         engine._close_mcp()
         raise ConsultError(why_not)
-    role = dataclasses.replace(role, tools=list(role.tools))
-    title = "the Red team" if redteam.is_red_team(role_name) else role_title(role)
+    red = redteam.is_red_team(role_name)
+    role = dataclasses.replace(role, tools=list(redteam.CHAT_TOOLS if red else role.tools))
+    title = "the Red team" if red else role_title(role)
     c = Consult(secrets.token_hex(4), crew, role.name, title, request.strip(), why.strip(), folder)
     c.engine = engine
     if ask is not None:
@@ -207,7 +218,7 @@ def prepare(
 def run(c: Consult) -> Consult:
     """Run a prepared consult to its end, here. Never raises: the outcome is on the consult."""
     engine, role = c.engine, c._role  # type: ignore[attr-defined]
-    task = f"{c.request}\n\n---\n\n{CONSULT_NOTE}"
+    task = f"{c.request}\n\n---\n\n{RED_TEAM_NOTE if c.role == redteam.NAME else CONSULT_NOTE}"
     try:
         out = engine._run_role(role, task)
         if out.get("status") == "ok":
