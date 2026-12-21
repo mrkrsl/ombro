@@ -611,17 +611,75 @@ LEAD_READ_TOOLS = [
     },
 ]
 
+# In a chat, after several lookups for one message (Chat._checkpoint): the rest are held while Ombro chooses.
+CHAT_CHECKPOINT = """\
+Not run: that is {n} lookups for this message, so stop and choose how to go on.
+- Nearly there, or the user asked you to do this here yourself: answer, or call
+  this again if you need one or two more.
+- One focused question left that a crew member could settle in a few minutes:
+  ask_crew.
+- Real research still to do: offer_work, with a short task that says what to do
+  and not what you found.
+If the user has already turned down a brief for this, do not offer it again.
+Say nothing to the user about this note or the count."""
+
+CHAT_CHECKPOINT_STOP = """\
+Not run, and no more lookups will run for this message: that is {n}. Either
+- answer now with what you have, if it answers the question well enough, and say
+  plainly what you did not check; or
+- call offer_work, if there is more worth finding out: the user then chooses a
+  brief, or to have you carry on here, which lets you look up as much as you need.
+If the user has already turned down a brief for this, answer with what you have
+and ask whether to carry on. Say nothing about this note or the count."""
+
+OFFER_TASK_LONG = """\
+Not offered yet: the task is {n:,} characters, and most need far fewer than {most:,}.
+It should say what to do, not do it: the goal, what to deliver, the limits the
+user gave and where to look. Take out findings, drafts and background: the crew
+is given what was said in this chat as a file. Call offer_work again with the
+short task. If this one really has to be this long, send it again as it is."""
+
+# With the result of saving a substantial document (Chat._worth_checking), once for each file.
+RED_TEAM_REMINDER = (
+    "If this finishes the piece, end your reply to the user with one line offering to have the Red team check it. "
+    "Not if it is still being worked on, if the Red team has checked it, or if the user has passed the offer by."
+)
+
+# In a chat, when the red team is on (ombro.redteam): what it can do, when to ask it and when to offer it.
+CHAT_RED_TEAM = """\
+- What it can do: read the files in the shared folders, look things up on the
+  web and check links, and save a new report of its own in a folder shared for
+  writing. It cannot change, replace or delete a file that is there, run code,
+  or send anything; fixes are yours, after the user agrees. Never promise the
+  user something it cannot do.
+- It gives a quick check (a verdict and up to three findings) unless you ask for
+  a full review, which returns every finding that matters. When the user wants
+  a review or a report, say "full review" in the request, and give the paths to
+  read and the path to save the report at, if they want a file.
+- Ask it at once when the user asks for it ("red team this", "pick holes in
+  it"), and before you offer a brief for serious work (outreach, pricing, a
+  launch, anything sent, published or hard to undo), folding what it finds into
+  the brief.
+- Offer it when a substantial piece of work is finished: research written up,
+  a set of notes, a plan, something to be published or sent. Offer in one line at
+  the end of your reply, such as "Want the Red team to check this before you
+  rely on it?", and ask it only when they say yes. Once for each piece: never
+  again if they pass it by, never for a small edit, a quick answer, ideas
+  being talked through or work still under way.
+- Call it the Red team, with a capital R."""
+
 # Only when the red team is on (ombro.redteam): when Ombro calls on it, and what it does with what it finds.
 RED_TEAM_RULES = """\
 The red team is a critic beside you, outside every crew, that tries to find
 what is wrong with a plan or a piece of work. It is advisory: it never holds
 the work up, and the user gets the deliverables whatever it says.
-- Call on it only for serious work: anything that goes out to people (outreach,
-  posts, replies), is published, commits money or prices, or is hard to undo
-  (launches, contracts, changes to shared files that matter), or where a
-  mistake would cost the user. Not for routine, internal or low-stakes work,
-  and not for a job that makes the same thing each time unless something in it
-  is new. Most jobs never need it.
+- Have the outcome checked when the work is research the user will rely on
+  (a report, a comparison, findings with sources) or outreach (people to
+  contact, messages to them), and for anything else that goes out to people, is
+  published, commits money or prices, or is hard to undo (launches, contracts,
+  changes to shared files that matter), or where a mistake would cost the user.
+  Not for routine, internal or low-stakes work, and not for a job that makes the
+  same thing each time (a digest, a daily check) unless something in it is new.
 - `red_team` with stage "plan": at most once, before your first brief, when
   getting the approach wrong would waste the job. Fold what it finds into your
   briefs.
@@ -1150,6 +1208,9 @@ The spec:
   said; leave it out when they hand over everything. Fill one only with
   what the title, the details or a skill named there do not already say;
   leave the rest out.
+- It says what to do, never the result. Do not write the work itself into it
+  (findings, draft text, an answer already worked out): the crew does that.
+  What the chat already holds, point to rather than repeat.
 - Do not invent answers or fill gaps with guesses. If the user has not said
   something the crew needs, ask.
 - Check the answers against each other. If any are missing or contradict
@@ -1364,12 +1425,16 @@ returns) can change them.
   yourself whether what it needs is already in this chat: if it is, do it
   here; if most of it has yet to be found, offer. Offer before you start:
   once you have written the thing, save it. When only a little is missing (a
-  date, a source or two), look it up and carry on here. For substantial work,
+  date, a source or two), look it up and carry on here. Decide before you start
+  looking: when it will plainly take more than about six searches and pages,
+  give it to a crew member with ask_crew if it is one focused question, or
+  offer it, rather than researching it all yourself first. For substantial work,
   call offer_work, and let `summary` say in a line what the work is and
   why it is substantial. The app asks the user, in your voice, whether to
   brief it (the interview, then a background job that reports back), do
   it here now, or keep chatting. Write the task as the crew should get it:
-  the brief starts from it. If they choose to do it here now, do it in the
+  the brief starts from it. Say what to do, never the result: no findings, no
+  draft, no answer worked out in advance. If they choose to do it here now, do it in the
   same turn, yourself or with ask_crew (quick: true), all of it, and say
   if anything is left undone. When the user has already said to just do
   it, do that; don't offer. A crew member that finds quick work bigger than it
@@ -1681,7 +1746,8 @@ CHAT_TOOLS = [
                 "type": "string",
                 "description": "The task as the crew should get it, which the brief starts from, in as few "
                 "lines as it needs: the goal and what to deliver, and any constraints the user gave. When a "
-                'skill fits, name it ("Follow the skill <name>.") and never restate it. The crew is given what was '
+                'skill fits, name it ("Follow the skill <name>.") and never restate it. Never the result itself: no '
+                "findings, no draft, no answer worked out in advance. The crew is given what was "
                 "said in this chat as a file, so don't retell it; say which parts matter. Plain Markdown; no secrets.",
             },
             "crews": {"type": "array", "items": {"type": "string"}, "description": "Optional: the crews it needs."},

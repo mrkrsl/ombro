@@ -16,6 +16,14 @@ export function grew(el: HTMLElement | null) {
   el?.dispatchEvent(new Event(GREW, { bubbles: true }));
 }
 
+/** The room still being given back after the bigger box closed (app.css), in pixels; 0 once it's done. */
+function leaving(el: HTMLElement): number {
+  const slot = el.querySelector(".thinking-slot");
+  if (!slot || document.querySelector(".big-editor")) return 0;
+  const css = getComputedStyle(slot);
+  return Math.max(0, parseFloat(css.paddingBottom) - parseFloat(css.getPropertyValue("--rest"))) || 0;
+}
+
 /** Whether a page follows its newest line, and the only way the app scrolls it. */
 export class Follower {
   private on = true;
@@ -35,8 +43,12 @@ export class Follower {
     if (Math.abs(by) <= 1) return;
     this.top = scrollTop;
     const left = scrollHeight - scrollTop - clientHeight;
-    // Moved up, yet at the end: the page got shorter, or bounced. Not a choice of yours.
-    if (by < 0 && left <= 2) return;
+    // Moved up, yet at the end: the page got shorter (the bigger box closed), or bounced. Not a choice
+    // of yours; but if you had scrolled back, you're at the end again, so it follows again.
+    if (by < 0 && left <= 2) {
+      if (!this.on) this.on = this.ended = true;
+      return;
+    }
     this.on = by > 0 && left <= NEAR_END;
     this.ended = this.on;
   }
@@ -57,7 +69,13 @@ export class Follower {
   /** To the end, if the page is following; `always`, whatever you did before, and follow from here. */
   toEnd(always = false) {
     if (!always && !this.following) return;
-    this.el.scrollTop = this.el.scrollHeight;
+    // A message sent from the bigger box arrives as its room goes: to where the end will be, if that's
+    // further down, and otherwise left for the shrinking page to bring it there. Never up, then down.
+    const going = leaving(this.el);
+    if (going > 1) {
+      const end = this.el.scrollHeight - this.el.clientHeight - going;
+      if (end > this.el.scrollTop) this.el.scrollTop = end;
+    } else this.el.scrollTop = this.el.scrollHeight;
     this.top = this.el.scrollTop;
     this.on = true;
     this.ended = true;
@@ -91,6 +109,10 @@ export function useStayAtEnd(page: RefObject<HTMLElement | null>): (always?: boo
     el.addEventListener(GREW, stay);
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(stay);
     watch?.observe(el);
+    // The room under the last line, which the bigger box makes and gives back over a moment (app.css): kept
+    // up with at each step, so the conversation glides rather than jumps. Its padding is what changes.
+    const slot = el.querySelector(".thinking-slot");
+    if (slot) watch?.observe(slot, { box: "border-box" });
     return () => {
       el.removeEventListener("scroll", look);
       el.removeEventListener(GREW, stay);

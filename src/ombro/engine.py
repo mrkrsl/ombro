@@ -165,6 +165,7 @@ class Engine:
         self.lead: Role | None = None
         self.roles: dict[str, Role] = {}
         self.red_team: Role | None = None  # the red team (ombro.redteam), when it is on
+        self._red_team_wrote: set[Path] = set()  # the reports it has saved (asked from a chat)
         self._red_team_stages: set[str] = set()  # the stages it has checked in this job: one check each
         self.instructions = ""
         self.finished = False
@@ -1147,7 +1148,7 @@ class Engine:
 
     def _role_tools(self, role: Role) -> tuple[list[dict], dict[str, Tool]]:
         names = list(role.tools)
-        if "workspace.write" in names:
+        if "workspace.write" in names and role.name != redteam.NAME:  # the red team only saves reports of its own
             # A role that can write can change part of a file (never rewrite it all for a sentence: 23 Nov 2026)
             # and set a file aside, never delete it.
             names += [n for n in ("workspace.edit", "workspace.set_aside") if n not in names]
@@ -1405,6 +1406,12 @@ class Engine:
             return self._outward_call(role, tool, tc.arguments)
         ctx = self._context(role, name)
         args_note = _short(_canonical(tc.arguments, ""), 120)
+        own = None
+        if role.name == redteam.NAME and name == "workspace.write":
+            own, refused = self._red_team_file(ctx, tc.arguments)
+            if refused:
+                self.journal.write(role.name, "tool_refused", f"{name}: {_short(refused, 200)}", tool=name)
+                return {"error": refused}
         whole = self._whole_write(ctx, name, tc.arguments)
         if whole and whole in getattr(self, "_overwritten", set()):
             # 23 Nov 2026: a writer wrote a 2,800-word file whole two and three times in one brief, despite the rule.
@@ -1437,9 +1444,27 @@ class Engine:
         self.journal.write(role.name, "tool_call", f"{name} {args_note}", tool=name)
         if whole and hasattr(self, "_overwritten"):
             self._overwritten.add(whole)
+        if own is not None:
+            self._red_team_wrote.add(own)
         if name in self.WRITING_TOOLS:
             self.gate.forget_reads(role.name)  # reading a changed file again is not a loop
         return out if out is not None else {"ok": True}
+
+    def _red_team_file(self, ctx: ToolContext, args: dict) -> tuple[Path | None, str]:
+        """The red team saves a report of its own and never touches the work it checks: a write to a file that's
+        there is refused, unless it made that file itself. Returns (the file, why it was refused)."""
+        from ombro import native
+
+        try:
+            target = native.resolve_path(ctx, args.get("path"), write=True)
+        except ToolError:
+            return None, ""  # refused by the tool itself, with the reason
+        if target.exists() and target not in self._red_team_wrote:
+            return None, (
+                f"{args.get('path')} is there already, and the Red team never changes a file it didn't make. "
+                "Save your report under a new name. Nothing was written."
+            )
+        return target, ""
 
     def _outward_call(self, role: Role, tool: Tool, arguments: dict) -> dict[str, Any]:
         """A call that changes or sends something outside: allowed, staged or refused,

@@ -97,7 +97,7 @@ def test_ombro_is_told_when_to_call_on_it_and_given_the_tool_only_while_it_is_on
     job([fake.finish(), fake.keep_notes(), LEAD_REPORT])
     first = job.client.calls[0]
     assert "red_team" in tools_offered(first)
-    assert "Call on it only for serious work" in first["messages"][0]["content"]
+    assert "Have the outcome checked when the work is research" in first["messages"][0]["content"]
     finish = next(t for t in first["tools"] if t["function"]["name"] == "finish")
     assert "red_team" in finish["function"]["parameters"]["properties"]
     assert "## Red team" not in job.report  # not called: not in the report
@@ -254,6 +254,76 @@ def test_the_chat_can_ask_the_red_team_to_pick_holes(home):
         call for call in chat.client.calls if "Find what's wrong with a plan" in call["messages"][0]["content"]
     )
     assert "Fix:**, **Consider:** or **Serious:**" in red_call["messages"][-1]["content"]
+
+
+def _review(home, monkeypatch, writes: list[dict], answer: str = "Sound. The report is saved."):
+    """A full review asked for in a chat, with `notes` shared for writing: (the consult, what the red team was sent)."""
+    from ombro import folders
+
+    folder = home.root.parent / "Invented notes"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(home.root.parent))
+    (folder / "plan.md").write_text("Lanterns at £4.\n")
+    folders.add(home, folder, "notes", "write")
+    asked = {
+        **fake.call(
+            "ask_crew", {"role": "red-team", "request": "A full review of shared/notes/plan.md.", "why": "checking"}
+        ),
+        "needs": "ask_crew",
+    }
+    chat = ChatSession(home)
+    chat(
+        [
+            asked,
+            lead("I've asked the Red team."),
+            *[{**fake.call("workspace__write", w), "needs": "submit_result"} for w in writes],
+            {**fake.result(answer), "needs": "submit_result"},
+            lead("It's done."),
+        ],
+        ["Red team my plan and save a report.", after_consults(chat, "Go on."), "/quit"],
+    )
+    (c,) = chat.chat.consults.values()
+    sent = [x for x in chat.client.calls if "Find what's wrong with a plan" in x["messages"][0]["content"]]
+    return folder, c, sent
+
+
+def test_it_can_save_a_report_of_its_own_in_a_shared_folder(home, monkeypatch):
+    folder, c, sent = _review(
+        home,
+        monkeypatch,
+        [
+            {"path": "shared/notes/Red team review.md", "content": "# Review\n\nEight invented findings.\n"},
+            {"path": "shared/notes/Red team review.md", "content": "One more.\n", "mode": "append"},
+        ],
+    )
+    assert c.status == "done" and c.changed == ["shared/notes/Red team review.md"]
+    assert (folder / "Red team review.md").read_text().endswith("One more.\n")
+    assert "workspace__write" in tools_offered(sent[0]) and not tools_offered(sent[0]) & {
+        "workspace__edit",
+        "workspace__set_aside",
+        "code__run",
+    }
+    asked = sent[0]["messages"][-1]["content"]
+    assert "every finding that matters" in asked and "usually under 300 words" not in asked
+
+
+def test_it_never_changes_the_work_it_checks(home, monkeypatch):
+    folder, c, sent = _review(home, monkeypatch, [{"path": "shared/notes/plan.md", "content": "Lanterns at £9.\n"}])
+    assert c.status == "done" and (folder / "plan.md").read_text() == "Lanterns at £4.\n" and not c.changed
+    assert "never changes a file it didn't make" in sent[-1]["messages"][-1]["content"]
+
+
+def test_in_a_job_it_still_only_reads(home):
+    assert "workspace.write" not in redteam.load(home).tools
+
+
+def test_ombro_knows_what_it_can_do_and_when_to_offer_it(home):
+    chat = ChatSession(home)
+    chat([], ["/quit"])
+    said = " ".join(chat.chat._crews_text().split())
+    assert "save a new report of its own" in said and "cannot change, replace or delete" in said
+    assert "Want the Red team to check this" in said
+    assert "research the user will rely on" in " ".join(prompts.RED_TEAM_RULES.split())
 
 
 def test_switched_off_the_chat_isnt_told_of_it_and_cant_ask_it(home):
