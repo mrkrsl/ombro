@@ -4,8 +4,8 @@ A consult is not a job. There's no planner, no handover and nothing in the Hub: 
 request from the Lead, works on it with its own model, skills and tools, and its answer comes back
 into the chat, credited to it. It runs in a thread of the chat's process, in a small folder of the
 chat's own (Files/chats/<chat id>/consults/<id>/), laid out as a job's folder is, so the role runs
-exactly as it does in a job (ombro.engine), with the room a job's brief has: the role's own max_steps
-and the allowance level's tokens and time, within what the chat has left. The user can stop it at any
+exactly as it does in a job (ombro.engine), with the room a job's brief has: the allowance level's tokens and time
+(and a max_steps only if one was set by hand), within what the chat has left. The user can stop it at any
 time from the chat.
 
 A consult can do what the role can in a job: read, write in the folders shared for writing (backed

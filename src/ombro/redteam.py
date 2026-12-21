@@ -26,7 +26,6 @@ TITLE = "Red team"
 DESCRIPTION = "Tries to find what's wrong with a brief or a result before you rely on it."
 # Read only: it looks at the work and checks facts, and never changes or sends anything.
 TOOLS = ["workspace.read", "workspace.list", "web.search", "web.fetch"]
-MAX_STEPS = 30  # model calls one check may make
 FINDINGS_MAX = 3  # findings one check may return
 STAGES = ("plan", "outcome")
 KINDS = ("fix", "consider", "serious")
@@ -168,7 +167,7 @@ def load(home: Home, models: dict[str, Any] | None = None) -> Any:
         model=model,
         soul=soul(s.notes),
         path=folder(home),
-        max_steps=MAX_STEPS,
+        max_steps=None,  # no count of model calls: tokens and time bound a check (21 Dec 2026)
         tools=list(TOOLS),
         title=TITLE,
     )

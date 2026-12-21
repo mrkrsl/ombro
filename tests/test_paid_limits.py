@@ -88,7 +88,7 @@ def test_after_the_upgrade_any_value_typed_in_is_what_applies(home):
     assert lim.max_calls_for("memory.search") == 8 and lim.max_calls_for("workspace.read") == 20
     assert lim.for_chat().max_calls_for("folders.write") == 10
     assert lim.chat_calls_per_message == 20 and lim.code_timeout == 60
-    assert lim.max_steps == {"lead": 40, "specialist": 40, "helper": 30}
+    assert lim.max_steps == {}  # old built-in step defaults count as unset (21 Dec 2026)
     assert (lim.memory_notes_max_chars, lim.code_output_chars, lim.chat_history_chars) == (10_000, 8_000, 30_000)
 
 

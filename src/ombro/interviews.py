@@ -323,7 +323,6 @@ class RolePurpose(Purpose):
                     "description": '["all"] (the usual choice), or only skills that exist.',
                 },
                 "model": {"type": "string", "description": "A name from models.md; leave out for the default."},
-                "max_steps": {"type": "integer", "description": "Model calls per brief; leave out for the default."},
                 "soul": {
                     "type": "string",
                     "description": "The role's prompt, second person. General: no task details.",
@@ -362,8 +361,6 @@ class RolePurpose(Purpose):
             meta["skills"] = "all"
         else:
             meta["skills"] = [str(s).strip() for s in skills]
-        if args.get("max_steps") is not None:
-            meta["max_steps"] = args["max_steps"]
         soul = _text(args, "soul")
         if not NAME.match(name):
             raise ProposalError("give the role a title made of letters or digits, such as Marketing Assistant")

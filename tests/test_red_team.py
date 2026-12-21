@@ -51,6 +51,11 @@ def test_it_is_on_by_default_with_no_files_and_its_character_is_built_in(home):
     assert not (home.root / "red-team").exists()  # nothing is written until something changes
 
 
+def test_it_has_no_count_of_model_calls(home):
+    # It stopped at 30 calls in a chat check (21 Dec 2026): tokens and time bound it, as they do a brief.
+    assert redteam.load(home).max_steps is None
+
+
 def test_notes_add_to_the_character_and_never_replace_it(home):
     redteam.save(home, notes="Always check prices against the invented price list.")
     text = (home.root / "red-team" / "soul.md").read_text()

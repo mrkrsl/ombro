@@ -204,7 +204,6 @@ LIMITS_META = {
     "max_output_tokens": 32000,
     "report_reserve": 0.10,
     "loop_threshold": 3,
-    "max_steps": {"lead": 100, "specialist": 100, "helper": 60},
     "tool_max_calls": {},
     "report_max_output_tokens": 16000,
     "report_timeout": "5m",
@@ -282,7 +281,8 @@ Always in force:
   endpoint where that is lower.
 - report_reserve: share of max_tokens held back so the final report can always be written.
 - loop_threshold: how many times a role may make the same tool call with the same arguments.
-- max_steps: model calls a role may make for one brief, by kind. A role's config.md can set its own.
+- max_steps: none unless you add it. To cap the model calls a role makes for one
+  brief, set it by kind (lead, specialist, helper); a role's config.md can set its own.
 - tool_max_calls: calls a job may make, by tool, for tools you want counted
   (a paid service's are set for you). `default` counts every tool not named
   (none unless you set it); `max_calls` in tools.md sets one tool's cap.
