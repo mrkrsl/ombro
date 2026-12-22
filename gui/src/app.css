@@ -2500,6 +2500,11 @@ input[type="checkbox"]:not([role="switch"]) {
   padding-top: 0;
 }
 
+/* It stays level with an item's head: held where .hub-screen's padding puts it, it never moves. */
+.hub-screen > .hub-nav {
+  top: 24px;
+}
+
 .hub-fold {
   display: grid;
   place-items: center;
@@ -2816,9 +2821,16 @@ input[type="checkbox"]:not([role="switch"]) {
   opacity: 1;
 }
 
-/* An item's page: its title and what it is, over a rule; the rest is the item's own. */
+/* An item's page: its title and what it is, over a rule; the rest is the item's own.
+   Fixed: the item scrolls away beneath it. It takes in .hub-screen's padding above, so nothing shows
+   there and it never moves. */
 .item-head {
-  margin: 0 0 22px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -24px 0 22px;
+  padding-top: 24px;
+  background: var(--bg);
   border-bottom: 1px solid var(--rule);
 }
 
