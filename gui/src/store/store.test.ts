@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Client } from "../api/serve";
 import type { ServerMessage } from "../api/types";
-import { newConversation } from "./conversation";
+import { addLocal, newConversation } from "./conversation";
 import { useStore } from "./store";
 
 describe("a new chat whose Lead is still answering", () => {
@@ -58,5 +58,33 @@ describe("answering a question from its card", () => {
     expect(post).not.toHaveBeenCalled();
     await useStore.getState().answer(true, "Yes", "q1");
     expect((lines()[0] as { picked?: string }).picked).toBeUndefined();
+  });
+});
+
+describe("reopening a long saved chat", () => {
+  it("shows it all at once when serve has sent the whole of it, with what you sent meanwhile", async () => {
+    const post = vi.fn(async () => ({ session: { id: "r1", kind: "chat" } }));
+    useStore.setState({ api: { post, get: vi.fn(async () => ({})) } as unknown as Client, conversations: {}, chats: [], current: null });
+    await useStore.getState().openChat("invented-long-chat");
+    const say = (m: object, seq: number) => useStore.getState().receive({ session: "r1", seq, ...m } as unknown as ServerMessage);
+    const c = () => useStore.getState().conversations.r1;
+    const seen = new Set<unknown>();
+    const stop = useStore.subscribe(() => seen.add(c()));
+    say({ type: "session", state: "working", kind: "chat" }, 1);
+    say({ type: "event", event: { type: "cleared" } }, 2);
+    for (let i = 0; i < 50; i++) say({ type: "event", event: { type: "past", who: i % 2 ? "lead" : "you", text: `Turn ${i}` } }, 3 + i);
+    expect(c()).toMatchObject({ lines: [], seq: 0, state: "working" }); // sent again from the start if the link is lost
+    // Lost and sent again from the start: nothing twice.
+    say({ type: "event", event: { type: "past", who: "you", text: "Turn 0" } }, 3);
+    useStore.setState((s) => ({ conversations: { r1: addLocal(s.conversations.r1, "you", "And another thing") } }));
+    say({ type: "session", state: "idle", kind: "chat" }, 53);
+    stop();
+    expect(c()).toMatchObject({ seq: 53, state: "idle" });
+    expect(c().lines).toHaveLength(51);
+    expect(c().lines.slice(-2)).toMatchObject([{ kind: "lead", text: "Turn 49", past: true }, { text: "And another thing" }]);
+    expect(seen.size).toBeLessThanOrEqual(3); // working, your message, the whole chat: not one per line
+    // From then on, live as ever.
+    say({ type: "event", event: { type: "lead", text: "A new reply" } }, 54);
+    expect(c().lines.at(-1)).toMatchObject({ kind: "lead", text: "A new reply" });
   });
 });
