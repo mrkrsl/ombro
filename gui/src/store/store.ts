@@ -337,6 +337,7 @@ export const useStore = create<State & Actions>((set, get) => {
     const api = get().api!;
     const { session } = await api.post<{ session: SessionView }>("/sessions", body);
     const c = newConversation(session.id, session.kind, lines);
+    if (body.chat) reopening.set(session.id, c);
     set((s) => ({
       conversations: { ...s.conversations, [session.id]: c },
       current: session.id,
@@ -347,6 +348,22 @@ export const useStore = create<State & Actions>((set, get) => {
     }));
     socket?.send(JSON.stringify({ type: "subscribe", sessions: { [session.id]: 0 } }));
     return session.id;
+  }
+
+  /** Saved chats being reopened: serve sends what was said a line at a time, then says it's idle. It's
+   * gathered here and shown all at once, already at its end, rather than drawn again for every line. */
+  const reopening = new Map<string, Conversation>();
+
+  /** A message for a chat being reopened: what the window shows for it now. */
+  function reopened(c: Conversation, m: ServerMessage): Conversation {
+    const whole = apply(reopening.get(c.id)!, m);
+    if (m.type !== "session" || m.state === "working") {
+      reopening.set(c.id, whole);
+      // Its sequence number stays at the start: if the link is lost, serve sends it all again.
+      return whole.state === c.state ? c : { ...c, state: whole.state };
+    }
+    reopening.delete(c.id);
+    return { ...whole, local: c.local, lines: [...whole.lines, ...c.lines] }; // and anything you've sent since
   }
 
   async function afterIdle(id: string) {
@@ -877,7 +894,7 @@ export const useStore = create<State & Actions>((set, get) => {
       }
       const c = get().conversations[id];
       if (!c) return;
-      const next = apply(c, m);
+      const next = reopening.has(id) ? reopened(c, m) : apply(c, m);
       if (next === c) return;
       set((s) => ({ conversations: { ...s.conversations, [id]: next } }));
       // Set-up changes what the home screen and footer show (the home, then the model): keep up.

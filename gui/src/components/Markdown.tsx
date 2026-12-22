@@ -1,11 +1,13 @@
 // The Lead's words and reports are Markdown. Links open outside the window.
 
-import type { Ref } from "react";
+import { memo, type Ref } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useStore } from "../store/store";
 
-export function Markdown({
+/** Kept as it is until its text changes: reading Markdown is slow, and a long chat has a lot of it, all
+ * of it otherwise read again for every new line. */
+export const Markdown = memo(function Markdown({
   text,
   className = "",
   rehypePlugins,
@@ -39,7 +41,7 @@ export function Markdown({
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 /** A Markdown file's settings header (between `---` lines at the top) and its body. */
 export function splitFrontMatter(text: string): { settings: string; body: string } {
